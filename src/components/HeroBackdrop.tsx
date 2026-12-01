@@ -1,0 +1,332 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useEffect, useRef, useState } from 'react';
+
+interface HeroStar {
+  x: number;
+  y: number;
+  r: number;
+  opacity: number;
+  color: 'accent' | 'post' | 'tag' | 'muted';
+  ph: number;
+}
+
+const HERO_STARS: HeroStar[] = [
+  { x: 0.14, y: 0.18, r: 1.8, opacity: 0.32, color: 'muted', ph: 0.4 },
+  { x: 0.28, y: 0.7, r: 2.0, opacity: 0.28, color: 'muted', ph: 1.1 },
+  { x: 0.44, y: 0.26, r: 2.4, opacity: 0.45, color: 'accent', ph: 1.9 },
+  { x: 0.56, y: 0.66, r: 2.2, opacity: 0.5, color: 'muted', ph: 2.6 },
+  { x: 0.64, y: 0.2, r: 3.1, opacity: 0.72, color: 'accent', ph: 0.8 },
+  { x: 0.71, y: 0.48, r: 3.8, opacity: 0.85, color: 'accent', ph: 3.1 },
+  { x: 0.78, y: 0.24, r: 2.9, opacity: 0.7, color: 'post', ph: 4.0 },
+  { x: 0.85, y: 0.68, r: 3.0, opacity: 0.68, color: 'tag', ph: 4.8 },
+  { x: 0.91, y: 0.28, r: 2.7, opacity: 0.62, color: 'accent', ph: 5.2 },
+  { x: 0.94, y: 0.54, r: 2.3, opacity: 0.55, color: 'muted', ph: 2.2 },
+  { x: 0.61, y: 0.8, r: 2.5, opacity: 0.55, color: 'tag', ph: 3.7 },
+  { x: 0.76, y: 0.78, r: 2.8, opacity: 0.65, color: 'post', ph: 1.5 },
+  { x: 0.84, y: 0.42, r: 2.8, opacity: 0.7, color: 'post', ph: 5.8 },
+];
+
+const HERO_EDGES: Array<[number, number]> = [
+  [2, 4],
+  [4, 5],
+  [5, 6],
+  [6, 8],
+  [8, 9],
+  [5, 12],
+  [12, 9],
+  [12, 7],
+  [5, 3],
+  [3, 10],
+  [10, 11],
+  [11, 7],
+  [5, 11],
+];
+
+function parseColorRgb(raw: string, fallback: [number, number, number]): [number, number, number] {
+  const c = raw.trim();
+  if (!c) return fallback;
+  if (c.startsWith('#')) {
+    const hex = c.slice(1);
+    if (hex.length >= 6) {
+      return [
+        parseInt(hex.slice(0, 2), 16),
+        parseInt(hex.slice(2, 4), 16),
+        parseInt(hex.slice(4, 6), 16),
+      ];
+    }
+  }
+  const hslMatch = c.match(/hsla?\(\s*([\d.]+)[\s,]+([\d.]+)%?[\s,]+([\d.]+)%?/i);
+  if (hslMatch) {
+    const h = Number(hslMatch[1]);
+    const s = Math.max(0, Math.min(100, Number(hslMatch[2]))) / 100;
+    const l = Math.max(0, Math.min(100, Number(hslMatch[3]))) / 100;
+    const k = (n: number) => (n + h / 30) % 12;
+    const a = s * Math.min(l, 1 - l);
+    const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+    return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
+  }
+  return fallback;
+}
+
+function rgba([r, g, b]: [number, number, number], a: number): string {
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+
+export default function HeroBackdrop() {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
+
+  useEffect(() => {
+    const syncVisibility = () => {
+      setIsPaused(document.hidden);
+    };
+    syncVisibility();
+    document.addEventListener('visibilitychange', syncVisibility);
+    return () => document.removeEventListener('visibilitychange', syncVisibility);
+  }, []);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const reduceQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let reduce = Boolean(reduceQuery?.matches);
+    let w = 0;
+    let h = 0;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let rafId = 0;
+    let isVisible = true;
+    let tSec = 0;
+    let lastMs = performance.now();
+    let lastDrawMs = 0;
+
+    let colors = {
+      accent: [56, 189, 248] as [number, number, number],
+      edge: [147, 197, 253] as [number, number, number],
+      muted: [159, 179, 217] as [number, number, number],
+    };
+
+    const readColors = () => {
+      const s = getComputedStyle(document.documentElement);
+      colors = {
+        accent: parseColorRgb(s.getPropertyValue('--accent'), [56, 189, 248]),
+        edge: parseColorRgb(s.getPropertyValue('--border-strong'), [147, 197, 253]),
+        muted: parseColorRgb(s.getPropertyValue('--text-dim'), [159, 179, 217]),
+      };
+    };
+
+    const draw = (timeSec: number) => {
+      if (w <= 0 || h <= 0) return;
+      ctx.clearRect(0, 0, w, h);
+
+      const cx = w * 0.78;
+      const cy = h * 0.5;
+      const rotCW = reduce ? 0 : (timeSec / 75) * Math.PI * 2;
+      const rotCCW = reduce ? 0 : -(timeSec / 92) * Math.PI * 2;
+
+      // Subtle concentric orbital rings around the hero constellation core
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rotCW);
+      ctx.strokeStyle = rgba(colors.edge, 0.28);
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, w * 0.14, h * 0.34, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rotCCW);
+      ctx.strokeStyle = rgba(colors.edge, 0.22);
+      ctx.lineWidth = 1;
+      ctx.setLineDash([5, 7]);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, w * 0.22, h * 0.52, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      const coords = HERO_STARS.map((st, idx) => {
+        const dx = reduce ? 0 : Math.cos((timeSec * 2 * Math.PI) / (16 + idx) + st.ph) * 2.5;
+        const dy = reduce ? 0 : Math.sin((timeSec * 2 * Math.PI) / (19 + idx) + st.ph) * 2.5;
+        return [st.x * w + dx, st.y * h + dy] as const;
+      });
+
+      // Edges
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = rgba(colors.edge, 0.34);
+      HERO_EDGES.forEach(([a, b]) => {
+        ctx.beginPath();
+        ctx.moveTo(coords[a][0], coords[a][1]);
+        ctx.lineTo(coords[b][0], coords[b][1]);
+        ctx.stroke();
+      });
+
+      // Stars
+      HERO_STARS.forEach((st, idx) => {
+        const [x, y] = coords[idx];
+        const rgb: [number, number, number] =
+          st.color === 'accent'
+            ? colors.accent
+            : st.color === 'post'
+              ? [74, 222, 128]
+              : st.color === 'tag'
+                ? [167, 139, 250]
+                : colors.muted;
+
+        const g = ctx.createRadialGradient(x, y, 0, x, y, st.r * 3);
+        g.addColorStop(0, rgba(rgb, st.opacity * 0.45));
+        g.addColorStop(1, rgba(rgb, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, st.r * 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = rgba(rgb, st.opacity);
+        ctx.beginPath();
+        ctx.arc(x, y, st.r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    };
+
+    const resize = () => {
+      const r = canvas.getBoundingClientRect();
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = r.width;
+      h = r.height;
+      const tw = Math.max(1, Math.round(w * dpr));
+      const th = Math.max(1, Math.round(h * dpr));
+      if (canvas.width !== tw || canvas.height !== th) {
+        canvas.width = tw;
+        canvas.height = th;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      draw(tSec);
+    };
+
+    const tick = (nowMs: number) => {
+      rafId = window.requestAnimationFrame(tick);
+      if (!isVisible || document.hidden || reduce) {
+        lastMs = nowMs;
+        return;
+      }
+      if (nowMs - lastDrawMs < 15.5) return;
+      const dt = Math.min(0.05, Math.max(0, (nowMs - lastMs) / 1000));
+      lastMs = nowMs;
+      lastDrawMs = nowMs;
+      tSec += dt;
+      draw(tSec);
+    };
+
+    let dppxMql: MediaQueryList | null = null;
+    const watchDpr = () => {
+      dppxMql?.removeEventListener?.('change', handleDprChange);
+      if (typeof window.matchMedia === 'function') {
+        dppxMql = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+        dppxMql.addEventListener?.('change', handleDprChange);
+      }
+    };
+    const handleDprChange = () => {
+      resize();
+      watchDpr();
+    };
+
+    const handleThemeChange = () => {
+      readColors();
+      draw(tSec);
+    };
+
+    const handleReduce = (e: MediaQueryListEvent) => {
+      reduce = e.matches;
+      draw(tSec);
+    };
+
+    readColors();
+    resize();
+    watchDpr();
+
+    const ro = new ResizeObserver(resize);
+    ro.observe(container);
+
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver((entries) => {
+            isVisible = entries.some((entry) => entry.isIntersecting);
+            if (isVisible) {
+              lastMs = performance.now();
+              draw(tSec);
+            }
+          })
+        : null;
+    io?.observe(canvas);
+
+    window.addEventListener('themechange', handleThemeChange);
+    reduceQuery?.addEventListener?.('change', handleReduce);
+
+    if (!reduce) {
+      rafId = window.requestAnimationFrame(tick);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+      io?.disconnect();
+      dppxMql?.removeEventListener?.('change', handleDprChange);
+      window.removeEventListener('themechange', handleThemeChange);
+      reduceQuery?.removeEventListener?.('change', handleReduce);
+    };
+  }, []);
+
+  return (
+    <div
+      ref={containerRef}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 overflow-hidden select-none"
+    >
+      {/* Dynamic time-of-day radial aurora glow */}
+      <div
+        className={`hero-aurora-drift absolute -top-24 right-[-6%] w-[480px] sm:w-[680px] h-[290px] sm:h-[360px] rounded-full blur-3xl ${
+          isPaused ? 'hero-aurora-paused' : ''
+        }`}
+        style={{
+          background:
+            'radial-gradient(circle at 65% 45%, hsl(var(--gl-h) var(--gl-s) var(--gl-l) / 0.22) 0%, hsl(var(--ac-h) var(--ac-s) var(--ac-l) / 0.1) 45%, transparent 75%)',
+        }}
+      />
+      <div
+        className={`hero-aurora-drift absolute -bottom-28 left-[12%] w-[380px] h-[230px] rounded-full blur-3xl ${
+          isPaused ? 'hero-aurora-paused' : ''
+        }`}
+        style={{
+          animationDelay: '-6s',
+          background:
+            'radial-gradient(circle at 40% 50%, hsl(var(--ac-h) var(--ac-s) var(--ac-l) / 0.12) 0%, hsl(var(--gl-h) var(--gl-s) var(--gl-l) / 0.06) 45%, transparent 75%)',
+        }}
+      />
+
+      {/* Crisp HiDPI Canvas Constellation starfield balanced on the right perimeter */}
+      <canvas
+        ref={canvasRef}
+        className="absolute inset-0 w-full h-full block opacity-75 md:opacity-85"
+        style={{
+          maskImage:
+            'radial-gradient(ellipse 64% 78% at 32% 50%, rgba(0, 0, 0, 0.06) 0%, rgba(0, 0, 0, 0.24) 52%, rgba(0, 0, 0, 1) 88%)',
+          WebkitMaskImage:
+            'radial-gradient(ellipse 64% 78% at 32% 50%, rgba(0, 0, 0, 0.06) 0%, rgba(0, 0, 0, 0.24) 52%, rgba(0, 0, 0, 1) 88%)',
+        }}
+      />
+
+      {/* Bottom edge subtle fade into page canvas */}
+      <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-theme-bg0/90 to-transparent" />
+    </div>
+  );
+}
