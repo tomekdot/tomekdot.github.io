@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { Repository, BlogPost } from '../types';
-import { LANG_COLORS } from '../data';
+import { getLanguageColor } from '../data';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 
 interface CommandPaletteProps {
@@ -195,7 +195,7 @@ export default function CommandPalette({
       title: repo.name,
       subtitle: lang === 'en' ? repo.desc : repo.descPl || repo.desc,
       meta: `${repo.lang || 'Shell'} · ★${repo.stars}`,
-      langColor: LANG_COLORS[repo.lang] || '#89e051',
+      langColor: getLanguageColor(repo.lang),
       keywords: `${repo.name} ${repo.desc} ${repo.descPl || ''} ${repo.lang} ${repo.cat.join(' ')}`,
       onSelect: () => {
         onClose();

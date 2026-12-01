@@ -65,7 +65,7 @@ export function renderInlineMarkdown(rawText: string): React.ReactNode {
           return (
             <code 
               key={index} 
-              className="px-1.5 py-0.5 bg-black/80 border border-zinc-700/60 font-mono text-[11px] text-amber-300 rounded-none mx-0.5"
+              className="px-1.5 py-0.5 bg-theme-bg1 border border-theme-border font-mono text-[11px] text-[#7dd3fc] rounded-[6px] mx-0.5"
             >
               {part.slice(1, -1)}
             </code>
@@ -80,7 +80,7 @@ export function renderInlineMarkdown(rawText: string): React.ReactNode {
           const inner = part.slice(2, -2).trim();
           if (!inner) return null;
           return (
-            <strong key={index} className="font-bold text-white tracking-wide">
+            <strong key={index} className="font-bold text-[var(--text)] tracking-wide">
               {inner}
             </strong>
           );
@@ -96,7 +96,7 @@ export function renderInlineMarkdown(rawText: string): React.ReactNode {
                 href={match[2]}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-editorial-accent underline hover:text-white transition-colors font-medium"
+                className="text-theme-accent underline hover:text-white transition-colors font-medium"
               >
                 {match[1]}
               </a>
@@ -109,7 +109,7 @@ export function renderInlineMarkdown(rawText: string): React.ReactNode {
           const inner = part.slice(1, -1).trim();
           if (!inner) return null;
           return (
-            <em key={index} className="italic text-zinc-200">
+            <em key={index} className="italic text-[var(--text-dim)]">
               {inner}
             </em>
           );
@@ -125,26 +125,57 @@ export function renderInlineMarkdown(rawText: string): React.ReactNode {
 }
 
 /**
- * Extracts a step title and content from a README bullet.
+ * Strips leading emojis, symbols, and variation selectors from a markdown heading
+ * while keeping alphanumeric text intact (e.g. "## ✨ Features" -> "Features").
+ */
+function normalizeHeadingText(rawLine: string): string {
+  return rawLine
+    .replace(/^#{1,6}\s+/, '')
+    .replace(/^[\p{Extended_Pictographic}\p{Emoji_Presentation}\uFE0F\u200D\s•·⚙️🛠️🧪🗄️🔄🏁🐛📁❓📝✨🎁📋📦🎨🎮🏆🎖️🖥️💬🌗🚀🗂️⚖️👤📸]+/gu, '')
+    .trim();
+}
+
+/**
+ * Strips leading bullet markers, checkboxes, and decorative emojis for clean step titles.
+ */
+function cleanBulletBody(raw: string): string {
+  return raw
+    .replace(/^[-*+]\s+/, '')
+    .replace(/^\d+\.\s+/, '')
+    .replace(/^\[([ xX])\]\s*/, '')
+    .trim();
+}
+
+/**
+ * Extracts a step title and content from a README bullet or table row.
  * Supports patterns like:
  * - **Full repo list** — paginates up to 500 repos
- * - **Step 1: Setup**: install dependencies
+ * - 🗺️ **Name first**: `#7 Goal Hunt` ...
  * - Title: description
  */
 function parseReadmeStep(rawBullet: string): ReadmeStep {
-  const bullet = rawBullet.replace(/^[-*+]\s+/, '').replace(/^\d+\.\s+/, '').trim();
-  
-  // Check for bold title format: **Title** — Description or **Title**: Description or **Title** - Description
-  const boldMatch = bullet.match(/^\*\*([^*]+)\*\*[\s:—–-]+(.*)$/);
-  if (boldMatch && boldMatch[1] && boldMatch[2]) {
+  const bullet = cleanBulletBody(rawBullet);
+
+  // Strip optional leading emoji before bold title, e.g. "🗺️ **Name first**: ..."
+  const emojiBoldMatch = bullet.match(/^(?:[\p{Extended_Pictographic}\p{Emoji_Presentation}\uFE0F\u200D]+\s*)?\*\*([^*]+)\*\*[\s:—–-]+(.*)$/u);
+  if (emojiBoldMatch && emojiBoldMatch[1] && emojiBoldMatch[2]) {
     return {
-      title: boldMatch[1].replace(/[:—–-]+$/, '').trim(),
-      content: boldMatch[2].trim()
+      title: emojiBoldMatch[1].replace(/[:—–-]+$/, '').trim(),
+      content: emojiBoldMatch[2].trim()
+    };
+  }
+
+  // Check for inline-code-led colon format: `src/Main.as`: description
+  const codeColonMatch = bullet.match(/^`([^`]+)`[\s:—–-]+(.+)$/);
+  if (codeColonMatch && codeColonMatch[1] && codeColonMatch[2]) {
+    return {
+      title: codeColonMatch[1].trim(),
+      content: codeColonMatch[2].trim()
     };
   }
 
   // Check for colon-separated title: Title: Description
-  const colonMatch = bullet.match(/^([A-Za-z0-9\s_/-]{3,35}):\s+(.+)$/);
+  const colonMatch = bullet.match(/^([A-Za-z0-9\s_./-]{3,40}):\s+(.+)$/);
   if (colonMatch && colonMatch[1] && colonMatch[2] && !colonMatch[1].toLowerCase().startsWith('http')) {
     return {
       title: colonMatch[1].trim(),
@@ -157,55 +188,136 @@ function parseReadmeStep(rawBullet: string): ReadmeStep {
   };
 }
 
-/**
- * Parses markdown README content to extract genuine architectural sections, features, and workflow steps.
- * Never invents or extrapolates steps not present in the markdown.
- */
-function extractReadmePipeline(readme: string): ReadmePipeline | null {
-  if (!readme || readme.length < 40) return null;
+interface ParsedSection {
+  title: string;
+  items: string[];
+}
 
-  const lines = readme.split('\n');
-  let capturing = false;
-  const rawBullets: string[] = [];
-  let sectionTitle = '';
+/**
+ * Splits README markdown into named sections with multi-line wrapped bullets and 2-column tables preserved.
+ * Ignores fenced code blocks cleanly.
+ */
+function parseReadmeSections(readme: string): ParsedSection[] {
+  if (!readme || readme.length < 30) return [];
+
+  const lines = readme.split(/\r?\n/);
+  const sections: ParsedSection[] = [];
+  let current: ParsedSection | null = null;
+  let inCodeBlock = false;
+  let activeBullet: string | null = null;
+
+  const flushBullet = () => {
+    if (current && activeBullet) {
+      const normalized = activeBullet.replace(/\s+/g, ' ').trim();
+      if (normalized.length > 4 && normalized.length < 500) {
+        current.items.push(normalized);
+      }
+    }
+    activeBullet = null;
+  };
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    
-    // Check for section headers describing features, architecture, workflow, usage, or setup
-    if (/^#{1,3}\s+(Features|Architecture|How it works|Overview|Pipeline|Usage|Components|Workflow|Execution|Steps|Getting Started|Installation|Quick Start|Setup|Funkcje|Architektura|Działanie|Jak to działa|Przepływ|Kroki|Moduły|Użycie|Instalacja)/i.test(line)) {
-      capturing = true;
-      sectionTitle = line.replace(/^#{1,3}\s+/, '').trim();
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+
+    if (/^```/.test(trimmed)) {
+      flushBullet();
+      inCodeBlock = !inCodeBlock;
       continue;
-    } else if (capturing && /^#{1,3}\s+/.test(line)) {
-      // Reached next major section
-      if (rawBullets.length >= 2) break;
-      capturing = false;
+    }
+    if (inCodeBlock) continue;
+
+    // Heading (# .. ####)
+    if (/^#{1,4}\s+/.test(trimmed)) {
+      flushBullet();
+      const title = normalizeHeadingText(trimmed);
+      current = { title, items: [] };
+      sections.push(current);
+      continue;
     }
 
-    if (capturing) {
-      if (/^[-*+]\s+/.test(line)) {
-        const item = line.replace(/^[-*+]\s+/, '').replace(/\[([ xX])\]\s*/, '').trim();
-        if (item.length > 4 && item.length < 300) {
-          rawBullets.push(item);
-        }
-      } else if (/^\d+\.\s+/.test(line)) {
-        const item = line.replace(/^\d+\.\s+/, '').trim();
-        if (item.length > 4 && item.length < 300) {
-          rawBullets.push(item);
-        }
-      } else if (/^\*\*(Step\s*\d+|Krok\s*\d+|\d+\.?)\*\*/i.test(line)) {
-        const item = line.trim();
-        if (item.length > 4 && item.length < 300) {
-          rawBullets.push(item);
+    if (!current) continue;
+
+    // Horizontal rule or blank line ends a wrapped bullet
+    if (!trimmed || /^---+$/.test(trimmed)) {
+      flushBullet();
+      continue;
+    }
+
+    // New unordered or ordered bullet item
+    if (/^[-*+]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed) || /^\*\*(Step\s*\d+|Krok\s*\d+|\d+\.?)\*\*/i.test(trimmed)) {
+      flushBullet();
+      activeBullet = cleanBulletBody(trimmed);
+      continue;
+    }
+
+    // Continuation line of an active wrapped bullet (indented or plain wrapped prose)
+    if (activeBullet !== null && !trimmed.startsWith('|') && !trimmed.startsWith('>')) {
+      activeBullet += ' ' + trimmed;
+      continue;
+    }
+
+    // Markdown table row (excluding separator rows and header-like column labels)
+    if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+      flushBullet();
+      if (/^\|[\s:-]+\|/.test(trimmed)) continue; // separator row |---|---|
+      const cells = trimmed
+        .slice(1, -1)
+        .split('|')
+        .map(c => c.trim())
+        .filter(Boolean);
+      if (cells.length >= 2) {
+        const col1 = cells[0].replace(/^\*\*|\*\*$/g, '').trim();
+        const col2 = cells.slice(1).join(' — ').trim();
+        // Skip header row (e.g. File | Responsibility, What | Points, Mode | Transport)
+        if (/^(file|module|component|setting|what|mode|symptom|nazwa|plik|opis|funkcja)$/i.test(col1)) continue;
+        if (col1 && col2 && col2.length > 3) {
+          current.items.push(`**${col1.replace(/^`|`$/g, '')}** — ${col2}`);
         }
       }
     }
   }
 
-  if (rawBullets.length >= 2) {
-    const steps = rawBullets.slice(0, 8).map(parseReadmeStep);
-    return { title: sectionTitle || 'README Flow', steps };
+  flushBullet();
+  return sections;
+}
+
+/**
+ * Extracts genuine feature bullets from README.md (for "What Was Implemented // Core Features").
+ */
+export function extractReadmeFeatures(readme: string): string[] {
+  const sections = parseReadmeSections(readme);
+  const featureRegex = /^(Features|Key Features|Core Features|Highlights|Summary|What it does|Funkcje|Możliwości|Główne funkcje)/i;
+  const matched = sections.find(s => featureRegex.test(s.title) && s.items.length >= 2);
+  if (!matched) return [];
+  return matched.items
+    .slice(0, 8)
+    .map(item => item.replace(/^[\p{Extended_Pictographic}\p{Emoji_Presentation}\uFE0F\u200D]+\s*/u, '').trim());
+}
+
+/**
+ * Parses markdown README content to extract genuine architectural sections, workflows, and execution steps.
+ * Supports emoji headings, multi-line bullets, and architecture/source-layout tables.
+ */
+function extractReadmePipeline(readme: string): ReadmePipeline | null {
+  const sections = parseReadmeSections(readme);
+  if (sections.length === 0) return null;
+
+  const tierPatterns: RegExp[] = [
+    // Tier 1: Architecture, workflows, execution pipelines, source module maps
+    /^(Architecture|How it works|Execution|Pipeline|Workflow|System Architecture|Components|Source layout|Project structure|Files of interest|Map detection|Sync modes|Architektura|Jak to działa|Przepływ|Działanie|Moduły|Kroki)/i,
+    // Tier 2: Overview / Features / Summary
+    /^(Overview|Summary|Features|Key Features|Core Features|Highlights|Funkcje|Przegląd)/i,
+    // Tier 3: Setup / Installation / Quick start / Usage
+    /^(Quick\s*start|Getting\s*Started|Install|Installation|Setup|Usage|Użycie|Instalacja|Konfiguracja)/i,
+  ];
+
+  for (const pattern of tierPatterns) {
+    const matched = sections.find(s => pattern.test(s.title) && s.items.length >= 2);
+    if (matched) {
+      const steps = matched.items.slice(0, 8).map(parseReadmeStep);
+      return { title: matched.title || 'README Flow', steps };
+    }
   }
 
   return null;
@@ -230,20 +342,20 @@ export default function RepoArchitectureUml({ repo, lang, readmeContent }: RepoA
   return (
     <div id="repo_architecture_flow_panel" className="space-y-3 font-mono">
       {/* Header bar */}
-      <div className="flex flex-wrap items-center justify-between border-b border-editorial-border/60 pb-2 gap-2">
-        <div className="flex items-center gap-2">
-          <div className="p-1.5 bg-amber-500/10 border border-amber-500/30 text-amber-400">
+      <div className="flex flex-wrap items-center justify-between border-b border-theme-border pb-2 gap-2">
+        <div className="flex items-center gap-2.5">
+          <div className="w-7 h-7 flex items-center justify-center rounded-[6px] bg-theme-bg2 border border-theme-border text-[var(--text-dim)] shrink-0">
             <Workflow size={14} />
           </div>
           <div>
-            <h4 className="text-[11px] font-bold uppercase font-mono tracking-widest text-amber-400 flex items-center gap-1.5">
+            <h4 className="text-xs font-mono font-semibold uppercase tracking-[0.08em] text-[var(--text)] flex items-center gap-1.5">
               <span>
                 {readmeData 
                   ? (lang === 'en' ? 'System Execution Flow & Architecture' : 'Przebieg Wykonania & Architektura') 
                   : (lang === 'en' ? 'Technical Specifications & Runtime Scope' : 'Specyfikacja Techniczna & Zakres Wykonawczy')}
               </span>
             </h4>
-            <div className="text-[9.5px] text-editorial-muted">
+            <div className="text-xs font-sans text-[var(--text-dim)]">
               {readmeData
                 ? (lang === 'en' 
                     ? `Verified operational flow extracted directly from ${readmeData.title}` 
@@ -256,13 +368,13 @@ export default function RepoArchitectureUml({ repo, lang, readmeContent }: RepoA
         </div>
 
         {readmeData ? (
-          <span className="text-[9.5px] font-mono px-2 py-0.5 bg-emerald-950/40 border border-emerald-500/40 text-emerald-300 flex items-center gap-1">
-            <FileText size={11} />
+          <span className="inline-flex items-center gap-1.5 h-[22px] px-2 rounded-[6px] font-mono text-[11px] font-semibold uppercase text-[var(--text-dim)] bg-transparent border border-theme-border shrink-0">
+            <FileText size={11} className="shrink-0" />
             <span>{lang === 'en' ? 'Sourced from README.md' : 'Źródło: README.md'}</span>
           </span>
         ) : (
-          <span className="text-[9.5px] font-mono px-2 py-0.5 bg-neutral-900 border border-editorial-border text-editorial-muted flex items-center gap-1">
-            <ShieldCheck size={11} className="text-zinc-400" />
+          <span className="inline-flex items-center gap-1.5 h-[22px] px-2 rounded-[6px] font-mono text-[11px] font-semibold uppercase text-[var(--text-dim)] bg-transparent border border-theme-border shrink-0">
+            <ShieldCheck size={11} className="shrink-0" />
             <span>{lang === 'en' ? 'Verified Codebase Only' : 'Tylko zweryfikowany kod'}</span>
           </span>
         )}
@@ -272,23 +384,23 @@ export default function RepoArchitectureUml({ repo, lang, readmeContent }: RepoA
       {readmeData && readmeData.steps.length > 0 ? (
         <div className="space-y-3">
           {/* Top pipeline breadcrumb bar */}
-          <div className="p-2.5 bg-[#0C0A08] border border-editorial-border/60 text-xs text-editorial-muted">
+          <div className="p-3 rounded-[8px] bg-theme-bg2 border border-theme-border text-xs text-[var(--text-dim)]">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-editorial-accent font-bold uppercase text-[10px] shrink-0">
+              <span className="text-theme-accent font-bold uppercase text-[11px] tracking-wider shrink-0">
                 {lang === 'en' ? 'EXECUTION PIPELINE:' : 'POTOK PRZETWARZANIA:'}
               </span>
               {readmeData.steps.map((step, idx) => (
                 <React.Fragment key={idx}>
-                  <span className="inline-flex items-center gap-1 text-[10.5px] text-zinc-300">
-                    <span className="w-4 h-4 rounded-none bg-black border border-editorial-border text-editorial-accent flex items-center justify-center font-bold text-[9px] shrink-0">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text)]">
+                    <span className="w-5 h-5 rounded-[6px] bg-theme-bg1 border border-theme-accent/40 text-theme-accent flex items-center justify-center font-bold text-[11px] shrink-0">
                       {idx + 1}
                     </span>
-                    <span className="font-semibold text-white truncate max-w-[150px]">
+                    <span className="font-semibold text-[var(--text)] truncate max-w-[160px]">
                       {step.title || (lang === 'en' ? `Phase ${idx + 1}` : `Krok ${idx + 1}`)}
                     </span>
                   </span>
                   {idx < readmeData.steps.length - 1 && (
-                    <ArrowRight size={11} className="text-zinc-600 shrink-0" />
+                    <ArrowRight size={12} className="text-[var(--text-dim)] shrink-0" />
                   )}
                 </React.Fragment>
               ))}
@@ -300,32 +412,32 @@ export default function RepoArchitectureUml({ repo, lang, readmeContent }: RepoA
             {readmeData.steps.map((step, idx) => (
               <div 
                 key={idx}
-                className="p-3 bg-neutral-950/70 border border-editorial-border hover:border-editorial-accent/60 transition-colors flex items-start gap-3"
+                className="p-3 rounded-[8px] bg-theme-bg2 border border-theme-border hover:border-theme-border-strong transition-colors flex items-start gap-3"
               >
-                <div className="w-5 h-5 bg-black border border-editorial-border text-editorial-accent font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
+                <div className="w-6 h-6 rounded-[6px] bg-theme-bg1 border border-theme-accent/40 text-theme-accent font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
                   {idx + 1}
                 </div>
                 <div className="flex-1 min-w-0 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-[10px] uppercase font-bold text-amber-400 font-mono shrink-0">
+                      <span className="text-[11px] uppercase font-bold text-theme-accent font-mono shrink-0">
                         {lang === 'en' ? `Step ${idx + 1}` : `Krok ${idx + 1}`}
                       </span>
                       {step.title && (
                         <>
-                          <span className="text-zinc-600 text-xs">/</span>
-                          <span className="text-xs font-bold text-white font-mono truncate">
+                          <span className="text-[var(--text-dim)]/85 text-xs">/</span>
+                          <span className="text-xs font-bold text-[var(--text)] font-mono truncate">
                             {step.title}
                           </span>
                         </>
                       )}
                     </div>
-                    <span className="text-[9px] text-emerald-400/80 font-mono flex items-center gap-1 shrink-0">
-                      <CheckCircle2 size={10} />
+                    <span className="text-[11px] text-[var(--text-dim)] font-mono flex items-center gap-1 shrink-0">
+                      <FileText size={11} className="text-[var(--text-dim)] shrink-0" />
                       <span>README // {readmeData.title}</span>
                     </span>
                   </div>
-                  <p className="text-xs text-zinc-200 font-sans leading-relaxed break-words">
+                  <p className="text-xs sm:text-[13px] text-[var(--text)] font-sans leading-relaxed break-words">
                     {renderInlineMarkdown(step.content)}
                   </p>
                 </div>
@@ -334,16 +446,16 @@ export default function RepoArchitectureUml({ repo, lang, readmeContent }: RepoA
           </div>
 
           {/* Architecture Guarantee Note */}
-          <div className="p-2.5 bg-neutral-900/60 border border-editorial-border text-[10px] text-zinc-400 font-sans flex items-start gap-2">
-            <CheckCircle2 size={13} className="text-emerald-400 shrink-0 mt-0.5" />
+          <div className="p-3 rounded-[8px] bg-theme-bg2 border border-theme-border text-xs text-[var(--text-dim)] font-sans flex items-start gap-2">
+            <CheckCircle2 size={14} className="text-[#4ade80] shrink-0 mt-0.5" />
             <div className="leading-relaxed">
               {lang === 'en' ? (
                 <span>
-                  Operational pipeline directly reflects the documented technical specifications from the repository's <code className="text-zinc-200 font-mono">README.md</code>.
+                  Operational pipeline directly reflects the documented technical specifications from the repository's <code className="text-[#7dd3fc] font-mono">README.md</code>.
                 </span>
               ) : (
                 <span>
-                  Przepływ przetwarzania odzwierciedla udokumentowane kroki ze specyfikacji technicznej w pliku <code className="text-zinc-200 font-mono">README.md</code>.
+                  Przepływ przetwarzania odzwierciedla udokumentowane kroki ze specyfikacji technicznej w pliku <code className="text-[#7dd3fc] font-mono">README.md</code>.
                 </span>
               )}
             </div>
@@ -352,64 +464,64 @@ export default function RepoArchitectureUml({ repo, lang, readmeContent }: RepoA
       ) : (
         /* Case 2: When no pipeline is documented in README — Minimal, honest, factual specifications only (No hallucinations!) */
         <div className="space-y-3">
-          {/* Subtle info notice */}
-          <div className="p-3 bg-neutral-950/60 border border-editorial-border flex items-start gap-2.5 text-[11px] font-sans text-zinc-300">
-            <Info size={14} className="text-editorial-accent shrink-0 mt-0.5" />
-            <div className="leading-relaxed">
+          {/* Quiet inline note (no bordered box) */}
+          <p className="flex items-start gap-2 py-0.5 text-xs font-sans text-[var(--text-dim)] leading-relaxed">
+            <Info size={13} className="text-[var(--text-dim)] shrink-0 mt-0.5" />
+            <span>
               {lang === 'en' ? (
-                <span>
-                  Execution pipeline flow is not documented in <strong className="text-white font-mono">README.md</strong>. Displaying verified codebase specifications and runtime environment directly from repository metadata.
-                </span>
+                <>
+                  Execution pipeline flow is not documented in <code className="font-mono text-[var(--text)]">README.md</code> — showing verified codebase specifications and runtime metadata.
+                </>
               ) : (
-                <span>
-                  Przebieg potoku wykonania nie został opisany w pliku <strong className="text-white font-mono">README.md</strong>. Wyświetlane są bezpośrednie, zweryfikowane parametry środowiska i metadane repozytorium bez syntetycznej ekstrapolacji.
-                </span>
+                <>
+                  Przebieg potoku wykonania nie został opisany w <code className="font-mono text-[var(--text)]">README.md</code> — wyświetlane są zweryfikowane parametry środowiska i metadane repozytorium.
+                </>
               )}
-            </div>
-          </div>
+            </span>
+          </p>
 
           {/* Factual Technical Profile Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             {/* Runtime Language */}
-            <div className="p-3 bg-black/40 border border-editorial-border space-y-1">
-              <div className="text-[9.5px] uppercase font-bold text-editorial-muted flex items-center gap-1.5">
-                <Code2 size={12} className="text-sky-400" />
+            <div className="p-3 rounded-[8px] bg-theme-bg2 border border-theme-border space-y-1">
+              <div className="text-[11px] uppercase font-semibold text-[var(--text-dim)] flex items-center gap-1.5">
+                <Code2 size={13} className="text-[var(--text-dim)]" />
                 <span>{lang === 'en' ? 'Runtime Language' : 'Język / Środowisko'}</span>
               </div>
-              <div className="text-white font-bold font-mono text-xs">
+              <div className="text-[var(--text)] font-bold font-mono text-xs">
                 {repo.lang || (lang === 'en' ? 'Shell / Documentation' : 'Skrypty / Dokumentacja')}
               </div>
             </div>
 
             {/* Ecosystem & Domain */}
-            <div className="p-3 bg-black/40 border border-editorial-border space-y-1">
-              <div className="text-[9.5px] uppercase font-bold text-editorial-muted flex items-center gap-1.5">
-                <Layers size={12} className="text-amber-400" />
+            <div className="p-3 rounded-[8px] bg-theme-bg2 border border-theme-border space-y-1">
+              <div className="text-[11px] uppercase font-semibold text-[var(--text-dim)] flex items-center gap-1.5">
+                <Layers size={13} className="text-[var(--text-dim)]" />
                 <span>{lang === 'en' ? 'Ecosystem / Domain' : 'Ekosystem / Dziedzina'}</span>
               </div>
-              <div className="text-white font-bold font-mono text-xs truncate">
+              <div className="text-[var(--text)] font-bold font-mono text-xs truncate">
                 {categoryLabel}
               </div>
             </div>
 
             {/* Repository Visibility */}
-            <div className="p-3 bg-black/40 border border-editorial-border space-y-1">
-              <div className="text-[9.5px] uppercase font-bold text-editorial-muted flex items-center gap-1.5">
-                <ShieldCheck size={12} className="text-emerald-400" />
+            <div className="p-3 rounded-[8px] bg-theme-bg2 border border-theme-border space-y-1">
+              <div className="text-[11px] uppercase font-semibold text-[var(--text-dim)] flex items-center gap-1.5">
+                <ShieldCheck size={13} className="text-[var(--text-dim)]" />
                 <span>{lang === 'en' ? 'Visibility & Access' : 'Widoczność & Dostęp'}</span>
               </div>
-              <div className="text-white font-bold font-mono text-xs">
+              <div className="text-[var(--text)] font-bold font-mono text-xs">
                 {lang === 'en' ? 'Public Open Source' : 'Publiczny Open Source'}
               </div>
             </div>
 
             {/* Source Origin & Commits */}
-            <div className="p-3 bg-black/40 border border-editorial-border space-y-1">
-              <div className="text-[9.5px] uppercase font-bold text-editorial-muted flex items-center gap-1.5">
-                <GitBranch size={12} className="text-purple-400" />
+            <div className="p-3 rounded-[8px] bg-theme-bg2 border border-theme-border space-y-1">
+              <div className="text-[11px] uppercase font-semibold text-[var(--text-dim)] flex items-center gap-1.5">
+                <GitBranch size={13} className={repo.isFork ? 'text-[#93c5fd]' : 'text-[var(--text-dim)]'} />
                 <span>{lang === 'en' ? 'Source Integrity' : 'Status Źródła'}</span>
               </div>
-              <div className="text-white font-bold font-mono text-xs">
+              <div className={`font-bold font-mono text-xs ${repo.isFork ? 'text-[#93c5fd]' : 'text-[var(--text)]'}`}>
                 {repo.isFork 
                   ? (repo.isContributed 
                       ? (lang === 'en' ? 'Contributed Fork' : 'Współtworzony Fork') 

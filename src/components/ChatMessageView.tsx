@@ -43,21 +43,21 @@ function CodeBlockWithCopy({ children, className }: { children: React.ReactNode;
   };
 
   return (
-    <div className="my-2.5 border border-neutral-800 bg-[#0a0b0e] overflow-hidden rounded-none shadow-sm">
-      <div className="flex items-center justify-between px-3 py-1 bg-neutral-900/90 border-b border-neutral-800 text-[10px] font-mono text-neutral-400 select-none">
-        <span className="font-semibold text-neutral-400 uppercase tracking-wider text-[9.5px]">
+    <div className="my-2.5 border border-theme-border bg-theme-bg0 overflow-hidden rounded-none shadow-sm">
+      <div className="flex items-center justify-between px-3 py-1.5 bg-theme-bg2 border-b border-theme-border text-[11px] font-mono text-[var(--text-dim)] select-none">
+        <span className="font-semibold text-[var(--text-dim)] uppercase tracking-wider text-[11px]">
           {langTag}
         </span>
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1 text-[9.5px] font-mono text-neutral-400 hover:text-white transition-colors cursor-pointer px-1.5 py-0.5 rounded hover:bg-neutral-800"
+          className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--text-dim)] hover:text-white transition-colors cursor-pointer px-1.5 py-0.5 hover:bg-theme-bg3"
           title="Copy code snippet"
         >
           {copied ? (
             <>
-              <Check size={11} className="text-emerald-400" />
-              <span className="text-emerald-400">Copied</span>
+              <Check size={11} className="text-[#4ade80]" />
+              <span className="text-[#4ade80]">Copied</span>
             </>
           ) : (
             <>
@@ -67,7 +67,7 @@ function CodeBlockWithCopy({ children, className }: { children: React.ReactNode;
           )}
         </button>
       </div>
-      <pre className="p-3 text-[11.5px] sm:text-xs font-mono leading-relaxed text-zinc-200 overflow-x-auto scrollbar-thin scrollbar-thumb-neutral-800">
+      <pre className="p-3 text-xs font-mono leading-relaxed text-[var(--text)] overflow-x-auto scrollbar-thin scrollbar-thumb-theme-border">
         <code className="block notranslate">{children}</code>
       </pre>
     </div>
@@ -92,100 +92,100 @@ export default function ChatMessageView({ message, lang }: ChatMessageViewProps)
     <div
       className={`border transition-all min-w-0 ${
         isUser
-          ? 'bg-[#181512] border-amber-600/35 p-3 sm:p-3.5 text-zinc-100 shadow-sm ml-auto max-w-[94%] sm:max-w-[88%]'
+          ? 'bg-[#3b82f6]/[0.14] border-[#3b82f6] p-3 sm:p-3.5 text-[var(--text)] shadow-sm ml-auto max-w-[94%] sm:max-w-[88%]'
           : isSystem
-          ? 'bg-[#0e1614] border-emerald-500/30 p-2.5 sm:p-3 text-emerald-200/90 text-xs'
-          : 'bg-[#111215] border-neutral-800/80 p-3 sm:p-4 text-zinc-200 shadow-sm w-full'
+          ? 'bg-theme-bg2 border-theme-border border-l-[3px] border-l-[#60a5fa] p-2.5 sm:p-3 text-[var(--text)] text-xs'
+          : 'bg-theme-bg2/80 border-theme-border p-3 sm:p-4 text-[var(--text)] shadow-sm w-full'
       }`}
     >
       {/* Header bar: Sender, Badges, Time, Copy Button */}
-      <div className="flex items-center justify-between text-[9.5px] text-neutral-400 border-b border-neutral-800/60 pb-1.5 mb-2 gap-2 flex-wrap min-w-0">
+      <div className="flex items-center justify-between text-[11px] text-[var(--text-dim)] border-b border-theme-border pb-1.5 mb-2 gap-2 flex-wrap min-w-0">
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-          <span className="inline-flex items-center gap-1 font-mono font-bold uppercase tracking-wider text-[10px]">
+          <span className="inline-flex items-center gap-1 font-mono font-bold uppercase tracking-wider text-[11px]">
             {isUser ? (
               <>
-                <User size={11} className="text-amber-400 shrink-0" />
-                <span className="text-amber-300">{lang === 'en' ? 'YOU' : 'TY'}</span>
+                <User size={12} className="text-[#93c5fd] shrink-0" />
+                <span className="text-[#93c5fd]">{lang === 'en' ? 'YOU' : 'TY'}</span>
               </>
             ) : isSystem ? (
               <>
-                <Terminal size={11} className="text-emerald-400 shrink-0" />
-                <span className="text-emerald-300">{lang === 'en' ? 'SYSTEM' : 'SYSTEM'}</span>
+                <Terminal size={12} className="text-[#60a5fa] shrink-0" />
+                <span className="text-[#60a5fa]">{lang === 'en' ? 'SYSTEM' : 'SYSTEM'}</span>
               </>
             ) : (
               <>
-                <Bot size={12} className="text-cyan-400 shrink-0" />
-                <span className="text-zinc-200">{lang === 'en' ? 'AI ASSISTANT' : 'ASYSTENT AI'}</span>
+                <Bot size={12} className="text-[#a78bfa] shrink-0" />
+                <span className="text-[#ddd6fe]">{lang === 'en' ? 'AI ASSISTANT' : 'ASYSTENT AI'}</span>
               </>
             )}
           </span>
 
           {message.provider && (
-            <span className="px-1.5 py-0.2 bg-neutral-900 border border-neutral-700/70 text-neutral-400 text-[8.5px] font-mono tracking-tight shrink-0">
+            <span className="px-1.5 py-0.5 bg-theme-bg1 border border-theme-border text-[var(--text-dim)] text-[11px] font-mono tracking-tight shrink-0">
               {message.provider}
             </span>
           )}
 
           {message.usage && message.usage.totalTokens > 0 && (
-            <span className="px-1.5 py-0.2 bg-neutral-900/90 border border-neutral-700/50 text-neutral-300 text-[8.5px] font-mono tracking-tight shrink-0">
+            <span className="px-1.5 py-0.5 bg-theme-bg1 border border-theme-border text-[var(--text)] text-[11px] font-mono tracking-tight shrink-0 tabular-nums">
               {message.usage.totalTokens.toLocaleString()} tok
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 ml-auto font-mono text-[9px] text-neutral-500">
-          {timeStr && <span>{timeStr}</span>}
+        <div className="flex items-center gap-2 shrink-0 ml-auto font-mono text-[11px] text-[var(--text-dim)]">
+          {timeStr && <span className="tabular-nums">{timeStr}</span>}
           {!isUser && !isSystem && (
             <button
               type="button"
               onClick={handleCopyMessage}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-neutral-900/80 hover:bg-neutral-800 border border-neutral-700/60 hover:border-neutral-500 text-neutral-400 hover:text-white transition-colors cursor-pointer text-[9px]"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-theme-bg1 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text-dim)] hover:text-white transition-colors cursor-pointer text-[11px]"
               title={lang === 'en' ? 'Copy response text' : 'Kopiuj treść odpowiedzi'}
             >
-              {copiedMsg ? <Check size={10} className="text-emerald-400" /> : <Copy size={10} />}
+              {copiedMsg ? <Check size={10} className="text-[#4ade80]" /> : <Copy size={10} />}
               <span>{copiedMsg ? (lang === 'en' ? 'Copied' : 'Skopiowano') : (lang === 'en' ? 'Copy' : 'Kopiuj')}</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Message Body with calm, non-glaring typography and clean structure */}
-      <div className="prose prose-invert max-w-none text-[12.5px] sm:text-[13px] leading-relaxed font-sans text-zinc-200/95 space-y-2 select-text break-words min-w-0">
+      {/* Message Body */}
+      <div className="prose prose-invert max-w-[70ch] text-[14px] leading-[1.65] font-sans text-[var(--text)] space-y-2.5 select-text break-words min-w-0">
         <Markdown
           remarkPlugins={[remarkGfm]}
           components={{
             h1: ({ node, ...props }) => (
-              <h1 className="text-sm sm:text-base font-bold font-mono text-zinc-100 uppercase tracking-wide border-b border-neutral-800 pb-1 mt-3 mb-2 break-words" {...props} />
+              <h1 className="text-base sm:text-lg font-bold font-sans text-[var(--text)] border-b border-theme-border pb-1.5 mt-3 mb-2 break-words [text-wrap:balance]" {...props} />
             ),
             h2: ({ node, ...props }) => (
-              <h2 className="text-[13px] sm:text-sm font-bold font-mono text-cyan-300/90 uppercase tracking-wide border-b border-neutral-800/70 pb-0.5 mt-3 mb-1.5 break-words" {...props} />
+              <h2 className="text-[15px] sm:text-base font-semibold font-sans text-[#7dd3fc] border-b border-theme-border pb-1 mt-3 mb-1.5 break-words [text-wrap:balance]" {...props} />
             ),
             h3: ({ node, ...props }) => (
-              <h3 className="text-xs sm:text-[13px] font-bold font-mono text-cyan-200/90 uppercase tracking-wide mt-2.5 mb-1 break-words" {...props} />
+              <h3 className="text-sm font-semibold font-sans text-[#93c5fd] mt-2.5 mb-1 break-words" {...props} />
             ),
             h4: ({ node, ...props }) => (
-              <h4 className="text-xs font-semibold text-zinc-100 mt-2 mb-1 break-words" {...props} />
+              <h4 className="text-sm font-semibold text-[var(--text)] mt-2 mb-1 break-words" {...props} />
             ),
             p: ({ node, ...props }) => (
-              <p className="mb-2 leading-relaxed text-zinc-200/90 font-sans break-words last:mb-0" {...props} />
+              <p className="mb-2.5 leading-[1.65] text-[var(--text)]/95 font-sans break-words last:mb-0" {...props} />
             ),
             ul: ({ node, ...props }) => (
-              <ul className="my-2 space-y-1 list-disc pl-5 text-zinc-300 text-xs sm:text-[12.5px] leading-relaxed marker:text-cyan-500/60 font-sans" {...props} />
+              <ul className="my-2 space-y-1.5 list-disc pl-5 text-[var(--text)]/95 text-[14px] leading-[1.65] marker:text-theme-accent font-sans" {...props} />
             ),
             ol: ({ node, ...props }) => (
-              <ol className="my-2 space-y-1 list-decimal pl-5 text-zinc-300 text-xs sm:text-[12.5px] leading-relaxed marker:text-cyan-500/60 font-mono" {...props} />
+              <ol className="my-2 space-y-1.5 list-decimal pl-5 text-[var(--text)]/95 text-[14px] leading-[1.65] marker:text-theme-accent font-mono" {...props} />
             ),
             li: ({ node, ...props }) => (
-              <li className="pl-0.5 font-sans break-words leading-relaxed" {...props} />
+              <li className="pl-0.5 font-sans break-words leading-[1.65]" {...props} />
             ),
             strong: ({ node, ...props }) => (
               <strong className="text-white font-semibold" {...props} />
             ),
             em: ({ node, ...props }) => (
-              <em className="text-zinc-300 italic" {...props} />
+              <em className="text-[var(--text-dim)] italic" {...props} />
             ),
             blockquote: ({ node, ...props }) => (
-              <blockquote className="border-l-2 border-cyan-500/50 bg-neutral-900/40 pl-3 pr-2 py-1.5 my-2 italic text-zinc-300 text-xs font-sans rounded-none" {...props} />
+              <blockquote className="border-l-2 border-theme-accent/60 bg-theme-bg1/80 pl-3 pr-2 py-1.5 my-2 italic text-[var(--text)]/90 text-xs font-sans rounded-none" {...props} />
             ),
             code: ({ node, inline, className, children, ...props }: any) => {
               const isInline = inline || (!className && typeof children === 'string' && !children.includes('\n'));
@@ -193,7 +193,7 @@ export default function ChatMessageView({ message, lang }: ChatMessageViewProps)
                 return (
                   <code
                     translate="no"
-                    className="px-1.5 py-0.5 bg-neutral-800/80 text-amber-200/90 border border-neutral-700/60 font-mono text-[11px] rounded-none break-words notranslate"
+                    className="px-1.5 py-0.5 bg-theme-bg1 text-[#7dd3fc] border border-theme-border font-mono text-[11px] rounded-none break-words notranslate"
                     {...props}
                   >
                     {children}
@@ -207,28 +207,27 @@ export default function ChatMessageView({ message, lang }: ChatMessageViewProps)
               );
             },
             pre: ({ node, children, ...props }: any) => {
-              // Direct pre wrapper from markdown: let code component handle inner structure
               return <div {...props}>{children}</div>;
             },
             table: ({ node, ...props }) => (
-              <div className="overflow-x-auto my-3 border border-neutral-800 bg-[#0a0b0d] rounded-none max-w-full">
+              <div className="overflow-x-auto my-3 border border-theme-border bg-theme-bg0 rounded-none max-w-full">
                 <table className="w-full text-left border-collapse text-xs font-sans" {...props} />
               </div>
             ),
             thead: ({ node, ...props }) => (
-              <thead className="bg-neutral-900/90 border-b border-neutral-800 text-cyan-200/90 font-mono text-[11px] uppercase" {...props} />
+              <thead className="bg-theme-bg2 border-b border-theme-border text-[#93c5fd] font-mono text-[11px] uppercase" {...props} />
             ),
             tbody: ({ node, ...props }) => (
-              <tbody className="divide-y divide-neutral-800/50" {...props} />
+              <tbody className="divide-y divide-theme-border" {...props} />
             ),
             tr: ({ node, ...props }) => (
-              <tr className="hover:bg-neutral-900/30 transition-colors" {...props} />
+              <tr className="hover:bg-theme-bg3/40 transition-colors" {...props} />
             ),
             th: ({ node, ...props }) => (
-              <th className="px-3 py-1.5 font-semibold border-r border-neutral-800/50 last:border-0" {...props} />
+              <th className="px-3 py-1.5 font-semibold border-r border-theme-border last:border-0" {...props} />
             ),
             td: ({ node, ...props }) => (
-              <td className="px-3 py-1.5 border-r border-neutral-800/50 last:border-0 text-zinc-300 leading-relaxed" {...props} />
+              <td className="px-3 py-1.5 border-r border-theme-border last:border-0 text-[var(--text)]" {...props} />
             ),
             a: ({ node, href, children, ...props }) => {
               const safeHref = (href && !href.startsWith('file:') && !href.startsWith('file:///')) ? href : '#';
@@ -237,14 +236,14 @@ export default function ChatMessageView({ message, lang }: ChatMessageViewProps)
                   href={safeHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-cyan-400/90 hover:text-white underline decoration-dotted font-mono text-xs break-words"
+                  className="text-theme-accent hover:text-white underline decoration-dotted font-mono text-xs break-words"
                   {...props}
                 >
                   {children}
                 </a>
               );
             },
-            hr: () => <hr className="my-3 border-neutral-800" />,
+            hr: () => <hr className="my-3 border-theme-border" />,
           }}
         >
           {message.text.replace(/file:\/\/\/[^\s\)"']*/gi, '#').replace(/file:\/\/[^\s\)"']*/gi, '#')}
@@ -253,10 +252,10 @@ export default function ChatMessageView({ message, lang }: ChatMessageViewProps)
 
       {/* Sources Used Badges if provided */}
       {message.sourcesUsed && message.sourcesUsed.length > 0 && (
-        <div className="mt-2.5 pt-2 border-t border-neutral-800/70 flex items-center gap-1.5 flex-wrap text-[9px] text-neutral-400 font-mono">
-          <span className="text-neutral-300 font-bold uppercase">{lang === 'en' ? 'Sources:' : 'Źródła:'}</span>
+        <div className="mt-2.5 pt-2 border-t border-theme-border flex items-center gap-1.5 flex-wrap text-[11px] text-[var(--text-dim)] font-mono">
+          <span className="text-[var(--text)] font-bold uppercase">{lang === 'en' ? 'Sources:' : 'Źródła:'}</span>
           {message.sourcesUsed.map((src, i) => (
-            <span key={i} className="px-1.5 py-0.5 bg-neutral-900 border border-neutral-800 text-neutral-400">
+            <span key={i} className="px-1.5 py-0.5 bg-theme-bg1 border border-theme-border text-[var(--text-dim)]">
               {src}
             </span>
           ))}

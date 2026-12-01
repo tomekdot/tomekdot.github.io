@@ -4,7 +4,7 @@
  */
 
 import React, { useMemo } from 'react';
-import { Calendar, SlidersHorizontal, RotateCcw, Sparkles, History, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Calendar, RotateCcw, Sparkles, History, Layers } from 'lucide-react';
 
 interface YearRangeFilterProps {
   minYear: number;
@@ -28,6 +28,7 @@ export default function YearRangeFilter({
   const [fromYear, toYear] = selectedRange;
   const isFullRange = fromYear === minYear && toYear === maxYear;
   const rangeSpan = Math.max(1, maxYear - minYear);
+  const selectedSpanCount = toYear - fromYear + 1;
 
   // Generate list of all individual years between minYear and maxYear
   const yearsList = useMemo(() => {
@@ -48,7 +49,6 @@ export default function YearRangeFilter({
     return max;
   }, [yearsList, yearDistribution]);
 
-  // Handle slider changes
   const handleMinSliderChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = parseInt(e.target.value, 10);
     const clamped = Math.min(val, toYear);
@@ -61,92 +61,85 @@ export default function YearRangeFilter({
     onChange([fromYear, clamped]);
   };
 
-  // Steppers for precision adjustment
-  const handleNudgeMin = (delta: number) => {
-    const next = Math.max(minYear, Math.min(toYear, fromYear + delta));
-    onChange([next, toYear]);
-  };
-
-  const handleNudgeMax = (delta: number) => {
-    const next = Math.max(fromYear, Math.min(maxYear, toYear + delta));
-    onChange([fromYear, next]);
-  };
-
   const handleReset = () => {
     onChange([minYear, maxYear]);
   };
 
-  // Quick preset shortcuts
+  // Quick preset shortcuts with linear Lucide icons (no emojis)
   const presets = useMemo(() => {
-    const midYear = Math.floor((minYear + maxYear) / 2);
     return [
       {
         id: 'all',
         labelEn: `All (${minYear}–${maxYear})`,
         labelPl: `Wszystkie (${minYear}–${maxYear})`,
         range: [minYear, maxYear] as [number, number],
-        icon: 'all'
+        icon: Layers
       },
       {
         id: 'newest',
-        labelEn: `✨ Newest (2025–${maxYear})`,
-        labelPl: `✨ Najnowsze (2025–${maxYear})`,
+        labelEn: `Newest (2025–${maxYear})`,
+        labelPl: `Najnowsze (2025–${maxYear})`,
         range: [Math.max(minYear, 2025), maxYear] as [number, number],
-        icon: 'new'
+        icon: Sparkles
       },
       {
         id: 'y2024',
         labelEn: '2024 Projects',
         labelPl: 'Projekty 2024',
         range: [2024, 2024] as [number, number],
-        icon: 'single'
+        icon: Calendar
       },
       {
         id: 'older',
-        labelEn: `📜 Older (≤ 2023)`,
-        labelPl: `📜 Starsze (≤ 2023)`,
+        labelEn: `Older (≤ 2023)`,
+        labelPl: `Starsze (≤ 2023)`,
         range: [minYear, Math.min(maxYear, 2023)] as [number, number],
-        icon: 'old'
+        icon: History
       }
     ].filter(p => p.range[0] <= p.range[1] && p.range[0] >= minYear && p.range[1] <= maxYear);
   }, [minYear, maxYear]);
 
-  // Calculate track highlight coordinates
+  // Calculate track highlight coordinates aligned to column centers
   const leftPercent = ((fromYear - minYear) / rangeSpan) * 100;
   const widthPercent = ((toYear - fromYear) / rangeSpan) * 100;
+  const halfColPercent = 50 / Math.max(1, yearsList.length);
+  const putMinOnTop = fromYear === toYear && toYear > minYear + rangeSpan / 2;
+
+  const spanText = fromYear === toYear
+    ? (lang === 'en' ? '1 yr' : '1 rok')
+    : (lang === 'en' ? `${selectedSpanCount} yrs` : `${selectedSpanCount} lat`);
 
   return (
-    <div className="bg-editorial-sidebar-bg border border-editorial-border p-3 sm:p-4 font-mono select-none">
-      {/* 1. Header Toolbar with Title, Range Info and Reset */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-editorial-border/60">
+    <div className="bg-theme-bg1 border border-theme-border p-3 sm:p-4 font-mono select-none">
+      {/* 1. Header Toolbar with Title, Unified Span + Range Readout and Reset */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-theme-border">
         <div className="flex items-center gap-2">
-          <div className="p-1 bg-neutral-900 border border-editorial-accent/40 text-editorial-accent">
+          <div className="p-1.5 bg-theme-bg2 border border-theme-border text-theme-accent">
             <Calendar size={13} />
           </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-bold uppercase text-white tracking-wide">
-                {lang === 'en' ? 'Created Year Filter' : 'Filtr Rocznika Projektu'}
-              </span>
-              <span className="text-[10px] text-editorial-muted font-normal">
-                ({lang === 'en' ? 'Older vs Newer' : 'Starsze vs Nowsze'})
-              </span>
-            </div>
+          <div className="flex flex-wrap items-baseline gap-2">
+            <span className="text-xs font-bold uppercase text-[var(--text)] tracking-wide">
+              {lang === 'en' ? 'Created Year Filter' : 'Filtr Rocznika Projektu'}
+            </span>
+            <span className="text-[11px] text-[var(--text-dim)] font-normal hidden sm:inline">
+              {lang === 'en' ? 'Click year or drag range' : 'Kliknij rok lub przeciągnij zakres'}
+            </span>
           </div>
         </div>
 
-        {/* Selected Range Readout & Clear */}
+        {/* Combined Span + Range + Repo Count Readout & Reset */}
         <div className="flex items-center gap-2">
-          <div className={`px-2 py-0.5 text-xs font-bold border transition-colors flex items-center gap-1.5 ${
-            !isFullRange 
-              ? 'bg-sky-950/50 border-sky-400 text-sky-300' 
-              : 'bg-neutral-900 border-editorial-border text-editorial-muted'
+          <div className={`h-7 px-2.5 text-[11px] sm:text-xs font-semibold border transition-colors flex items-center gap-1.5 tabular-nums ${
+            !isFullRange
+              ? 'bg-theme-accent/[0.08] border-theme-accent text-theme-accent'
+              : 'bg-theme-bg2 border-theme-border text-[var(--text)]'
           }`}>
-            <span>
-              {fromYear === toYear ? fromYear : `${fromYear} – ${toYear}`}
-            </span>
-            <span className="text-[10px] opacity-80">
-              ({totalFilteredCount} {lang === 'en' ? 'repos' : 'repo'})
+            <span>{fromYear === toYear ? fromYear : `${fromYear} – ${toYear}`}</span>
+            <span className="opacity-50" aria-hidden="true">·</span>
+            <span className={!isFullRange ? 'text-theme-accent' : 'text-[var(--text-dim)]'}>{spanText}</span>
+            <span className="opacity-50" aria-hidden="true">·</span>
+            <span className={!isFullRange ? 'text-theme-accent' : 'text-[var(--text-dim)]'}>
+              {totalFilteredCount} {lang === 'en' ? 'repos' : 'repo'}
             </span>
           </div>
 
@@ -155,30 +148,27 @@ export default function YearRangeFilter({
               type="button"
               id="reset_year_filter_btn"
               onClick={handleReset}
-              className="text-[10.5px] uppercase font-bold text-editorial-accent hover:text-white bg-neutral-900 hover:bg-neutral-800 border border-editorial-accent/50 px-2 py-0.5 flex items-center gap-1 cursor-pointer transition-colors"
+              className="h-7 px-2.5 text-[11px] uppercase font-bold text-theme-accent hover:text-white bg-theme-bg2 hover:bg-theme-bg3 border border-theme-accent/60 flex items-center gap-1 cursor-pointer transition-colors"
               title={lang === 'en' ? 'Reset year range' : 'Zresetuj zakres lat'}
             >
-              <RotateCcw size={10} />
+              <RotateCcw size={11} />
               <span>{lang === 'en' ? 'Reset' : 'Wyczyść'}</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* 2. Visual Histogram Distribution of Projects by Year */}
-      <div className="pt-3 pb-1">
-        <div className="text-[9.5px] text-editorial-muted uppercase tracking-wider mb-1.5 flex items-center justify-between">
-          <span>{lang === 'en' ? 'Repository Distribution by Creation Year:' : 'Rozkład projektów według roku:'}</span>
-          <span className="text-[9px] text-zinc-500">
-            {lang === 'en' ? 'Click year to isolate' : 'Kliknij rok aby wyizolować'}
-          </span>
-        </div>
-
-        <div className="grid grid-flow-col auto-cols-fr gap-1 sm:gap-2 items-end h-16 pt-2 pb-1 px-1 bg-black/40 border border-editorial-border/40">
+      {/* 2. Integrated Histogram + Range Slider + Year Labels */}
+      <div className="mt-3 bg-theme-bg0/70 border border-theme-border p-2.5 sm:p-3">
+        {/* Bars Row */}
+        <div className="grid grid-flow-col auto-cols-fr gap-1.5 sm:gap-2 items-end h-[88px] pt-2">
           {yearsList.map(year => {
             const count = yearDistribution[year] || 0;
             const inRange = year >= fromYear && year <= toYear;
-            const heightPercent = maxYearCount > 0 ? Math.max(12, Math.round((count / maxYearCount) * 100)) : 12;
+            const isZero = count === 0;
+            const heightPercent = !isZero && maxYearCount > 0
+              ? Math.max(18, Math.round((count / maxYearCount) * 100))
+              : 0;
 
             return (
               <button
@@ -186,59 +176,61 @@ export default function YearRangeFilter({
                 type="button"
                 id={`year_histogram_bar_${year}`}
                 onClick={() => {
-                  // If already only this year is selected, reset to all; otherwise select just this year
                   if (fromYear === year && toYear === year) {
                     onChange([minYear, maxYear]);
                   } else {
                     onChange([year, year]);
                   }
                 }}
-                className={`group flex flex-col items-center justify-end h-full cursor-pointer relative transition-all`}
+                className={`group flex flex-col items-center justify-end h-full cursor-pointer relative transition-opacity duration-150 ${
+                  inRange ? 'opacity-100' : 'opacity-30 hover:opacity-75'
+                }`}
                 title={`${year}: ${count} ${lang === 'en' ? 'repositories' : 'repozytoriów'}`}
               >
-                {/* Count badge on hover or if bar is notable */}
-                <span className={`text-[8.5px] font-bold mb-0.5 transition-opacity ${
-                  inRange ? 'text-sky-300' : 'text-neutral-500 group-hover:text-zinc-300'
+                {/* Count above bar (>= 11px, bright on notable counts) */}
+                <span className={`text-[11px] sm:text-xs font-semibold mb-1 tabular-nums leading-none transition-colors ${
+                  isZero
+                    ? 'text-[var(--text-dim)]/80'
+                    : inRange
+                      ? (count === maxYearCount ? 'text-[var(--text)] font-bold' : 'text-[var(--text)]')
+                      : 'text-[var(--text-dim)] group-hover:text-white'
                 }`}>
                   {count}
                 </span>
 
-                {/* Vertical Bar */}
-                <div
-                  style={{ height: `${heightPercent}%` }}
-                  className={`w-full max-w-[32px] transition-colors rounded-none ${
-                    inRange
-                      ? 'bg-sky-500/80 group-hover:bg-sky-400'
-                      : 'bg-neutral-800/80 group-hover:bg-neutral-700'
-                  }`}
-                />
-
-                {/* Year Label */}
-                <span className={`text-[9.5px] mt-1 font-bold tracking-tight ${
-                  inRange ? 'text-white' : 'text-editorial-muted group-hover:text-zinc-300'
-                }`}>
-                  {year}
-                </span>
+                {/* Vertical Bar (2px navy baseline for 0, sky-400 for > 0) */}
+                {isZero ? (
+                  <div className="w-full max-w-[34px] h-[2px] bg-theme-border group-hover:bg-theme-border-strong transition-colors" />
+                ) : (
+                  <div
+                    style={{ height: `${heightPercent}%` }}
+                    className="w-full max-w-[34px] bg-theme-accent/90 group-hover:bg-[#60a5fa] transition-all duration-150"
+                  />
+                )}
               </button>
             );
           })}
         </div>
-      </div>
 
-      {/* 3. Dual Range Slider Track and Knobs */}
-      <div className="pt-4 pb-2 px-1">
-        <div className="relative flex items-center h-7">
-          {/* Base Track */}
-          <div className="absolute left-0 right-0 h-2 bg-neutral-900 border border-editorial-border rounded-none pointer-events-none" />
-
-          {/* Active Highlighted Range Track */}
-          <div
-            className="absolute h-2 bg-sky-500/80 border-t border-b border-sky-400 pointer-events-none transition-all"
-            style={{
-              left: `${leftPercent}%`,
-              width: `${widthPercent}%`
-            }}
-          />
+        {/* Integrated Slider Directly Beneath Bars (thumbs aligned to bar column centers) */}
+        <div
+          className="relative flex items-center h-6 mt-1.5"
+          style={{
+            marginLeft: `calc(${halfColPercent}% - 8px)`,
+            marginRight: `calc(${halfColPercent}% - 8px)`
+          }}
+        >
+          {/* Base 4px Track */}
+          <div className="absolute left-[8px] right-[8px] h-1 bg-theme-border rounded-full pointer-events-none">
+            {/* Active Highlighted Range Fill */}
+            <div
+              className="absolute top-0 bottom-0 bg-gradient-to-r from-[#2563eb] to-theme-accent rounded-full transition-all duration-150"
+              style={{
+                left: `${leftPercent}%`,
+                width: `${widthPercent}%`
+              }}
+            />
+          </div>
 
           {/* Min Input Slider */}
           <input
@@ -250,7 +242,8 @@ export default function YearRangeFilter({
             value={fromYear}
             onChange={handleMinSliderChange}
             aria-label={lang === 'en' ? 'Minimum creation year' : 'Minimalny rok utworzenia'}
-            className="range-slider-thumb absolute left-0 right-0 w-full h-7 appearance-none bg-transparent cursor-pointer z-20"
+            style={{ zIndex: putMinOnTop ? 35 : 20 }}
+            className="range-slider-thumb absolute inset-0 w-full h-6 appearance-none bg-transparent cursor-pointer"
           />
 
           {/* Max Input Slider */}
@@ -263,103 +256,100 @@ export default function YearRangeFilter({
             value={toYear}
             onChange={handleMaxSliderChange}
             aria-label={lang === 'en' ? 'Maximum creation year' : 'Maksymalny rok utworzenia'}
-            className="range-slider-thumb absolute left-0 right-0 w-full h-7 appearance-none bg-transparent cursor-pointer z-30"
+            style={{ zIndex: 30 }}
+            className="range-slider-thumb absolute inset-0 w-full h-6 appearance-none bg-transparent cursor-pointer"
           />
         </div>
 
-        {/* Year Range Bounds and Stepper Controls */}
-        <div className="flex items-center justify-between text-xs pt-1.5 text-editorial-muted">
-          {/* Left / Min Bound Controller */}
-          <div className="flex items-center gap-1">
-            <span className="text-[10px] text-zinc-500 uppercase mr-1">
-              {lang === 'en' ? 'From:' : 'Od:'}
-            </span>
-            <button
-              type="button"
-              id="year_min_dec_btn"
-              onClick={() => handleNudgeMin(-1)}
-              disabled={fromYear <= minYear}
-              className="p-1 bg-neutral-900 border border-editorial-border hover:border-editorial-accent text-editorial-muted hover:text-white disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-              title={lang === 'en' ? 'Decrease minimum year' : 'Zmniejsz minimalny rok'}
-            >
-              <ChevronLeft size={10} />
-            </button>
-            <span className="px-1.5 py-0.5 bg-neutral-950 border border-editorial-border text-white font-bold text-xs">
-              {fromYear}
-            </span>
-            <button
-              type="button"
-              id="year_min_inc_btn"
-              onClick={() => handleNudgeMin(1)}
-              disabled={fromYear >= toYear}
-              className="p-1 bg-neutral-900 border border-editorial-border hover:border-editorial-accent text-editorial-muted hover:text-white disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-              title={lang === 'en' ? 'Increase minimum year' : 'Zwiększ minimalny rok'}
-            >
-              <ChevronRight size={10} />
-            </button>
-          </div>
-
-          {/* Center Span indicator */}
-          <div className="text-[10px] text-zinc-500 hidden sm:block">
-            {fromYear === toYear ? (
-              <span>{lang === 'en' ? 'Single year isolated' : 'Pojedynczy rok'}</span>
-            ) : (
-              <span>{toYear - fromYear + 1} {lang === 'en' ? 'years span' : 'lata w zakresie'}</span>
-            )}
-          </div>
-
-          {/* Right / Max Bound Controller */}
-          <div className="flex items-center gap-1">
-            <span className="text-[10px] text-zinc-500 uppercase mr-1">
-              {lang === 'en' ? 'To:' : 'Do:'}
-            </span>
-            <button
-              type="button"
-              id="year_max_dec_btn"
-              onClick={() => handleNudgeMax(-1)}
-              disabled={toYear <= fromYear}
-              className="p-1 bg-neutral-900 border border-editorial-border hover:border-editorial-accent text-editorial-muted hover:text-white disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-              title={lang === 'en' ? 'Decrease maximum year' : 'Zmniejsz maksymalny rok'}
-            >
-              <ChevronLeft size={10} />
-            </button>
-            <span className="px-1.5 py-0.5 bg-neutral-950 border border-editorial-border text-white font-bold text-xs">
-              {toYear}
-            </span>
-            <button
-              type="button"
-              id="year_max_inc_btn"
-              onClick={() => handleNudgeMax(1)}
-              disabled={toYear >= maxYear}
-              className="p-1 bg-neutral-900 border border-editorial-border hover:border-editorial-accent text-editorial-muted hover:text-white disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-              title={lang === 'en' ? 'Increase maximum year' : 'Zwiększ maksymalny rok'}
-            >
-              <ChevronRight size={10} />
-            </button>
-          </div>
+        {/* Year Labels Row Aligned Directly Under Slider & Bars */}
+        <div className="grid grid-flow-col auto-cols-fr gap-1.5 sm:gap-2 pt-0.5">
+          {yearsList.map(year => {
+            const inRange = year >= fromYear && year <= toYear;
+            return (
+              <button
+                key={year}
+                type="button"
+                onClick={() => {
+                  if (fromYear === year && toYear === year) {
+                    onChange([minYear, maxYear]);
+                  } else {
+                    onChange([year, year]);
+                  }
+                }}
+                className={`text-[11px] sm:text-xs font-medium tracking-tight tabular-nums text-center py-0.5 cursor-pointer transition-all ${
+                  inRange ? 'text-[var(--text)] font-semibold' : 'text-[var(--text-dim)] opacity-35 hover:opacity-85'
+                }`}
+              >
+                {year}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* 4. Quick Preset Filter Buttons (Older vs Newer) */}
-      <div className="pt-2.5 mt-2 border-t border-editorial-border/40 flex flex-wrap items-center gap-1.5">
-        <span className="text-[9.5px] text-zinc-500 uppercase font-mono mr-1">
+      {/* 3. Precision From / To Selectors (min 32px height) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5">
+        <div className="flex items-center gap-2">
+          <label htmlFor="year_from_select" className="text-[11px] text-[var(--text-dim)] uppercase font-semibold">
+            {lang === 'en' ? 'From' : 'Od'}
+          </label>
+          <select
+            id="year_from_select"
+            value={fromYear}
+            onChange={(e) => {
+              const val = parseInt(e.target.value, 10);
+              onChange([Math.min(val, toYear), toYear]);
+            }}
+            className="h-8 min-w-[76px] px-2.5 bg-theme-bg2 border border-theme-border focus:border-theme-accent focus:outline-none text-xs font-mono font-semibold text-[var(--text)] cursor-pointer tabular-nums"
+          >
+            {yearsList.filter(y => y <= toYear).map(y => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <label htmlFor="year_to_select" className="text-[11px] text-[var(--text-dim)] uppercase font-semibold">
+            {lang === 'en' ? 'To' : 'Do'}
+          </label>
+          <select
+            id="year_to_select"
+            value={toYear}
+            onChange={(e) => {
+              const val = parseInt(e.target.value, 10);
+              onChange([fromYear, Math.max(val, fromYear)]);
+            }}
+            className="h-8 min-w-[76px] px-2.5 bg-theme-bg2 border border-theme-border focus:border-theme-accent focus:outline-none text-xs font-mono font-semibold text-[var(--text)] cursor-pointer tabular-nums"
+          >
+            {yearsList.filter(y => y >= fromYear).map(y => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* 4. Quick Preset Filter Buttons (Unified Sky-400 Active + Linear Icons) */}
+      <div className="pt-2.5 mt-2.5 border-t border-theme-border flex flex-wrap items-center gap-1.5">
+        <span className="text-[11px] text-[var(--text-dim)] uppercase font-mono mr-1">
           {lang === 'en' ? 'Presets:' : 'Skróty:'}
         </span>
         {presets.map(p => {
           const isPresetActive = fromYear === p.range[0] && toYear === p.range[1];
+          const IconComponent = p.icon;
           return (
             <button
               key={p.id}
               type="button"
               id={`year_preset_${p.id}`}
               onClick={() => onChange(p.range)}
-              className={`px-2 py-1 text-[10.5px] uppercase font-bold transition-colors cursor-pointer border ${
+              className={`h-[30px] sm:h-8 px-3 inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold uppercase tracking-[0.06em] transition-colors cursor-pointer border whitespace-nowrap ${
                 isPresetActive
-                  ? 'bg-neutral-900 text-sky-400 border-sky-400/80'
-                  : 'bg-black/50 text-editorial-muted hover:text-white border-editorial-border/60 hover:border-editorial-border'
+                  ? 'text-theme-accent border-theme-accent bg-theme-accent/[0.08]'
+                  : 'text-[var(--text-dim)] border-theme-border bg-transparent hover:text-[var(--text)] hover:border-theme-border-strong hover:bg-theme-bg2/60'
               }`}
             >
-              {lang === 'en' ? p.labelEn : p.labelPl}
+              <IconComponent size={12} className="shrink-0" />
+              <span>{lang === 'en' ? p.labelEn : p.labelPl}</span>
             </button>
           );
         })}

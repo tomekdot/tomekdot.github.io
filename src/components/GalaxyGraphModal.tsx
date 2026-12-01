@@ -25,9 +25,14 @@ import {
   Minimize2,
   Calendar,
   Clock,
-  Compass
+  Compass,
+  SkipBack,
+  SkipForward,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { BlogPost, Repository } from '../types';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 interface GalaxyGraphModalProps {
   isOpen: boolean;
@@ -88,16 +93,15 @@ const SolarCore = React.memo(function SolarCore({ animated = true }: { animated?
   return (
     <g className="pointer-events-none select-none">
       {/* Outer Solar Aura Corona Disc */}
-      <circle cx="0" cy="0" r="90" fill="url(#sunCoreGlow)" filter="url(#sunGlow)" opacity="0.85" />
+      <circle cx="0" cy="0" r="64" fill="url(#sunCoreGlow)" filter="url(#sunGlow)" opacity="0.85" />
 
       {/* Outer Clockwise Rotating Solar Flare Beams (CSS GPU Transform) */}
       <g className={animated ? "galaxy-spin-cw" : undefined}>
-        {/* Invisible symmetric guide circle centered at (0,0) ensures exact rotation origin in Chromium SVG */}
-        <circle cx="0" cy="0" r="80" fill="none" stroke="none" />
+        <circle cx="0" cy="0" r="56" fill="none" stroke="none" />
         {[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((deg, i) => {
           const rad = (deg * Math.PI) / 180;
-          const x2 = Math.cos(rad) * 80;
-          const y2 = Math.sin(rad) * 80;
+          const x2 = Math.cos(rad) * 56;
+          const y2 = Math.sin(rad) * 56;
           return (
             <line
               key={i}
@@ -105,9 +109,9 @@ const SolarCore = React.memo(function SolarCore({ animated = true }: { animated?
               y1="0"
               x2={x2}
               y2={y2}
-              stroke={i % 2 === 0 ? "#fbbf24" : "#38bdf8"}
-              strokeWidth={i % 3 === 0 ? "2.5" : "1.2"}
-              opacity={i % 2 === 0 ? "0.7" : "0.45"}
+              stroke={i % 2 === 0 ? "#fbbf24" : "var(--accent)"}
+              strokeWidth={i % 3 === 0 ? "2" : "1"}
+              opacity={i % 2 === 0 ? "0.65" : "0.4"}
               strokeDasharray={i % 2 === 0 ? "none" : "3,5"}
             />
           );
@@ -116,21 +120,16 @@ const SolarCore = React.memo(function SolarCore({ animated = true }: { animated?
 
       {/* Counter-Clockwise Rotating Corona Plasma Ring (CSS GPU Transform) */}
       <g className={animated ? "galaxy-spin-ccw" : undefined}>
-        <circle cx="0" cy="0" r="64" fill="none" stroke="#f59e0b" strokeWidth="1.5" strokeDasharray="12,6" opacity="0.8" />
-        <circle cx="0" cy="0" r="54" fill="none" stroke="#38bdf8" strokeWidth="1" strokeDasharray="6,8" opacity="0.7" />
-        <circle cx="0" cy="0" r="44" fill="none" stroke="#e879f9" strokeWidth="0.8" strokeDasharray="3,6" opacity="0.6" />
+        <circle cx="0" cy="0" r="44" fill="none" stroke="#f59e0b" strokeWidth="1.2" strokeDasharray="10,5" opacity="0.75" />
+        <circle cx="0" cy="0" r="36" fill="none" stroke="var(--accent)" strokeWidth="0.9" strokeDasharray="5,6" opacity="0.65" />
       </g>
 
       {/* Inner Solar Plasma Body */}
-      <circle cx="0" cy="0" r="48" fill="#170d04" stroke="#fbbf24" strokeWidth="2" filter="url(#glow)" />
-
-      {/* Solar Core Energy Plasma Waves */}
-      <circle cx="0" cy="0" r="32" fill="#d97706" opacity="0.4" />
-
-      {/* Central Radiant Sun Nucleus Pupil */}
-      <circle cx="0" cy="0" r="20" fill="#fbbf24" filter="url(#glow)" />
-      <circle cx="0" cy="0" r="11" fill="#fffbebe6" />
-      <circle cx="0" cy="0" r="5" fill="#ffffff" />
+      <circle cx="0" cy="0" r="30" fill="#170d04" stroke="#fbbf24" strokeWidth="1.8" filter="url(#glow)" />
+      <circle cx="0" cy="0" r="20" fill="#d97706" opacity="0.4" />
+      <circle cx="0" cy="0" r="13" fill="#fbbf24" filter="url(#glow)" />
+      <circle cx="0" cy="0" r="7" fill="#fffbebe6" />
+      <circle cx="0" cy="0" r="3.5" fill="#ffffff" />
     </g>
   );
 });
@@ -141,8 +140,8 @@ const RadialSpokes = React.memo(function RadialSpokes() {
     <g className="pointer-events-none select-none">
       {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
         const rad = (deg * Math.PI) / 180;
-        const x2 = Math.cos(rad) * 360;
-        const y2 = Math.sin(rad) * 360;
+        const x2 = Math.cos(rad) * 245;
+        const y2 = Math.sin(rad) * 245;
         return (
           <line
             key={deg}
@@ -150,10 +149,10 @@ const RadialSpokes = React.memo(function RadialSpokes() {
             y1="0"
             x2={x2}
             y2={y2}
-            stroke="#1e293b"
+            stroke="var(--border)"
             strokeWidth="0.75"
             strokeDasharray="2,8"
-            opacity="0.35"
+            opacity="0.45"
           />
         );
       })}
@@ -181,7 +180,7 @@ const OrbitalRingsLayer = React.memo(function OrbitalRingsLayer({
   return (
     <g className="pointer-events-none select-none">
       {/* Central Radial Cosmic Glow */}
-      <circle cx="0" cy="0" r="360" fill="url(#galaxyCoreGlow)" />
+      <circle cx="0" cy="0" r="245" fill="url(#galaxyCoreGlow)" />
 
       {orbitalRings.map((ring, idx) => {
         const r = ring.radius;
@@ -193,33 +192,36 @@ const OrbitalRingsLayer = React.memo(function OrbitalRingsLayer({
               cy="0"
               r={r}
               fill="none"
-              stroke="#1e293b"
-              strokeWidth="1"
+              stroke="var(--border)"
+              strokeWidth="0.9"
               strokeDasharray={idx % 2 === 0 ? "4,4" : "2,6"}
-              opacity="0.6"
+              opacity="0.75"
             />
 
             {/* Small axis tick on the vertical timeline axis */}
             <line
-              x1="-5"
+              x1="-4"
               y1={-r}
-              x2="5"
+              x2="4"
               y2={-r}
-              stroke="#475569"
+              stroke="#60a5fa"
               strokeWidth="1.2"
               opacity="0.85"
             />
 
-            {/* Date label on top axis */}
+            {/* Date label on top axis (high-contrast legible size) */}
             <text
               x="0"
-              y={-r - 6}
+              y={-r - 5}
               textAnchor="middle"
-              fill="#94a3b8"
-              fontSize="9.5"
+              fill="#9fb3d9"
+              stroke="var(--bg-0)"
+              strokeWidth="2.5"
+              paintOrder="stroke"
+              fontSize="10"
               fontFamily="monospace"
-              letterSpacing="1"
-              opacity="0.9"
+              letterSpacing="0.6"
+              opacity="0.95"
             >
               {ring.label}
             </text>
@@ -230,13 +232,13 @@ const OrbitalRingsLayer = React.memo(function OrbitalRingsLayer({
       {/* TIMELINE VERTICAL SPINE AXIS (Core -> Outer) */}
       <line
         x1="0"
-        y1={-minOrbitalRadius + 15}
+        y1={-minOrbitalRadius + 12}
         x2="0"
-        y2={-maxOrbitalRadius - 15}
-        stroke="#334155"
+        y2={-maxOrbitalRadius - 12}
+        stroke="var(--border-strong)"
         strokeWidth="1"
         strokeDasharray="2,4"
-        opacity="0.5"
+        opacity="0.65"
       />
     </g>
   );
@@ -281,14 +283,14 @@ const ConstellationEdges = React.memo(function ConstellationEdges({
 
   return (
     <g className="pointer-events-none select-none">
-      {/* Background normal edges */}
+      {/* Background normal edges (dim further when focusing a specific node) */}
       {normalPath && (
         <path
           d={normalPath}
-          stroke="#334155"
+          stroke="#60a5fa"
           strokeWidth="0.8"
           strokeDasharray="3,3"
-          opacity="0.4"
+          opacity={activeFocusNode ? 0.1 : 0.25}
           fill="none"
         />
       )}
@@ -297,9 +299,9 @@ const ConstellationEdges = React.memo(function ConstellationEdges({
       {focusedPath && (
         <path
           d={focusedPath}
-          stroke="#38bdf8"
-          strokeWidth="1.8"
-          opacity="0.9"
+          stroke="var(--accent)"
+          strokeWidth="1.9"
+          opacity="0.95"
           fill="none"
         />
       )}
@@ -318,6 +320,9 @@ export default function GalaxyGraphModal({
   onSelectTag,
   onOpenAiDiscussion
 }: GalaxyGraphModalProps) {
+  const modalWindowRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(isOpen, modalWindowRef, onClose, { escapeDisabled: true });
+
   // User motion preference (animations are disabled only when prefers-reduced-motion is active)
   const reducedMotion = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -343,31 +348,21 @@ export default function GalaxyGraphModal({
     setSelectedNodeId(prev => (prev === nodeId ? null : nodeId));
   }, []);
 
-  // Adaptive initial zoom so the whole constellation fits inside narrow portrait OR short landscape screens
-  const getDefaultZoom = useCallback((width: number, height: number) => {
-    const safeW = Math.max(240, width);
-    const safeH = Math.max(200, height);
-    const fitScale = Math.min((safeW - 24) / 700, (safeH - 24) / 700);
-    if (safeW < 640 || safeH < 560) {
-      return Math.max(0.34, Math.min(0.88, fitScale));
-    }
-    return 1;
-  }, []);
-
   // State
   const [filterType, setFilterType] = useState<'all' | 'posts' | 'tags'>(initialFilterMode);
   const [searchQuery, setSearchQuery] = useState('');
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [zoomLevel, setZoomLevel] = useState(1);
+  const [zoomLevel, setZoomLevel] = useState(1.25);
   const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
   const [isLegendOpenMobile, setIsLegendOpenMobile] = useState(false);
+  const [isLegendCollapsedDesktop, setIsLegendCollapsedDesktop] = useState(false);
   const [mobileBarMode, setMobileBarMode] = useState<'search' | 'timeline'>('search');
   const [isCanvasReady, setIsCanvasReady] = useState(false);
 
   // High-performance direct DOM transform tracking
   const groupRef = useRef<SVGGElement | null>(null);
-  const transformRef = useRef({ x: 0, y: 0, z: 1 });
+  const transformRef = useRef({ x: 0, y: 0, z: 1.25 });
   const rafIdRef = useRef<number | null>(null);
   const debounceTimerRef = useRef<any>(null);
   const hasAutoFitRef = useRef(false);
@@ -376,6 +371,7 @@ export default function GalaxyGraphModal({
   // Timeline playback state
   const [isPlayingTimeline, setIsPlayingTimeline] = useState(false);
   const [timelineProgress, setTimelineProgress] = useState(1); // 0 to 1
+  const [timelineSpeed, setTimelineSpeed] = useState<1 | 2 | 4>(1);
   const timelineIntervalRef = useRef<any>(null);
 
   // Canvas & SVG Container size references
@@ -383,14 +379,245 @@ export default function GalaxyGraphModal({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [dimensions, setDimensions] = useState(() => {
     if (typeof window !== 'undefined') {
-      return { width: window.innerWidth, height: Math.max(260, window.innerHeight - 108) };
+      return { width: window.innerWidth, height: Math.max(260, window.innerHeight - 130) };
     }
     return { width: 900, height: 700 };
   });
   const dimensionsRef = useRef(dimensions);
   dimensionsRef.current = dimensions;
 
-  // Stable direct DOM transform helper (never changes identity on resize, preventing effect re-runs)
+  // Date ranges calculation (core = oldest · outer = newer)
+  const { minTime, maxTime, sortedPosts } = useMemo(() => {
+    const parsed = blogPosts.map(p => {
+      const parts = p.date.split('-');
+      const t = parts.length === 3
+        ? new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10)).getTime()
+        : new Date(p.date).getTime();
+      return {
+        ...p,
+        t: isNaN(t) ? new Date(2026, 5, 18).getTime() : t
+      };
+    }).sort((a, b) => a.t - b.t); // Rigorous ascending Unix Timestamp sort: oldest -> newest
+
+    const minT = parsed.length > 0 ? parsed[0].t : new Date(2026, 5, 18).getTime();
+    const maxT = parsed.length > 0 ? parsed[parsed.length - 1].t : new Date(2026, 7, 14).getTime();
+
+    // Balanced buffer so earliest and latest nodes sit gracefully away from extremes
+    const timeSpan = maxT - minT || (30 * 24 * 60 * 60 * 1000);
+    const buffer = timeSpan * 0.05;
+    return { minTime: minT - buffer, maxTime: maxT + buffer, sortedPosts: parsed };
+  }, [blogPosts]);
+
+  const minOrbitalRadius = 80;
+  const maxOrbitalRadius = 210;
+
+  // Pure time-to-radius mapping: core = oldest, outer = newer
+  const getTimeRadius = useCallback((timestamp: number): number => {
+    if (maxTime <= minTime) return (minOrbitalRadius + maxOrbitalRadius) / 2;
+    const ratio = Math.max(0, Math.min(1, (timestamp - minTime) / (maxTime - minTime)));
+    return minOrbitalRadius + ratio * (maxOrbitalRadius - minOrbitalRadius);
+  }, [minTime, maxTime]);
+
+  // Dynamic chronological orbital rings generated directly from the time scale
+  const orbitalRings = useMemo(() => {
+    if (sortedPosts.length === 0) return [];
+
+    const uniqueDates = Array.from(new Set(sortedPosts.map(p => p.date)));
+
+    return uniqueDates.map(dateStr => {
+      const parts = dateStr.split('-');
+      const t = parts.length === 3
+        ? new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10)).getTime()
+        : new Date(dateStr).getTime();
+      const r = getTimeRadius(t);
+      const d = new Date(t);
+      const day = d.getDate();
+      const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const label = `${day < 10 ? '0' + day : day} ${monthNames[d.getMonth()]} ${d.getFullYear()}`;
+      return {
+        dateStr,
+        timestamp: t,
+        radius: r,
+        label
+      };
+    }).sort((a, b) => a.timestamp - b.timestamp);
+  }, [sortedPosts, getTimeRadius]);
+
+  // Compute all galaxy nodes and connected edges
+  const { nodes, edges, allTagsList } = useMemo(() => {
+    const calculatedNodes: GalaxyNode[] = [];
+    const calculatedEdges: GalaxyEdge[] = [];
+    const nodeMap = new Map<string, GalaxyNode>();
+
+    // 1. Generate Post Nodes
+    sortedPosts.forEach((post, idx) => {
+      const orbitalRadius = getTimeRadius(post.t);
+      const goldenAngle = 2.39996323; // radians
+      const angle = (idx * goldenAngle) + (idx % 2 === 0 ? 0.35 : -0.25);
+
+      const x = Math.cos(angle) * orbitalRadius;
+      const y = Math.sin(angle) * orbitalRadius;
+
+      const readingTime = (lang === 'en' ? post.readingTimeEn : post.readingTimePl) || '3 min read';
+      const excerpt = lang === 'en' ? post.excerptEn : post.excerptPl;
+
+      const node: GalaxyNode = {
+        id: `post-${post.id}`,
+        type: 'post',
+        labelEn: post.titleEn,
+        labelPl: post.titlePl,
+        dateStr: post.date,
+        timestamp: post.t,
+        radius: orbitalRadius,
+        angle,
+        x,
+        y,
+        size: 8.5,
+        color: '#4ade80',
+        connectedIds: post.tags.map(t => `tag-${t}`),
+        rawPost: post,
+        excerpt,
+        readingTime
+      };
+
+      calculatedNodes.push(node);
+      nodeMap.set(node.id, node);
+    });
+
+    // 2. Generate Tag Nodes (Memory Hubs)
+    const tagToPostsMap = new Map<string, string[]>();
+    sortedPosts.forEach(p => {
+      p.tags.forEach(t => {
+        const arr = tagToPostsMap.get(t) || [];
+        arr.push(`post-${p.id}`);
+        tagToPostsMap.set(t, arr);
+      });
+    });
+
+    const uniqueTags = Array.from(tagToPostsMap.keys());
+    uniqueTags.forEach((tag, idx) => {
+      const connectedPostIds = tagToPostsMap.get(tag) || [];
+      let avgX = 0;
+      let avgY = 0;
+      let avgTime = 0;
+      let count = 0;
+
+      connectedPostIds.forEach(pId => {
+        const pNode = nodeMap.get(pId);
+        if (pNode) {
+          avgX += pNode.x;
+          avgY += pNode.y;
+          avgTime += pNode.timestamp;
+          count++;
+        }
+      });
+
+      if (count > 0) {
+        avgX /= count;
+        avgY /= count;
+        avgTime /= count;
+      }
+
+      const tagAngle = Math.atan2(avgY, avgX) + ((idx % 3 - 1) * 0.38);
+      const tagTimeRadius = getTimeRadius(avgTime || (minTime + (maxTime - minTime) * 0.5));
+      const tagDist = Math.min(220, Math.max(minOrbitalRadius - 10, tagTimeRadius + ((idx % 2 === 0 ? 18 : -16))));
+
+      const x = Math.cos(tagAngle) * tagDist;
+      const y = Math.sin(tagAngle) * tagDist;
+
+      const node: GalaxyNode = {
+        id: `tag-${tag}`,
+        type: 'tag',
+        labelEn: `#${tag.toUpperCase()}`,
+        labelPl: `#${tag.toUpperCase()}`,
+        timestamp: avgTime || minTime + (maxTime - minTime) * 0.5,
+        radius: tagDist,
+        angle: tagAngle,
+        x,
+        y,
+        size: 9,
+        color: '#a78bfa',
+        connectedIds: connectedPostIds,
+        rawTag: tag,
+        excerpt: `${connectedPostIds.length} ${lang === 'en' ? 'linked articles' : 'połączonych artykułów'}`
+      };
+
+      calculatedNodes.push(node);
+      nodeMap.set(node.id, node);
+    });
+
+    // 3. Connect Edges (Posts to Tags)
+    calculatedNodes.forEach(sourceNode => {
+      if (sourceNode.type === 'post') {
+        sourceNode.connectedIds.forEach(targetId => {
+          const targetNode = nodeMap.get(targetId);
+          if (targetNode) {
+            calculatedEdges.push({
+              id: `${sourceNode.id}->${targetId}`,
+              source: sourceNode.id,
+              target: targetId,
+              sourceNode,
+              targetNode
+            });
+          }
+        });
+      }
+    });
+
+    return {
+      nodes: calculatedNodes,
+      edges: calculatedEdges,
+      allTagsList: uniqueTags
+    };
+  }, [sortedPosts, minTime, maxTime, lang, getTimeRadius]);
+
+  // Compute exact bounding-box auto-fit (centers & scales constellation ~2x larger so it fills viewport cleanly)
+  const computeAutoFit = useCallback((width: number, height: number, targetNodes: GalaxyNode[] = nodes) => {
+    const safeW = Math.max(240, width);
+    const safeH = Math.max(200, height);
+    if (targetNodes.length === 0) {
+      return { x: 0, y: 0, z: 1.2 };
+    }
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < targetNodes.length; i++) {
+      const n = targetNodes[i];
+      if (n.x < minX) minX = n.x;
+      if (n.x > maxX) maxX = n.x;
+      if (n.y < minY) minY = n.y;
+      if (n.y > maxY) maxY = n.y;
+    }
+
+    // Include solar core origin and label margins
+    minX = Math.min(minX, -55);
+    maxX = Math.max(maxX, 55);
+    minY = Math.min(minY, -55);
+    maxY = Math.max(maxY, 55);
+
+    const padX = safeW < 640 ? 64 : 88;
+    const padY = safeH < 520 ? 44 : 64;
+    const spanW = Math.max(220, (maxX - minX) + padX * 2);
+    const spanH = Math.max(200, (maxY - minY) + padY * 2);
+
+    const fitScale = Math.min((safeW - 24) / spanW, (safeH - 24) / spanH);
+    const z = safeW < 640 || safeH < 540
+      ? Math.max(0.45, Math.min(1.5, fitScale))
+      : Math.max(0.85, Math.min(2.15, fitScale));
+
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+
+    return {
+      x: -centerX * z,
+      y: -centerY * z,
+      z
+    };
+  }, [nodes]);
+
+  // Stable direct DOM transform helper
   const applyTransform = useCallback((w = dimensionsRef.current.width, h = dimensionsRef.current.height) => {
     if (!groupRef.current) return;
     const { x, y, z } = transformRef.current;
@@ -407,7 +634,19 @@ export default function GalaxyGraphModal({
     });
   }, [applyTransform]);
 
-  // Synchronously initialize modal state ONCE when modal opens (never re-runs on viewport resize)
+  // Smoothly focus/center viewport on a specific node
+  const centerOnNode = useCallback((targetNode: GalaxyNode | undefined | null, minZoom = 1.3) => {
+    if (!targetNode) return;
+    const nextZ = Math.max(transformRef.current.z, minZoom);
+    const nextX = -targetNode.x * nextZ;
+    const nextY = -targetNode.y * nextZ;
+    transformRef.current = { x: nextX, y: nextY, z: nextZ };
+    applyTransform();
+    setZoomLevel(nextZ);
+    setPanOffset({ x: nextX, y: nextY });
+  }, [applyTransform]);
+
+  // Synchronously initialize modal state ONCE when modal opens (with true node-bounds auto-fit)
   useLayoutEffect(() => {
     if (!isOpen) {
       setIsCanvasReady(false);
@@ -421,43 +660,99 @@ export default function GalaxyGraphModal({
     setSelectedNodeId(null);
     setMobileBarMode('search');
     setIsLegendOpenMobile(false);
+    setIsLegendCollapsedDesktop(false);
     setTimelineProgress(1);
     setIsPlayingTimeline(false);
+    setTimelineSpeed(1);
 
     const el = svgRef.current;
     const nextW = el?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 900);
-    const nextH = el?.clientHeight || (typeof window !== 'undefined' ? Math.max(260, window.innerHeight - 108) : 700);
-    const fitZ = getDefaultZoom(nextW, nextH);
+    const nextH = el?.clientHeight || (typeof window !== 'undefined' ? Math.max(260, window.innerHeight - 130) : 700);
+    const fit = computeAutoFit(nextW, nextH);
 
     hasAutoFitRef.current = true;
     lastMeasuredSizeRef.current = { width: nextW, height: nextH };
     dimensionsRef.current = { width: nextW, height: nextH };
-    transformRef.current = { x: 0, y: 0, z: fitZ };
+    transformRef.current = fit;
     setDimensions({ width: nextW, height: nextH });
-    setZoomLevel(fitZ);
-    setPanOffset({ x: 0, y: 0 });
+    setZoomLevel(fit.z);
+    setPanOffset({ x: fit.x, y: fit.y });
     applyTransform(nextW, nextH);
     setIsCanvasReady(true);
-  }, [isOpen, initialFilterMode, getDefaultZoom, applyTransform]);
+  }, [isOpen, initialFilterMode, computeAutoFit, applyTransform]);
 
-  // Sync transform synchronously whenever dimensions update (e.g. device rotation)
+  // Sync transform synchronously whenever dimensions update
   useLayoutEffect(() => {
     if (isOpen) {
       applyTransform(dimensions.width, dimensions.height);
     }
   }, [isOpen, applyTransform, dimensions.width, dimensions.height]);
 
-  // Escape key listener to close modal
+  // Helper: chronological stops & step forward/backward
+  const timelineStops = useMemo(() => {
+    const denom = maxTime - minTime || 1;
+    const stops = sortedPosts.map(p => Math.max(0, Math.min(1, (p.t - minTime) / denom)));
+    if (stops.length === 0) return [0, 1];
+    return Array.from(new Set([...stops, 1])).sort((a, b) => a - b);
+  }, [sortedPosts, minTime, maxTime]);
+
+  const stepTimeline = useCallback((direction: -1 | 1) => {
+    setIsPlayingTimeline(false);
+    setTimelineProgress(prev => {
+      if (direction < 0) {
+        const earlier = timelineStops.filter(s => s < prev - 0.005);
+        return earlier.length > 0 ? earlier[earlier.length - 1] : 0;
+      } else {
+        const later = timelineStops.filter(s => s > prev + 0.005);
+        return later.length > 0 ? later[0] : 1;
+      }
+    });
+  }, [timelineStops]);
+
+  const togglePlayTimeline = useCallback(() => {
+    setIsPlayingTimeline(prev => {
+      if (!prev && timelineProgress >= 0.99) {
+        setTimelineProgress(0);
+      }
+      return !prev;
+    });
+  }, [timelineProgress]);
+
+  // Keyboard shortcuts: Esc closes modal, Space toggles Play/Pause, ArrowLeft/Right steps timeline
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const isTextInput =
+        target instanceof HTMLInputElement && target.type !== 'range' ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement;
+
+      if (isTextInput) return;
+
+      if (e.code === 'Space' || e.key === ' ') {
+        e.preventDefault();
+        togglePlayTimeline();
+      } else if (e.key === 'ArrowLeft') {
+        if (!(target instanceof HTMLInputElement && target.type === 'range')) {
+          e.preventDefault();
+          stepTimeline(-1);
+        }
+      } else if (e.key === 'ArrowRight') {
+        if (!(target instanceof HTMLInputElement && target.type === 'range')) {
+          e.preventDefault();
+          stepTimeline(1);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, togglePlayTimeline, stepTimeline]);
 
   // Native non-passive wheel listener on canvas for high-performance direct transform zooming
   useEffect(() => {
@@ -513,10 +808,10 @@ export default function GalaxyGraphModal({
 
       if (!hasAutoFitRef.current || flippedOrientation) {
         hasAutoFitRef.current = true;
-        const fitZ = getDefaultZoom(nextW, nextH);
-        transformRef.current = { x: 0, y: 0, z: fitZ };
-        setZoomLevel(fitZ);
-        setPanOffset({ x: 0, y: 0 });
+        const fit = computeAutoFit(nextW, nextH);
+        transformRef.current = fit;
+        setZoomLevel(fit.z);
+        setPanOffset({ x: fit.x, y: fit.y });
         applyTransform(nextW, nextH);
       } else {
         applyTransform(nextW, nextH);
@@ -527,203 +822,13 @@ export default function GalaxyGraphModal({
     const ro = new ResizeObserver(updateDimensions);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [isOpen, getDefaultZoom, applyTransform]);
+  }, [isOpen, computeAutoFit, applyTransform]);
 
-  // Date ranges calculation (core = oldest · outer = newer)
-  const { minTime, maxTime, sortedPosts } = useMemo(() => {
-    const parsed = blogPosts.map(p => {
-      const parts = p.date.split('-');
-      const t = parts.length === 3
-        ? new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10)).getTime()
-        : new Date(p.date).getTime();
-      return {
-        ...p,
-        t: isNaN(t) ? new Date(2026, 5, 18).getTime() : t
-      };
-    }).sort((a, b) => a.t - b.t); // Rigorous ascending Unix Timestamp sort: oldest -> newest
-
-    const minT = parsed.length > 0 ? parsed[0].t : new Date(2026, 5, 18).getTime();
-    const maxT = parsed.length > 0 ? parsed[parsed.length - 1].t : new Date(2026, 7, 14).getTime();
-    
-    // Balanced buffer so earliest and latest nodes sit gracefully away from extremes
-    const timeSpan = maxT - minT || (30 * 24 * 60 * 60 * 1000);
-    const buffer = timeSpan * 0.05;
-    return { minTime: minT - buffer, maxTime: maxT + buffer, sortedPosts: parsed };
-  }, [blogPosts]);
-
-  const minOrbitalRadius = 120;
-  const maxOrbitalRadius = 330;
-
-  // Pure time-to-radius mapping: core = oldest, outer = newer
-  const getTimeRadius = useCallback((timestamp: number): number => {
-    if (maxTime <= minTime) return (minOrbitalRadius + maxOrbitalRadius) / 2;
-    const ratio = Math.max(0, Math.min(1, (timestamp - minTime) / (maxTime - minTime)));
-    return minOrbitalRadius + ratio * (maxOrbitalRadius - minOrbitalRadius);
-  }, [minTime, maxTime]);
-
-  // Dynamic chronological orbital rings generated directly from the time scale
-  const orbitalRings = useMemo(() => {
-    if (sortedPosts.length === 0) return [];
-
-    const uniqueDates = Array.from(new Set(sortedPosts.map(p => p.date)));
-    
-    return uniqueDates.map(dateStr => {
-      const parts = dateStr.split('-');
-      const t = parts.length === 3
-        ? new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10)).getTime()
-        : new Date(dateStr).getTime();
-      const r = getTimeRadius(t);
-      const d = new Date(t);
-      const day = d.getDate();
-      const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      const label = `${day < 10 ? '0' + day : day} ${monthNames[d.getMonth()]} ${d.getFullYear()}`;
-      return {
-        dateStr,
-        timestamp: t,
-        radius: r,
-        label
-      };
-    }).sort((a, b) => a.timestamp - b.timestamp); // Ascending order: core (oldest) to outer (newer)
-  }, [sortedPosts, getTimeRadius]);
-
-  // Compute all galaxy nodes and connected edges
-  const { nodes, edges, allTagsList } = useMemo(() => {
-    const calculatedNodes: GalaxyNode[] = [];
-    const calculatedEdges: GalaxyEdge[] = [];
-    const nodeMap = new Map<string, GalaxyNode>();
-
-    // 1. Generate Post Nodes
-    sortedPosts.forEach((post, idx) => {
-      const orbitalRadius = getTimeRadius(post.t);
-      
-      // Distribute angle nicely with golden ratio distribution to prevent overlapping
-      const goldenAngle = 2.39996323; // radians
-      const angle = (idx * goldenAngle) + (idx % 2 === 0 ? 0.3 : -0.2);
-
-      const x = Math.cos(angle) * orbitalRadius;
-      const y = Math.sin(angle) * orbitalRadius;
-
-      const readingTime = (lang === 'en' ? post.readingTimeEn : post.readingTimePl) || '3 min read';
-      const excerpt = lang === 'en' ? post.excerptEn : post.excerptPl;
-
-      const node: GalaxyNode = {
-        id: `post-${post.id}`,
-        type: 'post',
-        labelEn: post.titleEn,
-        labelPl: post.titlePl,
-        dateStr: post.date,
-        timestamp: post.t,
-        radius: orbitalRadius,
-        angle,
-        x,
-        y,
-        size: 7.5,
-        color: '#4ade80', // Emerald/green post node
-        connectedIds: post.tags.map(t => `tag-${t}`),
-        rawPost: post,
-        excerpt,
-        readingTime
-      };
-
-      calculatedNodes.push(node);
-      nodeMap.set(node.id, node);
-    });
-
-    // 2. Generate Tag Nodes (Memory Hubs)
-    const tagToPostsMap = new Map<string, string[]>();
-    sortedPosts.forEach(p => {
-      p.tags.forEach(t => {
-        const arr = tagToPostsMap.get(t) || [];
-        arr.push(`post-${p.id}`);
-        tagToPostsMap.set(t, arr);
-      });
-    });
-
-    const uniqueTags = Array.from(tagToPostsMap.keys());
-    uniqueTags.forEach((tag, idx) => {
-      const connectedPostIds = tagToPostsMap.get(tag) || [];
-      
-      // Calculate average position of connected posts
-      let avgX = 0;
-      let avgY = 0;
-      let avgTime = 0;
-      let count = 0;
-
-      connectedPostIds.forEach(pId => {
-        const pNode = nodeMap.get(pId);
-        if (pNode) {
-          avgX += pNode.x;
-          avgY += pNode.y;
-          avgTime += pNode.timestamp;
-          count++;
-        }
-      });
-
-      if (count > 0) {
-        avgX /= count;
-        avgY /= count;
-        avgTime /= count;
-      }
-
-      // Slightly offset tag node outward/inward to create aesthetic diamond constellation
-      const tagAngle = Math.atan2(avgY, avgX) + ((idx % 3 - 1) * 0.35);
-      const tagTimeRadius = getTimeRadius(avgTime || (minTime + (maxTime - minTime) * 0.5));
-      const tagDist = Math.min(340, Math.max(minOrbitalRadius - 15, tagTimeRadius + ((idx % 2 === 0 ? 25 : -20))));
-
-      const x = Math.cos(tagAngle) * tagDist;
-      const y = Math.sin(tagAngle) * tagDist;
-
-      const node: GalaxyNode = {
-        id: `tag-${tag}`,
-        type: 'tag',
-        labelEn: `#${tag.toUpperCase()}`,
-        labelPl: `#${tag.toUpperCase()}`,
-        timestamp: avgTime || minTime + (maxTime - minTime) * 0.5,
-        radius: tagDist,
-        angle: tagAngle,
-        x,
-        y,
-        size: 9,
-        color: '#c084fc', // Purple/fuchsia diamond
-        connectedIds: connectedPostIds,
-        rawTag: tag,
-        excerpt: `${connectedPostIds.length} ${lang === 'en' ? 'linked articles' : 'połączonych artykułów'}`
-      };
-
-      calculatedNodes.push(node);
-      nodeMap.set(node.id, node);
-    });
-
-    // 3. Connect Edges (Posts to Tags)
-    calculatedNodes.forEach(sourceNode => {
-      if (sourceNode.type === 'post') {
-        sourceNode.connectedIds.forEach(targetId => {
-          const targetNode = nodeMap.get(targetId);
-          if (targetNode) {
-            calculatedEdges.push({
-              id: `${sourceNode.id}->${targetId}`,
-              source: sourceNode.id,
-              target: targetId,
-              sourceNode,
-              targetNode
-            });
-          }
-        });
-      }
-    });
-
-    return { 
-      nodes: calculatedNodes, 
-      edges: calculatedEdges, 
-      allTagsList: uniqueTags 
-    };
-  }, [sortedPosts, minTime, maxTime, lang, getTimeRadius]);
-
-  // Timeline playback loop
+  // Timeline playback loop with speed multiplier
   useEffect(() => {
     if (isPlayingTimeline) {
       timelineIntervalRef.current = setInterval(() => {
-        setTimelineProgress(prev => Math.min(1, prev + 0.015));
+        setTimelineProgress(prev => Math.min(1, prev + 0.012 * timelineSpeed));
       }, 100);
     } else {
       if (timelineIntervalRef.current) {
@@ -733,7 +838,7 @@ export default function GalaxyGraphModal({
     return () => {
       if (timelineIntervalRef.current) clearInterval(timelineIntervalRef.current);
     };
-  }, [isPlayingTimeline]);
+  }, [isPlayingTimeline, timelineSpeed]);
 
   // Turn off timeline playback when progress completes
   useEffect(() => {
@@ -742,39 +847,59 @@ export default function GalaxyGraphModal({
     }
   }, [timelineProgress, isPlayingTimeline]);
 
-  // Filtered nodes based on active filter, timeline progress, and search
+  // Search matching set + first match (highlights & auto-centers without erasing surrounding constellation)
+  const { searchMatchedIds, firstSearchMatch } = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) {
+      return { searchMatchedIds: new Set<string>(), firstSearchMatch: null as GalaxyNode | null };
+    }
+    const matched = new Set<string>();
+    let first: GalaxyNode | null = null;
+    for (const n of nodes) {
+      if (filterType === 'posts' && n.type !== 'post') continue;
+      if (filterType === 'tags' && n.type !== 'tag') continue;
+      const label = (lang === 'en' ? n.labelEn : n.labelPl).toLowerCase();
+      const excerpt = (n.excerpt || '').toLowerCase();
+      const tag = (n.rawTag || '').toLowerCase();
+      if (label.includes(q) || excerpt.includes(q) || tag.includes(q)) {
+        matched.add(n.id);
+        if (!first) first = n;
+      }
+    }
+    return { searchMatchedIds: matched, firstSearchMatch: first };
+  }, [nodes, searchQuery, filterType, lang]);
+
+  // Auto-center canvas onto the first matching node while typing in Search
+  useEffect(() => {
+    if (!isOpen || !searchQuery.trim() || !firstSearchMatch) return;
+    const denom = maxTime - minTime || 1;
+    const nodeProgress = Math.max(0, Math.min(1, (firstSearchMatch.timestamp - minTime) / denom));
+    if (timelineProgress < nodeProgress - 0.01) {
+      setTimelineProgress(1);
+    }
+    centerOnNode(firstSearchMatch, 1.35);
+  }, [isOpen, searchQuery, firstSearchMatch?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Filtered nodes based on active filter and timeline progress (search dims non-matches instead of hiding graph)
   const visibleNodes = useMemo(() => {
     const currentCutoffTime = minTime + (maxTime - minTime) * timelineProgress;
 
     return nodes.filter(n => {
-      // Timeline filter
       if (n.timestamp > currentCutoffTime && timelineProgress < 0.99) return false;
-
-      // Type filter
       if (filterType === 'posts' && n.type !== 'post') return false;
       if (filterType === 'tags' && n.type !== 'tag') return false;
-
-      // Search query filter
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const label = (lang === 'en' ? n.labelEn : n.labelPl).toLowerCase();
-        const excerpt = (n.excerpt || '').toLowerCase();
-        const tag = (n.rawTag || '').toLowerCase();
-        return label.includes(q) || excerpt.includes(q) || tag.includes(q);
-      }
-
       return true;
     });
-  }, [nodes, filterType, searchQuery, timelineProgress, minTime, maxTime, lang]);
+  }, [nodes, filterType, timelineProgress, minTime, maxTime]);
 
   const visibleNodeIds = useMemo(() => new Set(visibleNodes.map(n => n.id)), [visibleNodes]);
 
-  // Hovered / selected connections highlighting for edges and neighbors
+  // Hovered / selected / first-search connections highlighting for edges and neighbors
   const activeFocusNode = useMemo(() => {
-    const targetId = hoveredNodeId || selectedNodeId;
+    const targetId = hoveredNodeId || selectedNodeId || (searchQuery.trim() ? firstSearchMatch?.id : null);
     if (!targetId) return null;
     return nodes.find(n => n.id === targetId) || null;
-  }, [hoveredNodeId, selectedNodeId, nodes]);
+  }, [hoveredNodeId, selectedNodeId, searchQuery, firstSearchMatch, nodes]);
 
   // HUD node: persistent based on selectedNodeId so moving cursor off the node to click buttons doesn't vanish
   const hudNode = useMemo(() => {
@@ -788,6 +913,18 @@ export default function GalaxyGraphModal({
     activeFocusNode.connectedIds.forEach(id => set.add(id));
     return set;
   }, [activeFocusNode]);
+
+  // Jump timeline to a specific blog post marker, select its node, and center camera on it
+  const jumpToPostMarker = useCallback((post: BlogPost & { t: number }) => {
+    const denom = maxTime - minTime || 1;
+    const norm = Math.max(0, Math.min(1, (post.t - minTime) / denom));
+    setIsPlayingTimeline(false);
+    setTimelineProgress(norm);
+    const nodeId = `post-${post.id}`;
+    setSelectedNodeId(nodeId);
+    const target = nodes.find(n => n.id === nodeId);
+    centerOnNode(target, 1.35);
+  }, [maxTime, minTime, nodes, centerOnNode]);
 
   // Pan and Drag Handlers with RAF-driven DOM updates
   const isDraggingRef = useRef(false);
@@ -912,13 +1049,15 @@ export default function GalaxyGraphModal({
   };
 
   const handleResetView = () => {
-    const fitZ = getDefaultZoom(dimensions.width, dimensions.height);
-    transformRef.current = { x: 0, y: 0, z: fitZ };
+    const fit = computeAutoFit(dimensions.width, dimensions.height);
+    transformRef.current = fit;
     applyTransform();
-    setZoomLevel(fitZ);
-    setPanOffset({ x: 0, y: 0 });
+    setZoomLevel(fit.z);
+    setPanOffset({ x: fit.x, y: fit.y });
     setSelectedNodeId(null);
+    setSearchQuery('');
     setTimelineProgress(1);
+    setIsPlayingTimeline(false);
   };
 
   const modalContent = (
@@ -931,159 +1070,119 @@ export default function GalaxyGraphModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.12 }}
-          className="modal-portal-viewport z-50 flex items-center justify-center p-0 desk:p-4 md:desk:p-6 bg-black/90 select-none overscroll-contain"
+          className="modal-portal-viewport z-50 flex items-center justify-center p-2 short:p-1 bg-[#050a19]/75 backdrop-blur-[4px] select-none overscroll-contain"
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
         >
-          <div
-            className="relative w-full h-full max-h-[100dvh] desk:h-[92dvh] desk:max-h-[min(850px,calc(100dvh-2rem))] desk:max-w-6xl bg-[#07090E] border-0 desk:border desk:border-editorial-border/80 flex flex-col overflow-hidden shadow-2xl rounded-none overscroll-contain"
+          <motion.div
+            ref={modalWindowRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={lang === 'en' ? 'Constellation Knowledge Graph' : 'Graf Wiedzy Constellation'}
+            tabIndex={-1}
+            initial={{ opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.97 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className="relative w-[95vw] sm:w-[90vw] md:w-[85vw] max-w-3xl lg:max-w-4xl land:w-[92vw] land:max-w-4xl short:w-[92vw] short:max-w-4xl h-[86dvh] max-h-[min(760px,calc(100dvh-1rem))] land:h-[calc(100dvh-1rem)] land:max-h-[calc(100dvh-1rem)] short:h-[calc(100dvh-1rem)] short:max-h-[calc(100dvh-1rem)] bg-theme-bg1 border border-theme-border flex flex-col overflow-hidden shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)] rounded-[12px] overscroll-contain my-auto"
           >
-          {/* TOP HEADER & TIMELINE SCRUBBER */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between px-3 sm:px-4 desk:px-5 py-2 land:py-1 desk:py-2.5 bg-[#090C12] border-b border-editorial-border z-20 shrink-0 gap-1.5 sm:gap-2 desk:lg:gap-3">
+          {/* TOP HEADER */}
+          <div className="flex items-center justify-between px-3 sm:px-4 desk:px-5 pt-3.5 sm:pt-4 pb-2.5 land:py-2 desk:pt-4 desk:pb-3 bg-theme-bg1 modal-header-glow border-b border-theme-border shadow-[0_12px_24px_-12px_rgba(2,6,23,0.8)] relative z-20 shrink-0 gap-2">
             
-            <div className="flex items-center justify-between sm:w-auto gap-2 min-w-0 shrink-0">
+            <div className="flex items-center justify-between w-full sm:w-auto gap-2 min-w-0 shrink-0">
               {/* Left Title & Status */}
               <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-                <div className="p-1.5 land:p-1 bg-[#121824] border border-cyan-500/40 text-cyan-400 shrink-0">
+                <div className="w-7 h-7 rounded-[6px] bg-theme-bg2 border border-theme-accent/40 text-theme-accent flex items-center justify-center shrink-0">
                   <Compass size={15} className="animate-spin-slow" />
                 </div>
                 <div className="min-w-0">
-                  <div className="hidden desk:flex items-center gap-1.5 text-[9px] uppercase tracking-wider text-editorial-muted font-mono">
-                    <span className="text-emerald-400 font-bold">@tomekdot</span>
+                  <div className="hidden desk:flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-[var(--text-dim)] font-mono">
+                    <span className="text-[#4ade80] font-bold">@tomekdot</span>
                     <span>•</span>
                     <span>{lang === 'en' ? 'Knowledge Network' : 'Sieć Wiedzy'}</span>
                   </div>
-                  <h2 className="text-xs sm:text-xs desk:text-sm font-bold font-mono text-white uppercase tracking-wider truncate">
+                  <h2 className="text-xs sm:text-xs desk:text-sm font-bold font-mono text-[var(--text)] uppercase tracking-wider truncate">
                     <span className="sm:hidden">{lang === 'en' ? 'CONSTELLATION NETWORK' : 'SIEĆ KONSTELACJI'}</span>
                     <span className="hidden sm:inline">{lang === 'en' ? 'CONSTELLATION NETWORK' : 'SIEĆ POWIĄZAŃ WIEDZY'}</span>
                   </h2>
                 </div>
               </div>
 
-              {/* Clean Portrait Mobile Close Button Only (no cramped 3-button cluster) */}
+              {/* Clean Portrait Mobile Close Button Only (>=40px hit target) */}
               <button
                 type="button"
                 id="galaxy_close_mobile_btn"
                 onClick={onClose}
-                className="sm:hidden w-8 h-8 flex items-center justify-center text-rose-400 hover:text-white bg-neutral-900 border border-rose-500/40 hover:bg-rose-950/40 transition-colors cursor-pointer touch-manipulation shrink-0"
+                className="sm:hidden w-10 h-10 rounded-[6px] flex items-center justify-center text-[var(--text-dim)] hover:text-[#f87171] hover:border-[#f87171] hover:bg-[#f87171]/[0.08] bg-theme-bg2 border border-theme-border transition-colors cursor-pointer touch-manipulation shrink-0"
                 aria-label={lang === 'en' ? 'Close view' : 'Zamknij widok'}
               >
-                <X size={16} />
+                <X size={18} />
               </button>
-            </div>
-
-            {/* Top Center Timeline Bar Scrubber (Inline on sm+: landscape, tablet, desktop) */}
-            <div className="hidden sm:flex items-center gap-2 bg-[#0E131F] border border-editorial-border px-3 py-1.5 land:py-1 font-mono text-xs flex-1 w-full sm:max-w-sm desk:max-w-md mx-auto min-w-0">
-              <button
-                type="button"
-                onClick={() => setIsPlayingTimeline(prev => !prev)}
-                className="p-1 flex items-center justify-center bg-cyan-950 hover:bg-cyan-900 border border-cyan-500/60 text-cyan-300 hover:text-white transition-colors cursor-pointer shrink-0"
-                title={isPlayingTimeline ? 'Pause timeline' : 'Play chronological timeline expansion'}
-                aria-label={isPlayingTimeline ? 'Pause timeline' : 'Play timeline'}
-              >
-                {isPlayingTimeline ? <Pause size={12} /> : <Play size={12} />}
-              </button>
-
-              {/* Scrubber timeline bar with event dots */}
-              <div className="relative flex-1 flex items-center h-5 land:h-4 cursor-pointer min-w-0">
-                <div className="w-full h-1 bg-neutral-800 relative rounded-full overflow-hidden">
-                  <div 
-                    className="h-full bg-gradient-to-r from-emerald-500 via-cyan-400 to-fuchsia-500"
-                    style={{ width: `${timelineProgress * 100}%` }}
-                  />
-                </div>
-
-                <div className="absolute inset-0 flex items-center justify-between pointer-events-none px-1">
-                  {sortedPosts.map((p) => {
-                    const norm = (p.t - minTime) / (maxTime - minTime || 1);
-                    return (
-                      <div 
-                        key={p.id}
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          norm <= timelineProgress ? 'bg-emerald-400' : 'bg-neutral-600'
-                        }`}
-                        style={{ position: 'absolute', left: `${norm * 96 + 2}%` }}
-                      />
-                    );
-                  })}
-                </div>
-
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.01"
-                  value={timelineProgress}
-                  onChange={(e) => {
-                    setTimelineProgress(parseFloat(e.target.value));
-                    setIsPlayingTimeline(false);
-                  }}
-                  aria-label="Timeline scrubber"
-                  className="absolute inset-0 opacity-0 cursor-ew-resize w-full"
-                />
-              </div>
-
-              <span className="text-[10px] text-editorial-muted font-bold tracking-wider shrink-0 whitespace-nowrap min-w-[45px] text-right">
-                {new Date(minTime + (maxTime - minTime) * timelineProgress).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
-              </span>
             </div>
 
             {/* Right Window Close Button (sm+: landscape, tablet, desktop) */}
-            <div className="hidden sm:flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                id="galaxy_close_desktop_btn"
-                onClick={onClose}
-                className="p-1.5 land:p-1 text-editorial-muted hover:text-white bg-neutral-900 border border-editorial-border hover:border-editorial-accent transition-colors cursor-pointer"
-                title={lang === 'en' ? 'Close view (Esc)' : 'Zamknij widok (Esc)'}
-                aria-label={lang === 'en' ? 'Close view' : 'Zamknij widok'}
-              >
-                <X size={16} />
-              </button>
+            <div className="hidden sm:flex items-center gap-2 shrink-0">
+              <span className="hidden md:inline text-[11px] font-mono text-[var(--text-dim)] mr-1">
+                {lang === 'en' ? 'Space play · ← → step · Esc close' : 'Spacja play · ← → krok · Esc zamknij'}
+              </span>
+              <div className="tooltip-trigger">
+                <button
+                  type="button"
+                  id="galaxy_close_desktop_btn"
+                  onClick={onClose}
+                  className="w-9 h-9 rounded-[6px] flex items-center justify-center text-[var(--text-dim)] hover:text-[#f87171] hover:border-[#f87171] hover:bg-[#f87171]/[0.08] bg-theme-bg2 border border-theme-border transition-colors cursor-pointer"
+                  aria-label={lang === 'en' ? 'Close view (Esc)' : 'Zamknij widok (Esc)'}
+                >
+                  <X size={17} />
+                </button>
+                <span className="tooltip" role="tooltip">
+                  {lang === 'en' ? 'Close view (Esc)' : 'Zamknij widok (Esc)'}
+                </span>
+              </div>
             </div>
           </div>
 
           {/* SECONDARY TOOLBAR: FILTER SEGMENTED BAR + ADAPTIVE MORPHING BAR (MOBILE) / INLINE SEARCH & ZOOM (DESKTOP) */}
-          <div className="relative flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 px-3 sm:px-4 desk:px-5 py-2 land:py-1 desk:py-2 bg-[#0A0D14] border-b border-editorial-border/60 z-20 shrink-0 font-mono text-xs">
+          <div className="relative flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 px-3 sm:px-4 desk:px-5 py-2 land:py-1 desk:py-2 bg-theme-bg1 border-b border-theme-border z-20 shrink-0 font-mono text-xs">
             {/* Filter Mode Segmented Bar */}
-            <div className="grid grid-cols-3 sm:flex items-center gap-1 bg-neutral-950 p-1 sm:p-0.5 border border-editorial-border w-full sm:w-auto shrink-0">
+            <div className="grid grid-cols-3 sm:flex items-center gap-1 bg-theme-bg0 p-1 sm:p-0.5 border border-theme-border w-full sm:w-auto shrink-0">
               <button
                 type="button"
                 id="galaxy_filter_all_btn"
                 onClick={() => setFilterType('all')}
-                className={`h-8 sm:h-auto px-1.5 sm:px-2.5 sm:py-1 land:py-0.5 text-[10.5px] sm:text-[10px] desk:text-[10.5px] uppercase font-bold cursor-pointer select-none touch-manipulation whitespace-nowrap flex items-center justify-center truncate transition-colors ${
+                className={`h-8 sm:h-auto px-1.5 sm:px-2.5 sm:py-1 land:py-0.5 text-[11px] uppercase font-bold cursor-pointer select-none touch-manipulation whitespace-nowrap flex items-center justify-center truncate transition-colors ${
                   filterType === 'all'
-                    ? 'bg-cyan-950 text-cyan-300 border border-cyan-500/60'
-                    : 'text-editorial-muted hover:text-white border border-transparent'
+                    ? 'bg-theme-accent/[0.12] text-theme-accent border border-theme-accent/60'
+                    : 'text-[#9fb3d9] hover:text-white border border-transparent'
                 }`}
               >
-                <span className="md:hidden">{lang === 'en' ? 'All' : 'Wszystko'} ({nodes.length})</span>
-                <span className="hidden md:inline">{lang === 'en' ? 'All Orbitals' : 'Wszystko'} ({nodes.length})</span>
+                <span className="lg:hidden">{lang === 'en' ? 'All' : 'Wszystko'} ({nodes.length})</span>
+                <span className="hidden lg:inline">{lang === 'en' ? 'All Orbitals' : 'Wszystko'} ({nodes.length})</span>
               </button>
               <button
                 type="button"
                 id="galaxy_filter_posts_btn"
                 onClick={() => setFilterType('posts')}
-                className={`h-8 sm:h-auto px-1.5 sm:px-2.5 sm:py-1 land:py-0.5 text-[10.5px] sm:text-[10px] desk:text-[10.5px] uppercase font-bold cursor-pointer select-none touch-manipulation whitespace-nowrap flex items-center justify-center gap-1 truncate transition-colors ${
+                className={`h-8 sm:h-auto px-1.5 sm:px-2.5 sm:py-1 land:py-0.5 text-[11px] uppercase font-bold cursor-pointer select-none touch-manipulation whitespace-nowrap flex items-center justify-center gap-1 truncate transition-colors ${
                   filterType === 'posts'
-                    ? 'bg-emerald-950 text-emerald-300 border border-emerald-500/60'
-                    : 'text-editorial-muted hover:text-white border border-transparent'
+                    ? 'bg-[#4ade80]/[0.12] text-[#4ade80] border border-[#4ade80]/60'
+                    : 'text-[#9fb3d9] hover:text-white border border-transparent'
                 }`}
               >
-                <span className="text-emerald-400">●</span>
+                <span className="text-[#4ade80]">●</span>
                 <span>{lang === 'en' ? 'Posts' : 'Wpisy'} ({sortedPosts.length})</span>
               </button>
               <button
                 type="button"
                 id="galaxy_filter_tags_btn"
                 onClick={() => setFilterType('tags')}
-                className={`h-8 sm:h-auto px-1.5 sm:px-2.5 sm:py-1 land:py-0.5 text-[10.5px] sm:text-[10px] desk:text-[10.5px] uppercase font-bold cursor-pointer select-none touch-manipulation whitespace-nowrap flex items-center justify-center gap-1 truncate transition-colors ${
+                className={`h-8 sm:h-auto px-1.5 sm:px-2.5 sm:py-1 land:py-0.5 text-[11px] uppercase font-bold cursor-pointer select-none touch-manipulation whitespace-nowrap flex items-center justify-center gap-1 truncate transition-colors ${
                   filterType === 'tags'
-                    ? 'bg-fuchsia-950 text-fuchsia-300 border border-fuchsia-500/60'
-                    : 'text-editorial-muted hover:text-white border border-transparent'
+                    ? 'bg-[#a78bfa]/[0.14] text-[#ddd6fe] border border-[#a78bfa]/60'
+                    : 'text-[#9fb3d9] hover:text-white border border-transparent'
                 }`}
               >
-                <span className="text-fuchsia-400">◆</span>
+                <span className="text-[#a78bfa]">◆</span>
                 <span>{lang === 'en' ? 'Tags' : 'Tagi'} ({allTagsList.length})</span>
               </button>
             </div>
@@ -1093,20 +1192,20 @@ export default function GalaxyGraphModal({
               {mobileBarMode === 'search' ? (
                 <>
                   <div className="relative flex-1 h-9 min-w-0">
-                    <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-cyan-400/80 pointer-events-none" />
+                    <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-theme-accent/80 pointer-events-none" />
                     <input
                       type="text"
                       id="galaxy_mobile_search_input"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder={lang === 'en' ? 'Search posts or tags...' : 'Szukaj wpisów lub tagów...'}
-                      className="w-full h-9 bg-neutral-950 border border-editorial-border pl-8 pr-8 text-xs text-white font-mono placeholder:text-neutral-500 focus:border-cyan-400 outline-none"
+                      className="w-full h-9 bg-theme-bg2 border border-theme-border pl-8 pr-8 text-xs text-[#e8f0ff] font-mono placeholder:text-[#9fb3d9]/60 focus:border-theme-accent outline-none"
                     />
                     {searchQuery && (
                       <button
                         type="button"
                         onClick={() => setSearchQuery('')}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center text-neutral-400 hover:text-white cursor-pointer touch-manipulation"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center text-[#9fb3d9] hover:text-white cursor-pointer touch-manipulation"
                         aria-label={lang === 'en' ? 'Clear search' : 'Wyczyść wyszukiwanie'}
                       >
                         <X size={13} />
@@ -1117,14 +1216,14 @@ export default function GalaxyGraphModal({
                     type="button"
                     id="galaxy_morph_to_timeline_btn"
                     onClick={() => setMobileBarMode('timeline')}
-                    className={`h-9 px-2.5 flex items-center gap-1.5 border text-[10.5px] font-bold uppercase tracking-wider shrink-0 cursor-pointer touch-manipulation transition-colors ${
+                    className={`h-9 px-2.5 flex items-center gap-1.5 border text-[11px] font-bold uppercase tracking-wider shrink-0 cursor-pointer touch-manipulation transition-colors ${
                       isPlayingTimeline || timelineProgress < 0.99
-                        ? 'bg-cyan-950/70 border-cyan-500 text-cyan-300'
-                        : 'bg-neutral-950 border-editorial-border text-zinc-300 hover:text-white hover:border-cyan-500/60'
+                        ? 'bg-theme-accent/[0.12] border-theme-accent text-theme-accent'
+                        : 'bg-theme-bg2 border-theme-border text-[#e8f0ff] hover:text-white hover:border-theme-accent/60'
                     }`}
                     aria-label={lang === 'en' ? 'Switch bar to timeline' : 'Przełącz pasek na oś czasu'}
                   >
-                    <Clock size={13} className="text-cyan-400 shrink-0" />
+                    <Clock size={13} className="text-theme-accent shrink-0" />
                     <span className="whitespace-nowrap">
                       {new Date(minTime + (maxTime - minTime) * timelineProgress).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
                     </span>
@@ -1132,33 +1231,37 @@ export default function GalaxyGraphModal({
                 </>
               ) : (
                 <>
-                  <div className="flex-1 h-9 flex items-center gap-2 bg-[#0E131F] border border-cyan-500/50 px-2.5 min-w-0">
+                  <div className="flex-1 h-9 flex items-center gap-2 bg-theme-bg2 border border-theme-accent/50 px-2.5 min-w-0">
                     <button
                       type="button"
-                      onClick={() => setIsPlayingTimeline(prev => !prev)}
-                      className="w-6 h-6 flex items-center justify-center bg-cyan-950 hover:bg-cyan-900 border border-cyan-500/60 text-cyan-300 hover:text-white transition-colors cursor-pointer touch-manipulation shrink-0"
+                      onClick={togglePlayTimeline}
+                      className="w-6 h-6 flex items-center justify-center rounded-full bg-theme-accent/[0.14] hover:bg-theme-accent/25 border border-theme-accent/60 text-theme-accent hover:text-white transition-colors cursor-pointer touch-manipulation shrink-0"
                       aria-label={isPlayingTimeline ? 'Pause timeline' : 'Play timeline'}
                     >
-                      {isPlayingTimeline ? <Pause size={11} /> : <Play size={11} />}
+                      {isPlayingTimeline ? <Pause size={11} /> : <Play size={11} className="ml-0.5" />}
                     </button>
 
                     <div className="relative flex-1 flex items-center h-6 cursor-pointer min-w-0">
-                      <div className="w-full h-1.5 bg-neutral-800 relative rounded-full overflow-hidden">
+                      <div className="w-full h-1.5 bg-theme-border relative rounded-full">
                         <div
-                          className="h-full bg-gradient-to-r from-emerald-500 via-cyan-400 to-fuchsia-500"
+                          className="h-full rounded-full bg-gradient-to-r from-[#2563eb] to-theme-accent"
                           style={{ width: `${timelineProgress * 100}%` }}
+                        />
+                        <div
+                          className="pointer-events-none absolute top-1/2 w-3.5 h-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_3px_hsl(var(--ac-h)_var(--ac-s)_var(--ac-l)/0.28),0_0_10px_hsl(var(--ac-h)_var(--ac-s)_var(--ac-l)/0.6)] z-10"
+                          style={{ left: `${timelineProgress * 100}%` }}
                         />
                       </div>
                       <div className="absolute inset-0 flex items-center justify-between pointer-events-none px-1">
                         {sortedPosts.map((p) => {
-                          const norm = (p.t - minTime) / (maxTime - minTime || 1);
+                          const norm = Math.max(0.02, Math.min(0.98, (p.t - minTime) / (maxTime - minTime || 1)));
                           return (
                             <div
                               key={p.id}
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                norm <= timelineProgress ? 'bg-emerald-400' : 'bg-neutral-600'
+                              className={`w-2 h-2 rounded-full border border-theme-bg2 -translate-x-1/2 ${
+                                norm <= timelineProgress + 0.005 ? 'bg-[#4ade80]' : 'bg-theme-border-strong'
                               }`}
-                              style={{ position: 'absolute', left: `${norm * 96 + 2}%` }}
+                              style={{ position: 'absolute', left: `${norm * 100}%` }}
                             />
                           );
                         })}
@@ -1174,11 +1277,11 @@ export default function GalaxyGraphModal({
                           setIsPlayingTimeline(false);
                         }}
                         aria-label="Timeline scrubber"
-                        className="absolute inset-0 opacity-0 cursor-ew-resize w-full"
+                        className="absolute inset-0 opacity-0 cursor-ew-resize w-full z-20"
                       />
                     </div>
 
-                    <span className="text-[10px] text-cyan-300 font-bold tracking-wider shrink-0 whitespace-nowrap min-w-[44px] text-right">
+                    <span className="text-[11px] text-theme-accent font-bold tracking-wider tabular-nums shrink-0 whitespace-nowrap min-w-[48px] text-right">
                       {new Date(minTime + (maxTime - minTime) * timelineProgress).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
                     </span>
                   </div>
@@ -1187,17 +1290,17 @@ export default function GalaxyGraphModal({
                     type="button"
                     id="galaxy_morph_to_search_btn"
                     onClick={() => setMobileBarMode('search')}
-                    className={`relative h-9 px-2.5 flex items-center gap-1.5 border text-[10.5px] font-bold uppercase tracking-wider shrink-0 cursor-pointer touch-manipulation transition-colors ${
+                    className={`relative h-9 px-2.5 flex items-center gap-1.5 border text-[11px] font-bold uppercase tracking-wider shrink-0 cursor-pointer touch-manipulation transition-colors ${
                       searchQuery.trim()
-                        ? 'bg-cyan-950/70 border-cyan-500 text-cyan-300'
-                        : 'bg-neutral-950 border-editorial-border text-zinc-300 hover:text-white hover:border-cyan-500/60'
+                        ? 'bg-theme-accent/[0.12] border-theme-accent text-theme-accent'
+                        : 'bg-theme-bg2 border-theme-border text-[#e8f0ff] hover:text-white hover:border-theme-accent/60'
                     }`}
                     aria-label={lang === 'en' ? 'Switch bar to search' : 'Przełącz pasek na wyszukiwanie'}
                   >
-                    <Search size={13} className="text-cyan-400 shrink-0" />
+                    <Search size={13} className="text-theme-accent shrink-0" />
                     <span>{lang === 'en' ? 'Search' : 'Szukaj'}</span>
                     {searchQuery.trim() && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-theme-accent shrink-0" />
                     )}
                   </button>
                 </>
@@ -1206,56 +1309,67 @@ export default function GalaxyGraphModal({
 
             {/* Search Input & Toolbar Zoom (Inline on sm+: landscape, tablet, desktop) */}
             <div className="hidden sm:flex items-center gap-2 w-auto flex-1 justify-end min-w-0">
-              <div className="relative w-full flex-1 sm:max-w-[200px] md:max-w-xs min-w-0">
-                <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-editorial-muted" />
+              <div className="relative w-full flex-1 sm:max-w-[220px] md:max-w-xs min-w-0">
+                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9fb3d9] pointer-events-none" />
                 <input
                   type="text"
                   id="galaxy_nodes_search_input"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={lang === 'en' ? 'Search galaxy nodes...' : 'Szukaj węzłów...'}
-                  className="w-full h-7 desk:h-auto bg-neutral-950 border border-editorial-border pl-7 pr-7 py-1 land:py-0.5 text-[11px] text-white font-mono placeholder:text-neutral-600 focus:border-cyan-400 outline-none uppercase"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && firstSearchMatch) {
+                      setSelectedNodeId(firstSearchMatch.id);
+                      centerOnNode(firstSearchMatch, 1.4);
+                    }
+                  }}
+                  placeholder={lang === 'en' ? 'Search posts or tags...' : 'Szukaj wpisów lub tagów...'}
+                  className="w-full h-9 land:h-8 bg-theme-bg2 border border-theme-border pl-8 pr-16 text-xs text-[#e8f0ff] font-mono placeholder:text-[#9fb3d9]/60 focus:border-theme-accent outline-none"
                 />
                 {searchQuery && (
-                  <button 
-                    type="button" 
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-white p-1 cursor-pointer"
-                    aria-label="Clear search"
-                  >
-                    <X size={12} />
-                  </button>
+                  <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                    <span className="text-[11px] font-mono text-theme-accent font-bold tabular-nums">
+                      {searchMatchedIds.size}
+                    </span>
+                    <button 
+                      type="button" 
+                      onClick={() => setSearchQuery('')}
+                      className="text-[#9fb3d9] hover:text-white w-6 h-6 flex items-center justify-center cursor-pointer"
+                      aria-label="Clear search"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
                 )}
               </div>
 
-              {/* Toolbar Zoom Buttons (sm+: landscape, tablet, desktop) */}
-              <div className="flex items-center gap-1 bg-neutral-950 p-0.5 border border-editorial-border shrink-0">
+              {/* Toolbar Zoom Buttons (sm+: accessible >=36px hit targets) */}
+              <div className="flex items-center gap-1 bg-theme-bg2 p-0.5 border border-theme-border shrink-0">
                 <button
                   type="button"
                   onClick={handleZoomIn}
-                  className="p-1 flex items-center justify-center text-editorial-muted hover:text-white hover:bg-neutral-900 transition-colors cursor-pointer"
-                  title="Zoom in"
+                  className="w-9 h-8 flex items-center justify-center text-[#9fb3d9] hover:text-white hover:bg-theme-bg3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                  title={lang === 'en' ? 'Zoom in' : 'Przybliż'}
                   aria-label="Zoom in"
                 >
-                  <ZoomIn size={14} />
+                  <ZoomIn size={15} />
                 </button>
                 <button
                   type="button"
                   onClick={handleZoomOut}
-                  className="p-1 flex items-center justify-center text-editorial-muted hover:text-white hover:bg-neutral-900 transition-colors cursor-pointer"
-                  title="Zoom out"
+                  className="w-9 h-8 flex items-center justify-center text-[#9fb3d9] hover:text-white hover:bg-theme-bg3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                  title={lang === 'en' ? 'Zoom out' : 'Oddal'}
                   aria-label="Zoom out"
                 >
-                  <ZoomOut size={14} />
+                  <ZoomOut size={15} />
                 </button>
                 <button
                   type="button"
                   onClick={handleResetView}
-                  className="p-1 flex items-center justify-center text-editorial-muted hover:text-white hover:bg-neutral-900 transition-colors cursor-pointer"
-                  title="Reset galaxy coordinate center"
+                  className="w-9 h-8 flex items-center justify-center text-[#9fb3d9] hover:text-white hover:bg-theme-bg3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                  title={lang === 'en' ? 'Auto-fit & reset view' : 'Dopasuj widok i resetuj'}
                   aria-label="Reset view"
                 >
-                  <RotateCcw size={14} />
+                  <RotateCcw size={15} />
                 </button>
               </div>
             </div>
@@ -1264,7 +1378,7 @@ export default function GalaxyGraphModal({
           {/* MAIN GRAPH CANVAS / SVG VIEW */}
           <div 
             ref={canvasRef}
-            className="relative flex-1 bg-[#06080D] overflow-hidden cursor-grab active:cursor-grabbing select-none touch-none"
+            className="relative flex-1 bg-theme-bg0 overflow-hidden cursor-grab active:cursor-grabbing select-none touch-none"
             onMouseDown={handleMouseDown}
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
@@ -1280,23 +1394,23 @@ export default function GalaxyGraphModal({
                 {/* Central Sun Radial Gradient Glow */}
                 <radialGradient id="sunCoreGlow" cx="50%" cy="50%" r="50%">
                   <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.85" />
-                  <stop offset="25%" stopColor="#38bdf8" stopOpacity="0.4" />
+                  <stop offset="25%" stopColor="var(--accent)" stopOpacity="0.4" />
                   <stop offset="60%" stopColor="#a855f7" stopOpacity="0.15" />
-                  <stop offset="100%" stopColor="#000000" stopOpacity="0" />
+                  <stop offset="100%" stopColor="var(--bg-0)" stopOpacity="0" />
                 </radialGradient>
 
                 {/* Solar Corona Ray Gradient */}
                 <linearGradient id="solarRayGrad" x1="0%" y1="0%" x2="100%" y2="0%">
                   <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.7" />
-                  <stop offset="50%" stopColor="#38bdf8" stopOpacity="0.3" />
-                  <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+                  <stop offset="50%" stopColor="var(--accent)" stopOpacity="0.3" />
+                  <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
                 </linearGradient>
 
                 {/* Radial background aura */}
                 <radialGradient id="galaxyCoreGlow" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.22" />
-                  <stop offset="40%" stopColor="#a855f7" stopOpacity="0.1" />
-                  <stop offset="100%" stopColor="#000000" stopOpacity="0" />
+                  <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.22" />
+                  <stop offset="40%" stopColor="#a78bfa" stopOpacity="0.1" />
+                  <stop offset="100%" stopColor="var(--bg-0)" stopOpacity="0" />
                 </radialGradient>
 
                 {/* Standard node and sun glow filters (always defined so SVG filter references never break) */}
@@ -1342,35 +1456,40 @@ export default function GalaxyGraphModal({
                   activeFocusNode={activeFocusNode}
                 />
 
-                {/* GALAXY NODES WITH VIEWPORT CULLING & TARGETED OPACITY TRANSITIONS */}
+                {/* GALAXY NODES WITH SELECTIVE READABLE LABELS (>=11-12PX ON SCREEN) & NEIGHBOR HIGHLIGHTING */}
                 {visibleNodes.map((node) => {
                   const screenX = dimensions.width / 2 + panOffset.x + node.x * zoomLevel;
                   const screenY = dimensions.height / 2 + panOffset.y + node.y * zoomLevel;
-                  const isOffscreen = screenX < -50 || screenX > dimensions.width + 50 || screenY < -50 || screenY > dimensions.height + 50;
+                  const isOffscreen = screenX < -80 || screenX > dimensions.width + 80 || screenY < -80 || screenY > dimensions.height + 80;
                   const isHovered = hoveredNodeId === node.id;
                   const isSelected = selectedNodeId === node.id;
+                  const isSearchActive = searchQuery.trim().length > 0;
+                  const isSearchMatch = isSearchActive && searchMatchedIds.has(node.id);
 
-                  // Viewport culling: do not render offscreen nodes unless hovered or selected
-                  if (isOffscreen && !isHovered && !isSelected) {
+                  if (isOffscreen && !isHovered && !isSelected && !isSearchMatch) {
                     return null;
                   }
 
                   const isNeighbor = activeConnectedIds.has(node.id);
-                  const isDimmed = activeFocusNode && !isNeighbor;
+                  const isDimmed = (activeFocusNode && !isNeighbor && !isSearchMatch) || (isSearchActive && !isSearchMatch && !isNeighbor);
                   const nodeLabel = lang === 'en' ? node.labelEn : node.labelPl;
 
-                  // Show posts, multi-post tag hubs, active selection/neighbors, and filtered views cleanly; reveal leaf tag labels on zoom
-                  const isMultiHubTag = node.type === 'tag' && node.connectedIds.length > 1;
+                  // Strict anti-overlap label rule:
+                  // - Always show labels for Posts (and hovered/selected/neighbor/matched nodes)
+                  // - Show Tag labels only on hover/selection/neighbor, search match, or when zoomed in / filtered to tags
                   const showLabel =
-                    zoomLevel >= 0.68 ||
-                    filterType !== 'all' ||
                     node.type === 'post' ||
-                    isMultiHubTag ||
+                    filterType === 'tags' ||
+                    zoomLevel >= 1.38 ||
                     isHovered ||
                     isSelected ||
-                    isNeighbor;
-                  const effectiveTextScale = Math.max(0.58, Math.min(1, zoomLevel));
-                  const labelFontSize = ((node.type === 'tag' ? 10 : 9.5) / effectiveTextScale).toFixed(1);
+                    isNeighbor ||
+                    isSearchMatch;
+
+                  // Keep rendered screen font size strictly >= 11.5px (tags) / 12px (posts) regardless of zoom
+                  const safeZoom = Math.max(0.42, zoomLevel);
+                  const minScreenPx = node.type === 'tag' ? 11.5 : 12.2;
+                  const labelFontSize = (minScreenPx / safeZoom).toFixed(1);
 
                   return (
                     <g
@@ -1390,62 +1509,66 @@ export default function GalaxyGraphModal({
                         handleNodeSelect(node.id, true);
                       }}
                       className="cursor-pointer transition-opacity duration-150"
-                      opacity={isDimmed ? 0.25 : 1}
+                      opacity={isDimmed ? 0.16 : 1}
                     >
-                      {/* Expanded touch hit area so nodes are easy to tap on mobile */}
-                      <circle cx="0" cy="0" r={Math.max(20, node.size * 2.2)} fill="transparent" />
-                      {/* Outer pulse aura when focused (disabled on low-end for battery saving) */}
-                      {!isLowEnd && (isHovered || isSelected) && (
+                      {/* Expanded touch hit area so nodes are easy to tap */}
+                      <circle cx="0" cy="0" r={Math.max(22, node.size * 2.4)} fill="transparent" />
+                      {/* Outer pulse aura when focused or matched by search */}
+                      {!isLowEnd && (isHovered || isSelected || isSearchMatch) && (
                         <circle
                           cx="0"
                           cy="0"
-                          r={node.size * 2.2}
+                          r={node.size * 2.1}
                           fill="none"
-                          stroke={node.color}
-                          strokeWidth="1.5"
+                          stroke={isSearchMatch ? 'var(--accent)' : node.color}
+                          strokeWidth="1.6"
                           className="animate-ping"
                           style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
-                          opacity="0.7"
+                          opacity="0.75"
                         />
                       )}
 
                       {/* NODE SHAPE: Circle for Post / Diamond for Tag */}
                       {node.type === 'tag' ? (
-                        /* Purple Diamond Marker (Memory / Tag Hub) */
                         <polygon
                           points={`0,${-node.size} ${node.size},0 0,${node.size} ${-node.size},0`}
-                          fill={isHovered || isSelected ? '#e879f9' : node.color}
-                          stroke="#ffffff"
-                          strokeWidth={isHovered || isSelected ? 2 : 1}
+                          fill={isHovered || isSelected ? '#ddd6fe' : node.color}
+                          stroke={isSearchMatch ? 'var(--accent)' : '#ffffff'}
+                          strokeWidth={isHovered || isSelected || isSearchMatch ? 2 : 1.1}
                         />
                       ) : (
-                        /* Green Circle Marker (Article / Skill) */
                         <circle
                           cx="0"
                           cy="0"
-                          r={isHovered || isSelected ? node.size * 1.3 : node.size}
+                          r={isHovered || isSelected ? node.size * 1.28 : node.size}
                           fill={isHovered || isSelected ? '#86efac' : node.color}
-                          stroke="#ffffff"
-                          strokeWidth={isHovered || isSelected ? 2 : 1}
+                          stroke={isSearchMatch ? 'var(--accent)' : '#ffffff'}
+                          strokeWidth={isHovered || isSelected || isSearchMatch ? 2.2 : 1.2}
                         />
                       )}
 
-                      {/* Node Label Text with subtle backdrop halo for readability over orbital rings */}
+                      {/* Node Label Text with strong dark halo for clean contrast over lines & dots */}
                       {showLabel && (
                         <text
                           x="0"
-                          y={node.size + Math.round(13 / effectiveTextScale)}
+                          y={node.size + Math.round(14 / safeZoom)}
                           textAnchor="middle"
-                          fill={isHovered || isSelected ? '#ffffff' : isNeighbor ? '#e2e8f0' : '#cbd5e1'}
-                          stroke="#06080D"
-                          strokeWidth={(2.5 / effectiveTextScale).toFixed(1)}
+                          fill={isHovered || isSelected || isSearchMatch ? '#ffffff' : isNeighbor ? '#e8f0ff' : '#cbd5e1'}
+                          stroke="var(--bg-0)"
+                          strokeWidth={(3.4 / safeZoom).toFixed(1)}
                           paintOrder="stroke"
                           fontSize={labelFontSize}
                           fontFamily="monospace"
-                          fontWeight={isHovered || isSelected || node.type === 'tag' ? 'bold' : 'normal'}
+                          fontWeight={isHovered || isSelected || isSearchMatch || node.type === 'post' ? 'bold' : '600'}
                           className="pointer-events-none select-none"
                         >
-                          {node.type === 'tag' ? nodeLabel : nodeLabel.length > 20 ? `${nodeLabel.slice(0, 18)}…` : nodeLabel}
+                          {node.type === 'tag'
+                            ? nodeLabel
+                            : (isHovered || isSelected
+                                ? nodeLabel
+                                : nodeLabel.length > 22
+                                  ? `${nodeLabel.slice(0, 20)}…`
+                                  : nodeLabel)}
                         </text>
                       )}
                     </g>
@@ -1462,27 +1585,27 @@ export default function GalaxyGraphModal({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 6 }}
                 transition={{ duration: 0.14 }}
-                className="absolute inset-x-0 bottom-0 sm:inset-auto sm:top-2 sm:bottom-2 sm:right-2 desk:bottom-auto desk:top-4 desk:right-4 z-30 w-full sm:w-64 md:w-72 desk:w-80 max-h-[76%] sm:max-h-[calc(100%-1rem)] desk:max-h-[calc(100%-2rem)] bg-[#0B0F19] border-t-2 sm:border border-editorial-accent/60 sm:border-editorial-border rounded-t-2xl sm:rounded-none shadow-2xl font-mono text-xs flex flex-col overflow-hidden"
+                className="absolute inset-x-0 bottom-0 sm:inset-auto sm:top-2 sm:bottom-2 sm:right-2 desk:bottom-auto desk:top-4 desk:right-4 z-30 w-full sm:w-64 md:w-72 desk:w-80 max-h-[76%] sm:max-h-[calc(100%-1rem)] desk:max-h-[calc(100%-2rem)] bg-theme-bg1 border-t-2 sm:border border-theme-accent/60 sm:border-theme-border rounded-t-2xl sm:rounded-[8px] shadow-2xl font-mono text-xs flex flex-col overflow-hidden"
                 onClick={(e) => e.stopPropagation()}
                 onTouchStart={(e) => e.stopPropagation()}
                 onTouchMove={(e) => e.stopPropagation()}
                 onTouchEnd={(e) => e.stopPropagation()}
               >
                 {/* Slim Pinned Sheet Top Strip */}
-                <div className="shrink-0 px-3.5 pt-2 pb-1.5 sm:px-3 sm:py-2 desk:px-3.5 desk:py-2.5 border-b border-editorial-border bg-[#090D16]">
+                <div className="shrink-0 px-3.5 pt-2 pb-1.5 sm:px-3 sm:py-2 desk:px-3.5 desk:py-2.5 border-b border-theme-border bg-theme-bg2">
                   {/* Mobile Portrait Grab Handle */}
-                  <div className="sm:hidden w-10 h-1 rounded-full bg-neutral-700 mx-auto mb-1.5" />
+                  <div className="sm:hidden w-10 h-1 rounded-full bg-theme-border-strong mx-auto mb-1.5" />
 
                   <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0 flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider truncate">
-                      <span className={hudNode.type === 'tag' ? 'text-fuchsia-400 font-bold shrink-0' : 'text-emerald-400 font-bold shrink-0'}>
+                    <div className="min-w-0 flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider truncate">
+                      <span className={hudNode.type === 'tag' ? 'text-[#a78bfa] font-bold shrink-0' : 'text-[#4ade80] font-bold shrink-0'}>
                         {hudNode.type === 'tag' ? 'TAG' : (lang === 'en' ? 'POST' : 'WPIS')}
                       </span>
                       {hudNode.dateStr && (
                         <span className="inline-flex land:hidden short:hidden desk:inline-flex items-center gap-1.5 truncate">
-                          <span className="text-neutral-600">·</span>
-                          <span className="text-editorial-muted flex items-center gap-1 truncate">
-                            <Calendar size={10} className="text-editorial-accent shrink-0" />
+                          <span className="text-theme-border-strong">·</span>
+                          <span className="text-[#9fb3d9] flex items-center gap-1 truncate">
+                            <Calendar size={10} className="text-theme-accent shrink-0" />
                             <span className="truncate">{hudNode.dateStr}</span>
                           </span>
                         </span>
@@ -1496,7 +1619,7 @@ export default function GalaxyGraphModal({
                         setSelectedNodeId(null);
                         setHoveredNodeId(null);
                       }}
-                      className="w-8 h-8 desk:w-7 desk:h-7 flex items-center justify-center text-editorial-muted hover:text-white bg-neutral-900 hover:bg-neutral-800 transition-colors cursor-pointer border border-editorial-border shrink-0"
+                      className="w-8 h-8 desk:w-7 desk:h-7 flex items-center justify-center text-[#9fb3d9] hover:text-white bg-theme-bg0 hover:bg-theme-bg3 transition-colors cursor-pointer border border-theme-border shrink-0"
                       title={lang === 'en' ? 'Deselect' : 'Odznacz'}
                       aria-label={lang === 'en' ? 'Close node details' : 'Zamknij szczegóły węzła'}
                     >
@@ -1506,20 +1629,20 @@ export default function GalaxyGraphModal({
                 </div>
 
                 {/* Unified Scrollable Inspector Body (Title + Excerpt + Connected Nodes) so Connected Nodes never clips to 0px on tight screens */}
-                <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2.5 sm:p-2.5 desk:p-3.5 space-y-2.5 overscroll-contain scrollbar-thin scrollbar-thumb-neutral-800">
-                  <div className="space-y-1 pb-2 border-b border-editorial-border/60">
+                <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2.5 sm:p-2.5 desk:p-3.5 space-y-2.5 overscroll-contain scrollbar-thin scrollbar-thumb-theme-border">
+                  <div className="space-y-1 pb-2 border-b border-theme-border">
                     <h3 className="font-bold text-white text-[13px] sm:text-xs desk:text-sm leading-snug break-words">
                       {lang === 'en' ? hudNode.labelEn : hudNode.labelPl}
                     </h3>
                     {hudNode.excerpt && (
-                      <p className="text-zinc-400 text-[11px] font-sans leading-relaxed line-clamp-2 land:line-clamp-1 short:hidden">
+                      <p className="text-[#9fb3d9] text-[11px] font-sans leading-relaxed line-clamp-2 land:line-clamp-1 short:hidden">
                         {hudNode.excerpt}
                       </p>
                     )}
                   </div>
 
                   <div className="space-y-1.5">
-                    <span className="text-[10px] uppercase tracking-wider text-editorial-muted font-bold block">
+                    <span className="text-[11px] uppercase tracking-wider text-[#9fb3d9] font-bold block">
                       {lang === 'en'
                         ? `Connected Nodes (${hudNode.connectedIds.length})`
                         : `Połączone węzły (${hudNode.connectedIds.length})`}
@@ -1533,10 +1656,10 @@ export default function GalaxyGraphModal({
                             key={id}
                             type="button"
                             onClick={() => setSelectedNodeId(id)}
-                            className="w-full text-left min-h-[38px] sm:min-h-[34px] desk:min-h-0 px-3 sm:px-2.5 py-1.5 bg-neutral-900/90 border border-editorial-border hover:border-cyan-500/60 hover:bg-neutral-800 text-zinc-200 hover:text-white text-xs sm:text-[11px] desk:text-[10.5px] cursor-pointer transition-colors focus:outline-none select-none leading-snug flex items-center justify-between gap-2"
+                            className="w-full text-left min-h-[38px] sm:min-h-[34px] desk:min-h-0 px-3 sm:px-2.5 py-1.5 bg-theme-bg2 border border-theme-border hover:border-theme-accent/60 hover:bg-theme-bg3 text-[#e8f0ff] hover:text-white text-xs sm:text-[11px] cursor-pointer transition-colors focus:outline-none select-none leading-snug flex items-center justify-between gap-2"
                           >
                             <span className="line-clamp-2">{lang === 'en' ? target.labelEn : target.labelPl}</span>
-                            <span className="text-[10px] text-cyan-400 shrink-0">→</span>
+                            <span className="text-[11px] text-theme-accent shrink-0">→</span>
                           </button>
                         );
                       })}
@@ -1545,7 +1668,7 @@ export default function GalaxyGraphModal({
                 </div>
 
                 {/* Pinned Bottom Action Bar */}
-                <div className="shrink-0 px-3.5 py-2 sm:p-2 desk:p-3 border-t border-editorial-border bg-[#080B12] flex gap-2">
+                <div className="shrink-0 px-3.5 py-2 sm:p-2 desk:p-3 border-t border-theme-border bg-theme-bg0 flex gap-2">
                   {hudNode.type === 'post' && hudNode.rawPost && (
                     <>
                       <button
@@ -1557,10 +1680,10 @@ export default function GalaxyGraphModal({
                             onClose();
                           }
                         }}
-                        className="flex-1 h-9 land:h-8 desk:h-9 bg-emerald-950 hover:bg-emerald-900 border border-emerald-500 text-emerald-200 hover:text-white font-bold uppercase tracking-wider text-xs sm:text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors touch-manipulation"
+                        className="flex-1 h-10 land:h-9 desk:h-10 bg-[#3b82f6] hover:bg-[#60a5fa] border border-[#3b82f6] text-white font-bold uppercase tracking-wider text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors touch-manipulation"
                       >
                         <BookOpen size={14} />
-                        <span>{lang === 'en' ? 'Read Article' : 'Czytaj Wpis'}</span>
+                        <span>{lang === 'en' ? 'Open post' : 'Otwórz wpis'}</span>
                       </button>
 
                       {onOpenAiDiscussion && (
@@ -1573,7 +1696,7 @@ export default function GalaxyGraphModal({
                               onClose();
                             }
                           }}
-                          className="h-9 land:h-8 w-10 desk:h-9 desk:w-auto desk:px-3 bg-fuchsia-950 hover:bg-fuchsia-900 border border-fuchsia-500 text-fuchsia-200 hover:text-white font-bold uppercase text-xs sm:text-[10.5px] flex items-center justify-center gap-1 cursor-pointer transition-colors touch-manipulation"
+                          className="h-10 land:h-9 w-11 desk:h-10 desk:w-auto desk:px-3.5 bg-[#a78bfa]/[0.14] hover:bg-[#a78bfa]/25 border border-[#a78bfa] text-[#ddd6fe] hover:text-white font-bold uppercase text-xs flex items-center justify-center gap-1 cursor-pointer transition-colors touch-manipulation"
                           title={lang === 'en' ? 'Discuss with AI' : 'Dyskutuj z AI'}
                         >
                           <Bot size={15} />
@@ -1592,7 +1715,7 @@ export default function GalaxyGraphModal({
                           onClose();
                         }
                       }}
-                      className="w-full h-9 land:h-8 desk:h-9 bg-fuchsia-950 hover:bg-fuchsia-900 border border-fuchsia-500 text-fuchsia-200 hover:text-white font-bold uppercase tracking-wider text-xs sm:text-[11px] flex items-center justify-center gap-2 cursor-pointer transition-colors touch-manipulation"
+                      className="w-full h-10 land:h-9 desk:h-10 bg-[#a78bfa]/[0.14] hover:bg-[#a78bfa]/25 border border-[#a78bfa] text-[#ddd6fe] hover:text-white font-bold uppercase tracking-wider text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors touch-manipulation"
                     >
                       <TagIcon size={14} />
                       <span>{lang === 'en' ? 'Filter by this tag' : 'Filtruj wg tego tagu'}</span>
@@ -1605,7 +1728,7 @@ export default function GalaxyGraphModal({
             {/* PORTRAIT MOBILE THUMB-ZONE ZOOM CONTROLS (< sm) */}
             {!hudNode && (
               <div
-                className="sm:hidden absolute bottom-2.5 right-2.5 z-20 flex items-center gap-1 bg-[#090C14]/95 p-1 border border-editorial-border shadow-xl"
+                className="sm:hidden absolute bottom-2.5 right-2.5 z-20 flex items-center gap-1 bg-theme-bg1/95 p-1 border border-theme-border shadow-xl"
                 onClick={(e) => e.stopPropagation()}
                 onTouchStart={(e) => e.stopPropagation()}
                 onTouchEnd={(e) => e.stopPropagation()}
@@ -1614,112 +1737,277 @@ export default function GalaxyGraphModal({
                   type="button"
                   id="galaxy_mobile_zoom_in_btn"
                   onClick={handleZoomIn}
-                  className="w-9 h-9 flex items-center justify-center text-zinc-300 hover:text-white hover:bg-neutral-900 active:bg-neutral-800 cursor-pointer touch-manipulation"
+                  className="w-10 h-10 flex items-center justify-center text-[#e8f0ff] hover:text-white hover:bg-theme-bg2 active:bg-theme-bg3 cursor-pointer touch-manipulation"
                   title="Zoom in"
                   aria-label="Zoom in"
                 >
-                  <ZoomIn size={15} />
+                  <ZoomIn size={16} />
                 </button>
                 <button
                   type="button"
                   id="galaxy_mobile_zoom_out_btn"
                   onClick={handleZoomOut}
-                  className="w-9 h-9 flex items-center justify-center text-zinc-300 hover:text-white hover:bg-neutral-900 active:bg-neutral-800 cursor-pointer touch-manipulation"
+                  className="w-10 h-10 flex items-center justify-center text-[#e8f0ff] hover:text-white hover:bg-theme-bg2 active:bg-theme-bg3 cursor-pointer touch-manipulation"
                   title="Zoom out"
                   aria-label="Zoom out"
                 >
-                  <ZoomOut size={15} />
+                  <ZoomOut size={16} />
                 </button>
                 <button
                   type="button"
                   id="galaxy_mobile_zoom_reset_btn"
                   onClick={handleResetView}
-                  className="w-9 h-9 flex items-center justify-center text-zinc-300 hover:text-white hover:bg-neutral-900 active:bg-neutral-800 cursor-pointer touch-manipulation"
+                  className="w-10 h-10 flex items-center justify-center text-[#e8f0ff] hover:text-white hover:bg-theme-bg2 active:bg-theme-bg3 cursor-pointer touch-manipulation"
                   title="Reset view"
                   aria-label="Reset view"
                 >
-                  <RotateCcw size={15} />
+                  <RotateCcw size={16} />
                 </button>
               </div>
             )}
 
-            {/* BOTTOM LEFT LEGEND */}
+            {/* COMPACT, CLICKABLE & COLLAPSIBLE LEGEND (NEVER COVERS GRAPH OR CONFLICTS WITH TIMELINE) */}
             {(!hudNode || dimensions.width >= 640) && (
-            <div className="absolute bottom-2.5 desk:bottom-4 left-2.5 desk:left-4 z-20 font-mono text-xs pointer-events-auto">
-              {/* Compact Legend Toggle on Portrait Mobile (< sm) */}
+            <div
+              className="absolute bottom-2.5 desk:bottom-3 left-2.5 desk:left-4 z-20 font-mono text-xs pointer-events-auto"
+              onClick={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              {/* Mobile Legend Toggle + Clickable Filter (< sm) */}
               <div className="sm:hidden">
                 {!isLegendOpenMobile ? (
                   <button
                     type="button"
                     id="toggle_mobile_galaxy_legend_btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setIsLegendOpenMobile(true);
-                    }}
-                    className="h-[46px] px-3 bg-[#090C14]/95 border border-editorial-border text-editorial-accent font-bold text-[10.5px] uppercase flex items-center gap-1.5 shadow-xl rounded-none cursor-pointer hover:border-editorial-accent transition-colors touch-manipulation"
+                    onClick={() => setIsLegendOpenMobile(true)}
+                    className="h-10 px-3 bg-theme-bg1/95 border border-theme-border text-[#e8f0ff] font-bold text-xs uppercase flex items-center gap-1.5 shadow-xl cursor-pointer hover:border-theme-accent transition-colors touch-manipulation"
                   >
-                    <Compass size={13} className="text-editorial-accent shrink-0" />
+                    <Compass size={14} className="text-theme-accent shrink-0" />
                     <span>{lang === 'en' ? 'LEGEND' : 'LEGENDA'}</span>
                   </button>
                 ) : (
-                  <div className="bg-[#090C14] border border-editorial-border p-3 font-mono text-xs space-y-2 shadow-2xl w-[220px]">
-                    <div className="flex items-center justify-between pb-1.5 border-b border-editorial-border/60">
-                      <span className="text-[10px] font-bold uppercase text-editorial-accent">
-                        {lang === 'en' ? 'LEGEND' : 'LEGENDA'}
+                  <div className="bg-theme-bg1/95 border border-theme-border p-2.5 font-mono text-xs space-y-2 shadow-2xl w-[210px]">
+                    <div className="flex items-center justify-between pb-1 border-b border-theme-border">
+                      <span className="text-[11px] font-bold uppercase text-theme-accent">
+                        {lang === 'en' ? 'FILTER LEGEND' : 'LEGENDA FILTRA'}
                       </span>
                       <button
                         type="button"
                         onClick={() => setIsLegendOpenMobile(false)}
-                        className="w-7 h-7 flex items-center justify-center text-editorial-muted hover:text-white cursor-pointer"
-                        title="Close legend"
+                        className="w-8 h-8 flex items-center justify-center text-[#9fb3d9] hover:text-white cursor-pointer"
+                        aria-label="Close legend"
                       >
-                        <X size={13} />
+                        <X size={14} />
                       </button>
                     </div>
-                    <div className="flex items-center gap-2 text-emerald-400">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0" />
-                      <span className="text-[11px] font-bold uppercase">{lang === 'en' ? 'POST' : 'WPIS / POST'}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-fuchsia-400">
-                      <span className="w-2.5 h-2.5 rotate-45 bg-fuchsia-400 shrink-0" />
-                      <span className="text-[11px] font-bold uppercase">TAG</span>
-                    </div>
-                    <div className="text-[10px] text-zinc-400 pt-1 border-t border-editorial-border/60">
-                      {lang === 'en' ? 'Tap node to inspect' : 'Kliknij węzeł, aby otworzyć'}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setFilterType(prev => prev === 'posts' ? 'all' : 'posts')}
+                        className={`flex-1 h-9 px-2 flex items-center justify-center gap-1.5 border text-xs font-bold uppercase cursor-pointer ${
+                          filterType === 'posts' ? 'bg-[#4ade80]/15 border-[#4ade80] text-[#4ade80]' : 'bg-theme-bg2 border-theme-border text-[#4ade80]'
+                        }`}
+                      >
+                        <span className="w-2.5 h-2.5 rounded-full bg-[#4ade80] shrink-0" />
+                        <span>{lang === 'en' ? 'POST' : 'WPIS'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFilterType(prev => prev === 'tags' ? 'all' : 'tags')}
+                        className={`flex-1 h-9 px-2 flex items-center justify-center gap-1.5 border text-xs font-bold uppercase cursor-pointer ${
+                          filterType === 'tags' ? 'bg-[#a78bfa]/15 border-[#a78bfa] text-[#ddd6fe]' : 'bg-theme-bg2 border-theme-border text-[#a78bfa]'
+                        }`}
+                      >
+                        <span className="w-2.5 h-2.5 rotate-45 bg-[#a78bfa] shrink-0" />
+                        <span>TAG</span>
+                      </button>
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Unified Legend Card (sm+: landscape, tablet, desktop) */}
-              <div className="hidden sm:block bg-[#090C14]/95 border border-editorial-border p-2.5 land:p-2 desk:p-3 space-y-1.5 land:space-y-1 shadow-xl">
-                <div className="flex items-center gap-2 land:gap-3 desk:block desk:space-y-1.5">
-                  <div className="flex items-center gap-1.5 text-emerald-400">
-                    <span className="w-2.5 h-2.5 land:w-2 land:h-2 rounded-full bg-emerald-400" />
-                    <span className="text-[11px] land:text-[10px] font-bold uppercase">{lang === 'en' ? 'POST' : 'WPIS / POST'}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-fuchsia-400">
-                    <span className="w-2.5 h-2.5 land:w-2 land:h-2 rotate-45 bg-fuchsia-400" />
-                    <span className="text-[11px] land:text-[10px] font-bold uppercase">TAG</span>
-                  </div>
-                </div>
-                <div className="hidden desk:block text-[9.5px] text-editorial-muted pt-1 border-t border-editorial-border/60">
-                  <span className="text-zinc-400 font-medium">core = oldest · outer = newer</span>
-                </div>
-                <div className="text-[10px] land:text-[9px] text-zinc-300 font-bold flex items-center justify-between gap-2 pt-0.5 land:pt-1 land:border-t land:border-editorial-border/50">
-                  <span className="text-emerald-400">
-                    {new Date(minTime).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
-                  </span>
-                  <span className="text-editorial-muted">→</span>
-                  <span className="text-fuchsia-400">
-                    {new Date(maxTime).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
-                  </span>
-                </div>
+              {/* Desktop / Tablet Compact Clickable & Collapsible Legend Pill Strip (sm+) */}
+              <div className="hidden sm:flex items-center gap-1 bg-theme-bg1/95 backdrop-blur-sm border border-theme-border p-1 shadow-xl">
+                {!isLegendCollapsedDesktop ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setFilterType(prev => prev === 'posts' ? 'all' : 'posts')}
+                      className={`h-8 px-2.5 flex items-center gap-1.5 text-[11px] font-bold uppercase transition-colors cursor-pointer ${
+                        filterType === 'posts'
+                          ? 'bg-[#4ade80]/15 text-[#4ade80] border border-[#4ade80]/70'
+                          : 'text-[#4ade80] hover:bg-theme-bg2 border border-transparent'
+                      }`}
+                      title={lang === 'en' ? 'Filter Posts' : 'Filtruj Wpisy'}
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#4ade80] shrink-0" />
+                      <span>{lang === 'en' ? 'POST' : 'WPIS'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFilterType(prev => prev === 'tags' ? 'all' : 'tags')}
+                      className={`h-8 px-2.5 flex items-center gap-1.5 text-[11px] font-bold uppercase transition-colors cursor-pointer ${
+                        filterType === 'tags'
+                          ? 'bg-[#a78bfa]/15 text-[#ddd6fe] border border-[#a78bfa]/70'
+                          : 'text-[#a78bfa] hover:bg-theme-bg2 border border-transparent'
+                      }`}
+                      title={lang === 'en' ? 'Filter Tags' : 'Filtruj Tagi'}
+                    >
+                      <span className="w-2.5 h-2.5 rotate-45 bg-[#a78bfa] shrink-0" />
+                      <span>TAG</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsLegendCollapsedDesktop(true)}
+                      className="w-8 h-8 flex items-center justify-center text-[#9fb3d9] hover:text-white hover:bg-theme-bg2 cursor-pointer transition-colors"
+                      title={lang === 'en' ? 'Collapse legend' : 'Zwiń legendę'}
+                      aria-label="Collapse legend"
+                    >
+                      <ChevronDown size={14} />
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsLegendCollapsedDesktop(false)}
+                    className="h-8 px-2.5 flex items-center gap-1.5 text-[11px] font-bold uppercase text-[#e8f0ff] hover:text-white cursor-pointer"
+                    title={lang === 'en' ? 'Expand clickable legend' : 'Rozwiń klikalną legendę'}
+                  >
+                    <Compass size={13} className="text-theme-accent" />
+                    <span>{lang === 'en' ? 'Legend' : 'Legenda'}</span>
+                    <ChevronUp size={13} />
+                  </button>
+                )}
               </div>
             </div>
             )}
           </div>
-        </div>
+
+          {/* FULL-WIDTH BOTTOM TIMELINE PLAYBACK BAR (sm+: landscape, tablet, desktop) */}
+          <div className="hidden sm:flex items-center gap-2.5 lg:gap-4 px-3.5 lg:px-6 py-3 land:py-2 border-t border-theme-border bg-theme-bg1 shadow-[0_-12px_24px_-12px_rgba(2,6,23,0.8)] z-20 shrink-0 font-mono">
+            {/* Transport controls: ⏮ ▶ ⏭ + Speed (1× / 2× / 4×) */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                id="galaxy_timeline_prev_btn"
+                onClick={() => stepTimeline(-1)}
+                className="w-9 h-9 land:w-8 land:h-8 rounded-full border border-theme-border bg-theme-bg2 hover:bg-theme-bg3 hover:border-theme-accent/60 text-[#e8f0ff] hover:text-theme-accent flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                title={lang === 'en' ? 'Previous milestone (←)' : 'Poprzedni punkt czasu (←)'}
+                aria-label="Previous milestone"
+              >
+                <SkipBack size={14} />
+              </button>
+
+              <button
+                type="button"
+                id="galaxy_timeline_play_btn"
+                onClick={togglePlayTimeline}
+                className="w-9 h-9 land:w-8 land:h-8 rounded-full border border-theme-accent/60 bg-theme-accent/[0.12] hover:bg-theme-accent/25 hover:scale-105 text-theme-accent hover:text-white flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                title={isPlayingTimeline ? (lang === 'en' ? 'Pause (Space)' : 'Pauza (Spacja)') : (lang === 'en' ? 'Play timeline (Space)' : 'Odtwórz oś czasu (Spacja)')}
+                aria-label={isPlayingTimeline ? 'Pause timeline' : 'Play timeline'}
+              >
+                {isPlayingTimeline ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}
+              </button>
+
+              <button
+                type="button"
+                id="galaxy_timeline_next_btn"
+                onClick={() => stepTimeline(1)}
+                className="w-9 h-9 land:w-8 land:h-8 rounded-full border border-theme-border bg-theme-bg2 hover:bg-theme-bg3 hover:border-theme-accent/60 text-[#e8f0ff] hover:text-theme-accent flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                title={lang === 'en' ? 'Next milestone (→)' : 'Następny punkt czasu (→)'}
+                aria-label="Next milestone"
+              >
+                <SkipForward size={14} />
+              </button>
+
+              <button
+                type="button"
+                id="galaxy_timeline_speed_btn"
+                onClick={() => setTimelineSpeed(prev => (prev === 1 ? 2 : prev === 2 ? 4 : 1))}
+                className="h-9 land:h-8 min-w-[38px] px-2 rounded-full border border-theme-border bg-theme-bg2 hover:bg-theme-bg3 hover:border-theme-accent/60 text-xs font-bold text-theme-accent tabular-nums transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                title={lang === 'en' ? 'Playback speed' : 'Prędkość odtwarzania'}
+              >
+                {timelineSpeed}×
+              </button>
+            </div>
+
+            {/* Larger, single-color current date placed to the left of the scrubber */}
+            <div className="text-xs lg:text-sm font-bold tracking-wider text-theme-accent tabular-nums shrink-0 whitespace-nowrap min-w-[88px] lg:min-w-[96px]">
+              {new Date(minTime + (maxTime - minTime) * timelineProgress).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+            </div>
+
+            {/* Start boundary date */}
+            <span className="text-xs font-semibold tracking-wider text-[#9fb3d9] tabular-nums shrink-0 whitespace-nowrap">
+              {new Date(minTime).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}
+            </span>
+
+            {/* Full-width interactive timeline track with meaningful sky-blue fill, post markers with tooltips, & glowing thumb */}
+            <div className="group/track relative flex-1 h-8 flex items-center cursor-pointer min-w-[100px]">
+              {/* Base Track */}
+              <div className="relative w-full h-1.5 rounded-full bg-theme-border">
+                {/* Chronological Progress Fill */}
+                <div
+                  className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#2563eb] to-theme-accent"
+                  style={{ width: `${timelineProgress * 100}%` }}
+                />
+
+                {/* Glowing Drag Thumb */}
+                <div
+                  className="pointer-events-none absolute top-1/2 w-4 h-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_4px_hsl(var(--ac-h)_var(--ac-s)_var(--ac-l)/0.28),0_0_14px_hsl(var(--ac-h)_var(--ac-s)_var(--ac-l)/0.65)] transition-transform duration-150 group-hover/track:scale-125 group-active/track:scale-125 group-hover/track:shadow-[0_0_0_6px_hsl(var(--ac-h)_var(--ac-s)_var(--ac-l)/0.34),0_0_18px_hsl(var(--ac-h)_var(--ac-s)_var(--ac-l)/0.85)] z-10"
+                  style={{ left: `${timelineProgress * 100}%` }}
+                />
+              </div>
+
+              {/* Native Range Slider for smooth dragging & keyboard scrubbing */}
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.005"
+                value={timelineProgress}
+                onChange={(e) => {
+                  setTimelineProgress(parseFloat(e.target.value));
+                  setIsPlayingTimeline(false);
+                }}
+                aria-label="Timeline scrubber"
+                className="absolute inset-0 w-full h-full opacity-0 cursor-ew-resize z-10"
+              />
+
+              {/* Clickable Post Milestone Dots with hover tooltip (Title · Date) */}
+              {sortedPosts.map((p) => {
+                const norm = Math.max(0.01, Math.min(0.99, (p.t - minTime) / (maxTime - minTime || 1)));
+                const isReached = norm <= timelineProgress + 0.005;
+                const pTitle = lang === 'en' ? p.titleEn : p.titlePl;
+                const shortTitle = pTitle.length > 28 ? `${pTitle.slice(0, 26)}…` : pTitle;
+                const pDateLabel = new Date(p.t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      jumpToPostMarker(p);
+                    }}
+                    className={`group/mark absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full border-2 border-theme-bg1 transition-transform duration-150 hover:scale-125 focus-visible:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4ade80] cursor-pointer z-20 ${
+                      isReached ? 'bg-[#4ade80] shadow-[0_0_8px_rgba(74,222,128,0.65)]' : 'bg-theme-border-strong hover:bg-[#4ade80]'
+                    }`}
+                    style={{ left: `${norm * 100}%` }}
+                    aria-label={`${pTitle} · ${pDateLabel}`}
+                  >
+                    <span className="pointer-events-none opacity-0 group-hover/mark:opacity-100 group-focus-visible/mark:opacity-100 transition-opacity duration-150 absolute bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap px-2.5 py-1 text-[11px] font-mono text-[#e8f0ff] bg-theme-bg2 border border-theme-border rounded shadow-xl z-30">
+                      {shortTitle} <span className="text-[#4ade80]">· {pDateLabel}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* End boundary date with full year */}
+            <span className="text-xs font-semibold tracking-wider text-[#9fb3d9] tabular-nums shrink-0 whitespace-nowrap">
+              {new Date(maxTime).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+            </span>
+          </div>
+        </motion.div>
       </motion.div>
       )}
     </AnimatePresence>

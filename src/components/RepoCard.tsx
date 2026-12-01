@@ -5,9 +5,9 @@
 
 import React from 'react';
 import { motion } from 'motion/react';
-import { FolderGit2, Star, GitFork, ChevronRight, Calendar, Lock } from 'lucide-react';
+import { FolderGit2, Star, GitFork, Calendar, Lock } from 'lucide-react';
 import { Repository } from '../types';
-import { CATEGORIES, LANG_COLORS } from '../data';
+import { CATEGORIES, getLanguageColor } from '../data';
 import { formatStarsCount } from '../lib/pluralize';
 
 interface RepoCardProps {
@@ -23,39 +23,48 @@ const RepoCard = React.memo(function RepoCard({ repo, onSelect, lang, compact }:
   const catSpec = CATEGORIES[primaryCatKey] || CATEGORIES.other;
   const catLabel = lang === 'en' ? (catSpec.shortLabelEn || catSpec.labelEn) : (catSpec.shortLabelPl || catSpec.labelPl);
   const displayLang = repo.lang && repo.lang.trim() !== '' ? repo.lang : 'Shell/Other';
-  const langColor = LANG_COLORS[repo.lang] || LANG_COLORS[displayLang] || '#89e051';
+  const langColor = getLanguageColor(repo.lang || displayLang);
+  const forkBorderClass = repo.isFork ? 'border-l-[3px] border-l-[#93c5fd]' : '';
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onSelect(repo);
+    }
+  };
 
   if (compact) {
     return (
       <motion.div
         id={`repo_card_${repo.name}`}
+        role="button"
+        tabIndex={0}
+        onKeyDown={handleKeyDown}
         layout
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.98 }}
-        whileHover={{ backgroundColor: 'rgba(255, 255, 255, 0.04)' }}
-        whileTap={{ scale: 0.99 }}
         transition={{ duration: 0.15 }}
         onClick={() => onSelect(repo)}
-        className="group relative border border-editorial-border p-3 sm:p-3.5 cursor-pointer flex flex-col gap-2.5 bg-editorial-sidebar-bg hover:border-editorial-accent/60 transition-colors duration-150 rounded-none"
+        className={`group relative border border-theme-border ${forkBorderClass} p-3.5 cursor-pointer flex flex-col gap-2.5 bg-theme-bg1 hover:bg-theme-bg2/80 hover:border-[#3b82f6]/60 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-10px_rgba(59,130,246,0.22)] transition-all duration-150 rounded-none`}
       >
         {/* Title row: name + badges */}
         <div className="flex items-start gap-2.5 min-w-0 w-full">
-          <FolderGit2 size={16} className="text-editorial-muted group-hover:text-editorial-accent transition-colors shrink-0 mt-0.5" />
+          <FolderGit2 size={16} className="text-[var(--text-dim)] group-hover:text-theme-accent transition-colors shrink-0 mt-0.5" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-bold font-mono text-white group-hover:text-editorial-accent transition-colors truncate" translate="no">
+              <span className="text-sm font-bold font-mono text-[var(--text)] group-hover:text-theme-accent transition-colors truncate" translate="no">
                 {repo.name}
               </span>
               {repo.isPrivate && (
-                <span className="inline-flex items-center gap-1 bg-[#1F1111] text-rose-500 border border-rose-500/30 px-1 py-0.5 text-[8.5px] font-mono uppercase font-bold shrink-0 whitespace-nowrap">
-                  <Lock size={8} />
+                <span className="inline-flex items-center gap-1 h-[22px] bg-theme-bg2 text-[var(--text-dim)] border border-theme-border-strong px-1.5 text-[11px] font-mono uppercase font-semibold shrink-0 whitespace-nowrap">
+                  <Lock size={10} />
                   {lang === 'en' ? 'Private' : 'Prywatne'}
                 </span>
               )}
               {repo.isFork && (
-                <span className="inline-flex items-center gap-1 bg-[#1A1028] text-purple-300 border border-purple-500/40 px-1.5 py-0.5 text-[8.5px] font-mono uppercase font-bold shrink-0 whitespace-nowrap">
-                  <GitFork size={8} className="text-purple-400 shrink-0" />
+                <span className="inline-flex items-center gap-1 h-[22px] bg-[#93c5fd]/[0.1] text-[#bfdbfe] border border-[#93c5fd]/45 px-1.5 text-[11px] font-mono uppercase font-semibold shrink-0 whitespace-nowrap">
+                  <GitFork size={10} className="text-[#93c5fd] shrink-0" />
                   <span>
                     {repo.isContributed
                       ? (lang === 'en' ? 'Contributed Fork' : 'Wkład własny (Fork)')
@@ -64,75 +73,77 @@ const RepoCard = React.memo(function RepoCard({ repo, onSelect, lang, compact }:
                 </span>
               )}
             </div>
-            {repo.desc && (
-              <p className="text-editorial-muted text-xs font-sans line-clamp-1 mt-0.5">
-                {lang === 'en' ? repo.desc : (repo.descPl || repo.desc)}
-              </p>
-            )}
+            {(() => {
+              const resolvedDesc = (lang === 'en' ? repo.desc : (repo.descPl || repo.desc))?.trim();
+              return (
+                <p className={`text-[13px] leading-relaxed font-sans line-clamp-1 mt-1 ${resolvedDesc ? 'text-[var(--text-dim)]' : 'text-[var(--text-dim)]/85 not-italic'}`}>
+                  {resolvedDesc || (lang === 'en' ? 'No description yet' : 'Brak opisu')}
+                </p>
+              );
+            })()}
           </div>
         </div>
 
-        {/* Wiersz metadanych pod nazwą: clean typographic tokens */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0 w-full font-mono text-xs text-editorial-muted pt-2 border-t border-editorial-border/30">
-          <span className="max-w-full truncate shrink min-w-0 text-[9px] font-mono uppercase px-1.5 py-0.5 bg-neutral-900 border border-editorial-border text-editorial-accent font-bold tracking-wider">
+        {/* Metadata row: neutral outline tags + language dot + sky-400 CTA */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0 w-full font-mono text-xs text-[var(--text-dim)] pt-2.5 border-t border-theme-border">
+          <span className="inline-flex items-center h-[22px] max-w-full truncate shrink min-w-0 text-[11px] font-mono uppercase px-1.5 bg-theme-bg2 border border-theme-border text-[var(--text-dim)] group-hover:border-theme-accent/60 group-hover:text-theme-accent transition-colors font-medium tracking-wider">
             {catLabel.toUpperCase()}
           </span>
           {repo.createdYear && (
-            <span className="shrink-0 inline-flex items-center gap-1 text-[9.5px] font-mono uppercase tracking-wider text-zinc-400 font-medium" title={lang === 'en' ? 'Created year' : 'Rok utworzenia'}>
-              <Calendar size={10} className="text-sky-400/80 shrink-0" />
+            <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-mono uppercase tracking-wider text-[var(--text-dim)] font-medium tabular-nums" title={lang === 'en' ? 'Created year' : 'Rok utworzenia'}>
+              <Calendar size={10} className="text-[var(--text-dim)] shrink-0" />
               <span>{repo.createdYear}</span>
             </span>
           )}
-          <span className="shrink-0 inline-flex items-center gap-1.5 text-[9.5px] font-mono uppercase tracking-wider font-medium">
-            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: langColor }} />
-            <span className="text-zinc-300" translate="no">
+          <span className="shrink-0 inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider font-medium">
+            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: langColor }} />
+            <span className="text-[var(--text)]" translate="no">
               {displayLang === 'Shell/Other' ? (lang === 'en' ? 'SHELL / OTHER' : 'SHELL / INNE') : displayLang.toUpperCase()}
             </span>
           </span>
           {!repo.isPrivate && (
-            <span className="shrink-0 inline-flex items-center gap-1 text-[9px] font-mono uppercase font-bold" title={formatStarsCount(repo.stars, lang)}>
-              <Star size={10} className="text-amber-500 fill-amber-500/20" />
+            <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-[var(--text)] tabular-nums" title={formatStarsCount(repo.stars, lang)}>
+              <Star size={11} className="text-[#fbbf24] fill-[#fbbf24]/25" />
               <span>{repo.stars}</span>
             </span>
           )}
-          <button
-            type="button"
-            className="shrink-0 ml-auto text-editorial-accent group-hover:brightness-110 flex items-center gap-1 text-[10.5px] uppercase font-bold tracking-wider font-mono"
-          >
+          <span className="shrink-0 ml-auto text-theme-accent group-hover:text-[#7dd3fc] flex items-center gap-1 text-[11px] uppercase font-bold tracking-wider font-mono">
             {lang === 'en' ? 'Details →' : 'Szczegóły →'}
-          </button>
+          </span>
         </div>
       </motion.div>
     );
   }
 
+  const resolvedDesc = (lang === 'en' ? repo.desc : (repo.descPl || repo.desc))?.trim();
+
   return (
     <motion.div
       id={`repo_card_${repo.name}`}
+      role="button"
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
       layout
-      initial={{ opacity: 0, y: 12 }}
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.95 }}
-      whileHover={{ backgroundColor: 'rgba(255, 255, 255, 0.03)' }}
-      whileTap={{ scale: 0.99 }}
-      transition={{ duration: 0.2 }}
+      exit={{ opacity: 0, scale: 0.96 }}
+      transition={{ duration: 0.18 }}
       onClick={() => onSelect(repo)}
-      className="group relative border border-editorial-border bg-editorial-sidebar-bg hover:border-editorial-accent/60 p-4 sm:p-5 md:p-6 cursor-pointer flex flex-col justify-between h-full transition-colors duration-150 rounded-none overflow-hidden"
+      className={`group relative border border-theme-border ${forkBorderClass} bg-theme-bg1 hover:bg-theme-bg2/80 hover:border-[#3b82f6]/60 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-10px_rgba(59,130,246,0.22)] p-4 sm:p-5 md:p-6 cursor-pointer flex flex-col justify-between h-full transition-all duration-150 rounded-none overflow-hidden`}
     >
       <div>
-        {/* Title: Monospace */}
-        <h3 className="text-base sm:text-lg font-bold font-mono text-white mb-2 group-hover:text-editorial-accent group-hover:translate-x-0.5 transition-all flex flex-wrap items-center gap-2 break-all">
-          <FolderGit2 size={16} className="text-editorial-muted group-hover:text-editorial-accent transition-colors shrink-0" />
+        <h3 className="text-base sm:text-lg font-bold font-mono text-[var(--text)] mb-2 group-hover:text-theme-accent transition-colors flex flex-wrap items-center gap-2 break-all">
+          <FolderGit2 size={16} className="text-[var(--text-dim)] group-hover:text-theme-accent transition-colors shrink-0" />
           <span translate="no" className="notranslate">{repo.name}</span>
           {repo.isPrivate && (
-            <span className="inline-flex items-center gap-1 bg-[#1F1111] text-rose-500 border border-rose-500/30 px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider font-bold shrink-0 whitespace-nowrap">
-              <Lock size={9} />
+            <span className="inline-flex items-center gap-1 h-[22px] bg-theme-bg2 text-[var(--text-dim)] border border-theme-border-strong px-1.5 text-[11px] font-mono uppercase tracking-wider font-semibold shrink-0 whitespace-nowrap">
+              <Lock size={10} />
               {lang === 'en' ? 'Private' : 'Prywatne'}
             </span>
           )}
           {repo.isFork && (
-            <span className="inline-flex items-center gap-1 bg-[#1A1028] text-purple-300 border border-purple-500/40 px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider font-bold shrink-0 whitespace-nowrap">
-              <GitFork size={9} className="text-purple-400 shrink-0" />
+            <span className="inline-flex items-center gap-1 h-[22px] bg-[#93c5fd]/[0.1] text-[#bfdbfe] border border-[#93c5fd]/45 px-1.5 text-[11px] font-mono uppercase tracking-wider font-semibold shrink-0 whitespace-nowrap">
+              <GitFork size={10} className="text-[#93c5fd] shrink-0" />
               <span>
                 {repo.isContributed
                   ? (lang === 'en' ? 'Contributed Fork' : 'Wkład własny (Fork)')
@@ -142,42 +153,40 @@ const RepoCard = React.memo(function RepoCard({ repo, onSelect, lang, compact }:
           )}
         </h3>
 
-        {/* Description */}
-        <p className="text-editorial-muted text-sm leading-relaxed mb-4 max-w-2xl font-sans line-clamp-2">
-          {lang === 'en' ? repo.desc : (repo.descPl || repo.desc)}
+        <p className={`text-sm leading-[1.6] min-h-[2.8rem] mb-4 max-w-[70ch] font-sans line-clamp-2 ${resolvedDesc ? 'text-[var(--text-dim)]' : 'text-[var(--text-dim)]/85 not-italic'}`}>
+          {resolvedDesc || (lang === 'en' ? 'No description yet' : 'Brak opisu')}
         </p>
       </div>
 
-      {/* Wiersz metadanych pod nazwą: clean typographic tokens */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2.5 border-t border-editorial-border/30 font-mono text-xs text-editorial-muted w-full min-w-0">
-        <span className="max-w-full truncate shrink min-w-0 text-[9px] sm:text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 bg-neutral-900 border border-editorial-border text-editorial-accent font-bold">
+      {/* Metadata footer */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-3 border-t border-theme-border font-mono text-xs text-[var(--text-dim)] w-full min-w-0">
+        <span className="inline-flex items-center h-[22px] max-w-full truncate shrink min-w-0 text-[11px] font-mono uppercase tracking-wider px-1.5 bg-theme-bg2 border border-theme-border text-[var(--text-dim)] group-hover:border-theme-accent/60 group-hover:text-theme-accent transition-colors font-medium">
           {catLabel.toUpperCase()}
         </span>
         {repo.createdYear && (
-          <span className="shrink-0 inline-flex items-center gap-1 text-[9.5px] sm:text-[10px] font-mono uppercase tracking-wider text-zinc-400 font-medium" title={lang === 'en' ? 'Created year' : 'Rok utworzenia'}>
-            <Calendar size={10} className="text-sky-400/80 shrink-0" />
+          <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-mono uppercase tracking-wider text-[var(--text-dim)] font-medium tabular-nums" title={lang === 'en' ? 'Created year' : 'Rok utworzenia'}>
+            <Calendar size={10} className="text-[var(--text-dim)] shrink-0" />
             <span>{repo.createdYear}</span>
           </span>
         )}
-        <span className="shrink-0 inline-flex items-center gap-1.5 text-[9.5px] sm:text-[10px] font-mono uppercase tracking-wider font-medium">
-          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: langColor }} />
-          <span translate="no" className="text-zinc-300 notranslate font-mono uppercase">
+        <span className="shrink-0 inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider font-medium">
+          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: langColor }} />
+          <span translate="no" className="text-[var(--text)] notranslate font-mono uppercase">
             {displayLang === 'Shell/Other' ? (lang === 'en' ? 'SHELL / OTHER' : 'SHELL / INNE') : displayLang.toUpperCase()}
           </span>
         </span>
         {!repo.isPrivate && (
-          <span className="shrink-0 inline-flex items-center gap-1 text-[10px]" title={formatStarsCount(repo.stars, lang)}>
-            <Star size={10} className="text-amber-500 fill-amber-500/20" />
+          <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text)] tabular-nums" title={formatStarsCount(repo.stars, lang)}>
+            <Star size={11} className="text-[#fbbf24] fill-[#fbbf24]/25" />
             <span>{repo.stars}</span>
           </span>
         )}
-        <button
-          type="button"
+        <span
           id={`view_details_${repo.name}`}
-          className="shrink-0 ml-auto text-editorial-accent group-hover:brightness-110 hover:text-white transition-all flex items-center gap-1 text-[11px] font-mono uppercase tracking-widest"
+          className="shrink-0 ml-auto text-theme-accent group-hover:text-[#7dd3fc] transition-colors flex items-center gap-1 text-[11px] font-mono font-bold uppercase tracking-widest"
         >
-          {lang === 'en' ? 'DETAILS →' : 'SZCZEGÓŁY →'}
-        </button>
+          {lang === 'en' ? 'Details →' : 'Szczegóły →'}
+        </span>
       </div>
     </motion.div>
   );

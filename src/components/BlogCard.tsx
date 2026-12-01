@@ -14,6 +14,7 @@ interface BlogCardProps {
   onSelect: (post: BlogPost) => void;
   lang: 'en' | 'pl';
   compact?: boolean;
+  activeTag?: string;
   onSelectTag?: (tag: string) => void;
 }
 
@@ -22,6 +23,7 @@ const BlogCard = React.memo(function BlogCard({
   onSelect,
   lang,
   compact,
+  activeTag,
   onSelectTag
 }: BlogCardProps) {
   const title = lang === 'en' ? post.titleEn : post.titlePl;
@@ -30,73 +32,95 @@ const BlogCard = React.memo(function BlogCard({
   const explicitReadingTime = lang === 'en' ? post.readingTimeEn : post.readingTimePl;
   const readingTime = explicitReadingTime || calculateReadingTime(content, lang);
   const primaryTag = post.tags[0] || 'JOURNAL';
+  const isPrimaryActive = activeTag === primaryTag;
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onSelect(post);
+    }
+  };
 
   if (compact) {
     return (
       <motion.div
         id={`blog_card_${post.id}`}
+        role="button"
+        tabIndex={0}
+        onKeyDown={handleKeyDown}
         layout
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.98 }}
-        whileHover={{ backgroundColor: 'rgba(255, 255, 255, 0.04)' }}
-        whileTap={{ scale: 0.99 }}
         transition={{ duration: 0.15 }}
         onClick={() => onSelect(post)}
-        className="group relative border border-editorial-border p-2.5 sm:p-3.5 cursor-pointer flex flex-col gap-2 bg-editorial-sidebar-bg hover:border-editorial-accent/60 transition-colors duration-150 rounded-none"
+        className="group relative border border-theme-border p-3.5 cursor-pointer flex flex-col gap-2 bg-theme-bg1 hover:bg-theme-bg2/80 hover:border-[#3b82f6]/60 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-10px_rgba(59,130,246,0.22)] transition-all duration-150 rounded-none"
       >
-        {/* Title row */}
         <div className="flex items-start gap-2.5 min-w-0 w-full">
-          <Newspaper size={16} className="text-editorial-muted group-hover:text-editorial-accent transition-colors shrink-0 mt-0.5" />
+          <Newspaper size={16} className="text-[var(--text-dim)] group-hover:text-theme-accent transition-colors shrink-0 mt-0.5" />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-1.5 sm:gap-2 min-w-0">
-              <span className="text-xs sm:text-sm font-bold font-mono text-white group-hover:text-editorial-accent transition-colors min-w-0 flex-1 truncate">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <span className="text-sm font-semibold font-sans text-[var(--text)] group-hover:text-theme-accent transition-colors min-w-0 flex-1 truncate">
                 {title}
               </span>
-              <span className="hidden md:inline-flex items-center gap-1 text-[9px] text-editorial-muted border border-editorial-border/60 px-1.5 py-0.2 bg-neutral-950 font-semibold shrink-0 whitespace-nowrap">
-                <Calendar size={9} className="text-sky-400 shrink-0" />
+              <span className="hidden md:inline-flex items-center gap-1 h-[22px] text-[11px] font-mono text-[var(--text-dim)] border border-theme-border px-1.5 bg-theme-bg2 font-medium shrink-0 whitespace-nowrap tabular-nums">
+                <Calendar size={10} className="text-[var(--text-dim)] shrink-0" />
                 {post.date}
               </span>
             </div>
             {excerpt && (
-              <p className="text-editorial-muted text-xs font-sans line-clamp-1 mt-0.5">
+              <p className="text-[var(--text-dim)] text-[13px] font-sans leading-relaxed line-clamp-1 mt-1">
                 {excerpt}
               </p>
             )}
           </div>
         </div>
 
-        {/* Metadata row */}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0 w-full font-mono text-xs text-editorial-muted pt-2 border-t border-editorial-border/30">
-          <span className="max-w-full truncate shrink min-w-0 text-[9px] font-mono uppercase px-1.5 py-0.5 bg-neutral-900 border border-editorial-border text-editorial-accent font-semibold">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0 w-full font-mono text-xs text-[var(--text-dim)] pt-2.5 border-t border-theme-border">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectTag?.(primaryTag);
+            }}
+            className={`inline-flex items-center h-[22px] max-w-full truncate shrink min-w-0 text-[11px] font-mono uppercase px-1.5 border font-semibold transition-colors cursor-pointer ${
+              isPrimaryActive
+                ? 'bg-theme-accent/[0.08] border-theme-accent text-theme-accent'
+                : 'bg-theme-bg2 border-theme-border text-[var(--text-dim)] hover:border-[#3b82f6]/60 hover:text-[var(--text)]'
+            }`}
+          >
             #{primaryTag.toUpperCase()}
-          </span>
+          </button>
 
-          <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-[10px] text-zinc-300 border border-editorial-border/60 px-1.5 py-0.5">
-            <Clock size={10} className="text-editorial-accent shrink-0" />
+          <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 h-[22px] text-[11px] text-[var(--text-dim)] border border-theme-border bg-theme-bg2 px-1.5">
+            <Clock size={10} className="text-[var(--text-dim)] shrink-0" />
             <span>{readingTime}</span>
           </span>
 
-          {post.tags.slice(1, 3).map(tag => (
-            <button
-              key={tag}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectTag?.(tag);
-              }}
-              className="hidden sm:inline-flex items-center gap-1 text-[9px] font-mono uppercase px-1.5 py-0.5 border border-editorial-border bg-neutral-950 text-zinc-400 hover:text-editorial-accent hover:border-editorial-accent transition-colors cursor-pointer shrink-0"
-            >
-              #{tag.toUpperCase()}
-            </button>
-          ))}
+          {post.tags.slice(1, 3).map(tag => {
+            const isActive = activeTag === tag;
+            return (
+              <button
+                key={tag}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectTag?.(tag);
+                }}
+                className={`hidden sm:inline-flex items-center h-[22px] gap-1 text-[11px] font-mono uppercase px-1.5 border transition-colors cursor-pointer shrink-0 ${
+                  isActive
+                    ? 'bg-theme-accent/[0.08] border-theme-accent text-theme-accent'
+                    : 'border-theme-border bg-theme-bg2 text-[var(--text-dim)] hover:text-[var(--text)] hover:border-[#3b82f6]/60'
+                }`}
+              >
+                #{tag.toUpperCase()}
+              </button>
+            );
+          })}
 
-          <button
-            type="button"
-            className="shrink-0 ml-auto text-editorial-accent group-hover:brightness-110 flex items-center gap-1 text-[10.5px] uppercase font-bold tracking-wider"
-          >
+          <span className="shrink-0 ml-auto text-theme-accent group-hover:text-[#7dd3fc] flex items-center gap-1 text-[11px] uppercase font-bold tracking-wider">
             {lang === 'en' ? 'Read →' : 'Czytaj →'}
-          </button>
+          </span>
         </div>
       </motion.div>
     );
@@ -105,72 +129,90 @@ const BlogCard = React.memo(function BlogCard({
   return (
     <motion.div
       id={`blog_card_${post.id}`}
+      role="button"
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
       layout
-      initial={{ opacity: 0, y: 12 }}
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.95 }}
-      whileHover={{ backgroundColor: 'rgba(255, 255, 255, 0.03)' }}
-      whileTap={{ scale: 0.99 }}
-      transition={{ duration: 0.2 }}
+      exit={{ opacity: 0, scale: 0.96 }}
+      transition={{ duration: 0.18 }}
       onClick={() => onSelect(post)}
-      className="group relative border border-editorial-border bg-editorial-sidebar-bg hover:border-editorial-accent/60 p-3.5 sm:p-4.5 md:p-5 cursor-pointer flex flex-col justify-between h-full transition-colors duration-150 rounded-none overflow-hidden"
+      className="group relative border border-theme-border bg-theme-bg1 hover:bg-theme-bg2/80 hover:border-[#3b82f6]/60 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-10px_rgba(59,130,246,0.22)] p-4 sm:p-5 cursor-pointer flex flex-col justify-between h-full transition-all duration-150 rounded-none overflow-hidden"
     >
       <div>
-        {/* Top header stats */}
-        <div className="flex items-center justify-between gap-1.5 mb-2 sm:mb-2.5 text-editorial-muted font-mono text-[9px] sm:text-[9.5px] uppercase tracking-wider min-w-0">
-          <span className="font-semibold text-editorial-accent bg-neutral-900 border border-editorial-border/70 px-1.5 py-0.5 shrink-0 whitespace-nowrap">
+        {/* Top metadata row */}
+        <div className="flex items-center justify-between gap-2 mb-2.5 text-[var(--text-dim)] font-mono text-[11px] uppercase tracking-wider min-w-0">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectTag?.(primaryTag);
+            }}
+            className={`inline-flex items-center h-[22px] font-semibold border px-1.5 shrink-0 whitespace-nowrap transition-colors cursor-pointer ${
+              isPrimaryActive
+                ? 'bg-theme-accent/[0.08] border-theme-accent text-theme-accent'
+                : 'bg-theme-bg2 border-theme-border text-[var(--text-dim)] hover:border-[#3b82f6]/60 hover:text-[var(--text)]'
+            }`}
+          >
             #{primaryTag.toUpperCase()}
-          </span>
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 ml-auto whitespace-nowrap">
-            <span className="hidden md:inline-flex items-center gap-1 text-zinc-400">
-              <Calendar size={10} className="text-neutral-500 shrink-0" />
+          </button>
+          <div className="flex items-center gap-2.5 shrink-0 ml-auto whitespace-nowrap text-[11px]">
+            <span className="hidden md:inline-flex items-center gap-1 text-[var(--text-dim)] tabular-nums">
+              <Calendar size={11} className="text-[var(--text-dim)] shrink-0" />
               <span>{post.date}</span>
             </span>
-            <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-zinc-400">
-              <Clock size={10} className="text-editorial-accent shrink-0" />
+            <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-[var(--text-dim)]">
+              <Clock size={11} className="text-[var(--text-dim)] shrink-0" />
               <span>{readingTime}</span>
             </span>
           </div>
         </div>
 
-        {/* Title */}
-        <h3 className="text-sm sm:text-base md:text-lg font-bold font-mono text-white mb-1.5 sm:mb-2 group-hover:text-editorial-accent group-hover:translate-x-0.5 transition-all flex flex-wrap items-center gap-2 break-words">
-          <Newspaper size={15} className="text-editorial-muted group-hover:text-editorial-accent transition-colors shrink-0" />
+        {/* Title (sentence case, refined sans) */}
+        <h3 className="text-base sm:text-lg font-bold font-sans text-[var(--text)] mb-2 group-hover:text-theme-accent transition-colors flex items-start gap-2 break-words [text-wrap:balance] leading-[1.35]">
+          <Newspaper size={16} className="text-[var(--text-dim)] group-hover:text-theme-accent transition-colors shrink-0 mt-1" />
           <span>{title}</span>
         </h3>
 
         {/* Description */}
-        <p className="text-editorial-muted text-xs sm:text-sm leading-relaxed mb-3 sm:mb-4 max-w-2xl font-sans line-clamp-2 sm:line-clamp-3">
+        <p className="text-[var(--text-dim)] text-sm leading-[1.6] mb-4 max-w-[70ch] font-sans line-clamp-2 sm:line-clamp-3">
           {excerpt}
         </p>
       </div>
 
       {/* Metadata & Tag Badges Footer */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 pt-2 sm:pt-2.5 border-t border-editorial-border/30 font-mono text-xs text-editorial-muted w-full min-w-0">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 pt-3 border-t border-theme-border font-mono text-xs text-[var(--text-dim)] w-full min-w-0">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {post.tags.slice(0, 3).map(tag => (
-            <button
-              key={tag}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectTag?.(tag);
-              }}
-              className="inline-flex items-center gap-1 border border-editorial-border px-1.5 py-0.5 text-[9px] sm:text-[9.5px] font-medium tracking-wide text-zinc-300 hover:border-editorial-accent hover:text-white transition-colors cursor-pointer uppercase shrink-0"
-            >
-              <Tag size={8} className="text-editorial-accent shrink-0" />
-              <span>#{tag.toUpperCase()}</span>
-            </button>
-          ))}
+          {post.tags.slice(0, 3).map(tag => {
+            const isActive = activeTag === tag;
+            return (
+              <button
+                key={tag}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectTag?.(tag);
+                }}
+                className={`inline-flex items-center h-[22px] gap-1 border px-1.5 text-[11px] font-medium tracking-wide transition-colors cursor-pointer uppercase shrink-0 ${
+                  isActive
+                    ? 'border-theme-accent bg-theme-accent/[0.08] text-theme-accent'
+                    : 'border-theme-border bg-theme-bg2 text-[var(--text-dim)] hover:border-[#3b82f6]/60 hover:text-[var(--text)]'
+                }`}
+              >
+                <Tag size={10} className={isActive ? 'text-theme-accent shrink-0' : 'text-[var(--text-dim)] shrink-0'} />
+                <span>#{tag.toUpperCase()}</span>
+              </button>
+            );
+          })}
         </div>
 
-        <button
-          type="button"
+        <span
           id={`view_blog_${post.id}`}
-          className="shrink-0 ml-auto text-editorial-accent group-hover:brightness-110 hover:text-white transition-all flex items-center gap-1 text-[10.5px] sm:text-[11px] font-mono uppercase tracking-widest cursor-pointer"
+          className="shrink-0 ml-auto text-theme-accent group-hover:text-[#7dd3fc] transition-colors flex items-center gap-1 text-[11px] font-mono font-bold uppercase tracking-widest"
         >
-          {lang === 'en' ? 'READ JOURNAL →' : 'CZYTAJ WPIS →'}
-        </button>
+          {lang === 'en' ? 'Read Journal →' : 'Czytaj wpis →'}
+        </span>
       </div>
     </motion.div>
   );

@@ -4,9 +4,9 @@
  */
 
 import React, { useMemo } from 'react';
-import { Filter, X, Sparkles, Check } from 'lucide-react';
+import { X, Check } from 'lucide-react';
 import { Repository, LanguageStat } from '../types';
-import { LANG_COLORS } from '../data';
+import { getLanguageColor } from '../data';
 
 interface LanguageChartProps {
   repos: Repository[];
@@ -33,7 +33,7 @@ export default function LanguageChart({ repos, lang, selectedLang, onSelectLang 
 
     return Object.entries(counts)
       .map(([name, count]) => {
-        const color = LANG_COLORS[name] || (name === 'Shell/Other' ? '#89e051' : '#8b949e');
+        const color = getLanguageColor(name);
         const percentage = Math.round((count / totalWithLanguage) * 100);
         return { name, color, count, percentage };
       })
@@ -45,23 +45,23 @@ export default function LanguageChart({ repos, lang, selectedLang, onSelectLang 
   const isFiltering = selectedLang && selectedLang !== 'all' && selectedLang !== '';
 
   return (
-    <div id="language_spectrum_panel" className="bg-editorial-sidebar-bg border border-editorial-border p-2.5 sm:p-3 md:p-3.5 shadow-sm relative clear-both">
+    <div id="language_spectrum_panel" className="bg-theme-bg1 border border-theme-border p-3 sm:p-3.5 shadow-sm relative clear-both">
       {/* Header with Title and Language Filter Reset */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2 sm:mb-2.5">
-        <div className="flex items-center gap-2">
-          <h2 className="text-white font-mono text-[11px] sm:text-xs font-bold tracking-widest uppercase flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 md:pr-[72px]">
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="text-[var(--text)] font-mono text-xs font-bold tracking-widest uppercase flex items-center gap-1.5">
             <span>{lang === 'en' ? 'Languages Breakdown' : 'Podział Języków Programowania'}</span>
           </h2>
-          <span className="text-[9px] sm:text-[10px] text-editorial-muted font-mono uppercase tracking-wider hidden md:inline">
-            ({lang === 'en' ? 'Click language button to filter' : 'Kliknij przycisk języka, aby przefiltrować'})
+          <span className="text-[11px] text-[var(--text-dim)] font-mono hidden lg:inline">
+            ({lang === 'en' ? 'Click tile to filter' : 'Kliknij kafelek, aby filtrować'})
           </span>
         </div>
 
         {/* Active Language Filter Indicator & Reset */}
         {isFiltering ? (
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-mono text-editorial-accent font-bold flex items-center gap-1 bg-black/60 border border-editorial-accent/50 px-2 py-0.5">
-              <Check size={11} className="text-editorial-accent" />
+            <span className="text-[11px] font-mono text-theme-accent font-bold flex items-center gap-1 bg-theme-bg2 border border-theme-accent/50 px-2 py-0.5">
+              <Check size={12} className="text-theme-accent" />
               <span>
                 {lang === 'en' ? 'Filtered: ' : 'Filtr: '}
                 {selectedLang === 'Shell/Other' || selectedLang === 'Shell' || selectedLang === 'Other'
@@ -73,24 +73,24 @@ export default function LanguageChart({ repos, lang, selectedLang, onSelectLang 
               type="button"
               id="clear_language_chart_filter_btn"
               onClick={() => onSelectLang && onSelectLang('all')}
-              className="text-[10px] font-mono font-bold text-rose-400 hover:text-white bg-rose-950/40 hover:bg-rose-900/60 border border-rose-800/60 px-2 py-0.5 flex items-center gap-1 cursor-pointer transition-colors"
+              className="text-[11px] font-mono font-bold text-[var(--text)] hover:text-[#f87171] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-[#f87171]/60 px-2 py-0.5 flex items-center gap-1 cursor-pointer transition-colors"
               title={lang === 'en' ? 'Clear language filter' : 'Wyczyść filtr języka'}
               aria-label={lang === 'en' ? 'Clear language filter' : 'Wyczyść filtr języka'}
             >
-              <X size={11} />
+              <X size={12} />
               <span>{lang === 'en' ? 'Show All Languages' : 'Pokaż wszystkie'}</span>
             </button>
           </div>
         ) : (
-          <span className="text-[9px] sm:text-[10px] text-editorial-muted font-mono uppercase tracking-wider hidden sm:inline">
+          <span className="text-[11px] text-[var(--text-dim)] font-mono hidden sm:inline shrink-0">
             {lang === 'en' ? `${languageStats.length} technologies in visible repos` : `${languageStats.length} języków w widocznych projektach`}
           </span>
         )}
       </div>
 
-      {/* Modern Continuous Bar Spectrum (Visual Overview) */}
+      {/* Continuous Bar Spectrum (100% synced colors with tiles & card dots) */}
       <div 
-        className="w-full h-2.5 sm:h-3 overflow-hidden flex bg-neutral-900 mb-2 sm:mb-2.5 rounded-none border border-editorial-border/40 shadow-inner"
+        className="w-full h-3 overflow-hidden flex bg-theme-bg2 mb-3 rounded-none border border-theme-border shadow-inner"
         role="img"
         aria-label={lang === 'en' ? 'Language spectrum overview bar' : 'Pasek podglądu spektrum języków'}
       >
@@ -113,8 +113,8 @@ export default function LanguageChart({ repos, lang, selectedLang, onSelectLang 
         })}
       </div>
 
-      {/* Grid of Interactive Language Filter Buttons */}
-      <div translate="no" className="grid grid-cols-[repeat(auto-fill,minmax(125px,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(145px,1fr))] gap-2 sm:gap-2.5 pt-0.5 notranslate">
+      {/* Grid of Interactive Language Filter Tiles */}
+      <div translate="no" className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(155px,1fr))] gap-2 sm:gap-2.5 pt-0.5 notranslate">
         {languageStats.map(stat => {
           const isSelected = selectedLang === stat.name || 
             (stat.name === 'Shell/Other' && (selectedLang === 'Shell' || selectedLang === 'Other' || selectedLang === 'Shell/Other'));
@@ -126,12 +126,12 @@ export default function LanguageChart({ repos, lang, selectedLang, onSelectLang 
               type="button"
               key={stat.name}
               onClick={() => onSelectLang && onSelectLang(isSelected ? 'all' : stat.name)}
-              className={`group flex flex-col justify-between p-2 sm:p-2.5 min-h-[44px] text-left transition-colors duration-150 cursor-pointer rounded-none border focus:outline-none ${
+              className={`group flex flex-col justify-between p-2.5 sm:p-3 min-h-[54px] text-left transition-colors duration-150 cursor-pointer rounded-none border focus:outline-none ${
                 isSelected
-                  ? 'border-editorial-accent bg-editorial-accent/15 ring-1 ring-editorial-accent/70'
+                  ? 'border-theme-accent bg-theme-accent/[0.12] ring-1 ring-theme-accent/50'
                   : isDimmed
-                    ? 'border-editorial-border/40 bg-neutral-950/20 opacity-60 hover:opacity-100 hover:border-editorial-accent/60 hover:bg-neutral-900/60'
-                    : 'border-editorial-border bg-neutral-950/40 hover:border-editorial-accent/60 hover:bg-neutral-900/70'
+                    ? 'border-theme-border bg-theme-bg2/50 opacity-55 hover:opacity-100 hover:border-theme-accent/60 hover:bg-theme-bg3'
+                    : 'border-theme-border bg-theme-bg2 hover:border-theme-accent/60 hover:bg-theme-bg3'
               }`}
               aria-label={`${displayName}: ${stat.percentage}%, ${stat.count} ${stat.count === 1 ? 'repo' : 'repos'}`}
               title={
@@ -140,28 +140,34 @@ export default function LanguageChart({ repos, lang, selectedLang, onSelectLang 
                   : (lang === 'en' ? `Filter by ${displayName} (${stat.count} repositories)` : `Filtruj po: ${displayName} (${stat.count} repozytoriów)`)
               }
             >
-              <div className="flex items-center justify-between gap-1 mb-1 min-w-0 w-full">
-                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-1.5 mb-1.5 min-w-0 w-full">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
                   <span 
-                    className={`w-2 h-2 shrink-0 transition-transform ${isSelected ? 'scale-125 ring-1 ring-white/60' : 'group-hover:scale-125'}`} 
+                    className={`w-2.5 h-2.5 rounded-full shrink-0 transition-transform ${isSelected ? 'scale-110 ring-1 ring-white/70' : 'group-hover:scale-110'}`} 
                     style={{ backgroundColor: stat.color }}
                   />
-                  <span className={`text-[11px] sm:text-xs font-bold font-mono whitespace-nowrap truncate ${
-                    isSelected ? 'text-editorial-accent' : 'text-white group-hover:text-editorial-accent'
+                  <span className={`text-xs font-bold font-mono whitespace-nowrap truncate ${
+                    isSelected ? 'text-theme-accent' : 'text-[var(--text)] group-hover:text-white'
                   }`}>
                     {displayName}
                   </span>
                 </div>
                 {isSelected && (
-                  <span className="text-[9px] font-mono font-bold text-editorial-accent px-1 bg-black/80 border border-editorial-accent/40 shrink-0" title={lang === 'en' ? 'Active - click to clear' : 'Aktywny - kliknij, aby wyczyścić'}>
+                  <span className="text-[11px] font-mono font-bold text-theme-accent px-1 bg-theme-bg1 border border-theme-accent/40 shrink-0 leading-none py-0.5" title={lang === 'en' ? 'Active - click to clear' : 'Aktywny - kliknij, aby wyczyścić'}>
                     ✕
                   </span>
                 )}
               </div>
-              <div className="flex items-center justify-between text-[9px] sm:text-[10px] text-editorial-muted font-mono pl-3.5 uppercase tracking-wider whitespace-nowrap w-full">
-                <span>{stat.percentage}%</span>
-                <span className={`${isSelected ? 'text-editorial-accent font-bold' : 'text-neutral-400 group-hover:text-zinc-300'}`}>
-                  {stat.count} {stat.count === 1 ? (lang === 'en' ? 'repo' : 'repo') : (lang === 'en' ? 'repos' : 'repo')}
+              <div className="flex items-baseline justify-between gap-2 pl-4 font-mono whitespace-nowrap w-full">
+                <span className={`text-sm sm:text-[15px] font-bold tabular-nums leading-none ${
+                  isSelected ? 'text-theme-accent' : 'text-[var(--text)]'
+                }`}>
+                  {stat.percentage}%
+                </span>
+                <span className={`text-[11px] tabular-nums ${
+                  isSelected ? 'text-theme-accent/90 font-semibold' : 'text-[var(--text-dim)] group-hover:text-[var(--text)]'
+                }`}>
+                  {stat.count} {stat.count === 1 ? 'repo' : 'repos'}
                 </span>
               </div>
             </button>

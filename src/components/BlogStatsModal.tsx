@@ -49,6 +49,7 @@ import remarkGfm from 'remark-gfm';
 import ChatMessageView from './ChatMessageView';
 import { BlogPost } from '../types';
 import { BLOG_POSTS as FALLBACK_BLOG_POSTS, calculateReadingTime } from '../data';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import {
   getLocalAIKey,
   getLocalAIModel,
@@ -116,16 +117,13 @@ export default function BlogStatsModal({
   const [versionMode, setVersionMode] = useState<'v2_ai' | 'v1_draft' | 'diff'>(initialVersionMode || 'v2_ai');
   const [copiedContent, setCopiedContent] = useState<boolean>(false);
   const [articleSearchQuery, setArticleSearchQuery] = useState<string>('');
-  const [showArticleSearchInput, setShowArticleSearchInput] = useState<boolean>(false);
-  const [isAiNoteExpanded, setIsAiNoteExpanded] = useState<boolean>(false);
-  const sliderRef = useRef<HTMLDivElement>(null);
+  const [showMobileArticleMenu, setShowMobileArticleMenu] = useState<boolean>(false);
   const chatSliderRef = useRef<HTMLDivElement>(null);
 
-  const handleScrollSlider = (direction: 'left' | 'right', isChat = false) => {
-    const targetRef = isChat ? chatSliderRef : sliderRef;
-    if (targetRef.current) {
+  const handleScrollSlider = (direction: 'left' | 'right') => {
+    if (chatSliderRef.current) {
       const scrollAmount = direction === 'left' ? -280 : 280;
-      targetRef.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
+      chatSliderRef.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
     }
   };
 
@@ -137,10 +135,23 @@ export default function BlogStatsModal({
   const chatEndRef = useRef<HTMLDivElement>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const chatTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const modalWindowRef = useRef<HTMLDivElement>(null);
   const modalBodyRef = useRef<HTMLDivElement>(null);
+  const articleScrollRef = useRef<HTMLDivElement>(null);
+  const readerProgressBarRef = useRef<HTMLDivElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const pendingInitialPromptRef = useRef<string | null>(null);
   const handleSendMessageRef = useRef<((customPrompt?: string) => void) | null>(null);
+
+  useFocusTrap(isOpen, modalWindowRef, onClose);
+
+  const updateReaderProgress = (el: HTMLElement | null) => {
+    const bar = readerProgressBarRef.current;
+    if (!el || !bar) return;
+    const scrollable = el.scrollHeight - el.clientHeight;
+    const ratio = scrollable > 0 ? Math.min(1, Math.max(0, el.scrollTop / scrollable)) : 0;
+    bar.style.transform = `scaleX(${ratio})`;
+  };
 
   // Auto-grow chat textarea proportionally so long pastes never crush the chat stream
   useEffect(() => {
@@ -289,16 +300,15 @@ export default function BlogStatsModal({
     }
   }, [chatMessages, isAiThinking, activeTab]);
 
-  // Close on Escape key
+  // Reset reader progress bar when switching post or version mode
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    if (isOpen) {
-      window.addEventListener('keydown', handleKeyDown);
+    if (readerProgressBarRef.current) {
+      readerProgressBarRef.current.style.transform = 'scaleX(0)';
     }
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+    if (articleScrollRef.current) {
+      articleScrollRef.current.scrollTop = 0;
+    }
+  }, [selectedPostId, versionMode, activeTab, isOpen]);
 
   const postsList = useMemo(() => {
     return blogPosts && blogPosts.length > 0 ? blogPosts : FALLBACK_BLOG_POSTS;
@@ -335,12 +345,12 @@ export default function BlogStatsModal({
     return posts;
   }, [postsList, selectedTag, articleSearchQuery, lang]);
 
-  // Keep active post visible in slider
+  // Keep active post visible in sidebar & chat slider
   useEffect(() => {
-    if (sliderRef.current) {
-      const activeEl = sliderRef.current.querySelector(`[data-article-id="${selectedPostId}"]`);
-      if (activeEl) {
-        activeEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    if (modalWindowRef.current && activeTab === 'synthesis') {
+      const activeSidebarEl = modalWindowRef.current.querySelector(`.inspector__list [data-article-id="${selectedPostId}"]`);
+      if (activeSidebarEl) {
+        activeSidebarEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
     }
     if (chatSliderRef.current) {
@@ -350,6 +360,35 @@ export default function BlogStatsModal({
       }
     }
   }, [selectedPostId, activeTab]);
+
+  // Keyboard Up/Down navigation across articles in Journal Inspector
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'synthesis') return;
+    const stepList = filteredPosts.length > 0 ? filteredPosts : postsList;
+    if (stepList.length === 0) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      const idx = Math.max(0, stepList.findIndex(p => p.id === selectedPostId));
+      const delta = e.key === 'ArrowDown' ? 1 : -1;
+      const nextIdx = (idx + delta + stepList.length) % stepList.length;
+      setSelectedPostId(stepList[nextIdx].id);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, activeTab, filteredPosts, postsList, selectedPostId]);
 
   // Initialize chat when post changes or lang switches, and trigger queued initial prompt if present
   useEffect(() => {
@@ -838,48 +877,44 @@ Instructions:
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.14 }}
-          className="modal-portal-viewport z-50 flex items-center justify-center p-0 desk:p-4 md:desk:p-6 overflow-hidden overscroll-contain"
+          className="modal-portal-viewport z-50 flex items-center justify-center p-2 short:p-1 overflow-hidden overscroll-contain"
         >
           {/* Backdrop */}
           <div
             onClick={onClose}
-            className="fixed inset-0 bg-black/80 touch-none overscroll-none"
+            className="fixed inset-0 bg-[#050a19]/75 backdrop-blur-[4px] touch-none overscroll-none"
           />
 
-          {/* Modal Window Container: Fullscreen on mobile portrait & rotated landscape, centered window on desk+ */}
+          {/* Modal Window Container */}
           <motion.div
+            ref={modalWindowRef}
             key="blog_stats_modal"
             id="blog_stats_modal"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.12 }}
-            className="relative z-10 bg-editorial-bg border-0 desk:border-2 desk:border-editorial-border w-full h-full max-h-[100dvh] desk:w-[92vw] md:desk:w-[88vw] max-w-3xl lg:max-w-4xl desk:h-[90dvh] desk:max-h-[min(820px,calc(100dvh-2rem))] rounded-none shadow-2xl flex flex-col overflow-hidden desk:my-auto min-w-0 font-mono text-xs select-text"
+            role="dialog"
+            aria-modal="true"
+            aria-label={lang === 'en' ? 'Blog Stats & AI Synthesis' : 'Statystyki Bloga i Synteza AI'}
+            tabIndex={-1}
+            initial={{ opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.97 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className="relative z-10 bg-theme-bg1 border border-theme-border w-[95vw] sm:w-[92vw] md:w-[90vw] max-w-3xl lg:max-w-5xl land:w-[94vw] land:max-w-5xl short:w-[94vw] short:max-w-5xl h-[min(90dvh,900px)] max-h-[calc(100dvh-1rem)] land:h-[calc(100dvh-1rem)] land:max-h-[calc(100dvh-1rem)] short:h-[calc(100dvh-1rem)] short:max-h-[calc(100dvh-1rem)] rounded-[12px] shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)] flex flex-col overflow-hidden my-auto min-w-0 font-mono text-xs select-text"
           >
-          {/* Pull-down bar shown only on desk+ */}
-          <div 
-            className="hidden desk:flex w-full items-center justify-center pt-1.5 pb-1 bg-editorial-sidebar-bg cursor-pointer select-none shrink-0 group border-b border-editorial-border/30 touch-none"
-            onClick={onClose}
-            title={lang === 'en' ? 'Close window' : 'Zamknij okno'}
-          >
-            <div className="w-10 h-1 rounded-full bg-neutral-600 group-hover:bg-fuchsia-400 transition-colors" />
-          </div>
-
           {/* Header */}
-          <div className="shrink-0 px-3.5 sm:px-5 desk:px-6 py-2.5 land:py-1.5 desk:py-2.5 border-b border-editorial-border bg-editorial-sidebar-bg flex items-center justify-between gap-2 min-w-0">
+          <div className="shrink-0 px-3.5 sm:px-5 desk:px-6 pt-3.5 sm:pt-4 pb-3 land:py-1.5 desk:pt-4 desk:pb-3 border-b border-theme-border bg-theme-bg1 modal-header-glow shadow-[0_12px_24px_-12px_rgba(2,6,23,0.8)] relative z-20 flex items-center justify-between gap-2 min-w-0">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <div className="p-1.5 land:p-1 desk:p-2 bg-[#1A1128] border border-fuchsia-500/50 text-fuchsia-400 shrink-0">
-                <FileText size={16} />
+              <div className="w-7 h-7 rounded-[6px] bg-theme-bg2 border border-theme-border text-theme-accent flex items-center justify-center shrink-0">
+                <FileText size={15} />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="hidden desk:flex items-center gap-1.5 text-[9.5px] uppercase text-editorial-muted tracking-wider truncate">
-                  <span className="text-fuchsia-400 font-bold shrink-0">@tomekdot Dev Log</span>
+                <div className="hidden desk:flex items-center gap-1.5 text-[11px] uppercase text-[var(--text-dim)] tracking-wider truncate">
+                  <span className="text-theme-accent font-bold shrink-0">@tomekdot Dev Log</span>
                   <span>·</span>
                   <span className="truncate">{lang === 'en' ? 'Journal & AI Inspector' : 'Dziennik & Inspektor AI'}</span>
                 </div>
-                <h2 className="text-xs sm:text-sm desk:text-base font-bold font-mono text-white tracking-wider uppercase truncate leading-tight">
-                  <span className="sm:hidden">{lang === 'en' ? 'BLOG STATS & AI' : 'STATYSTYKI BLOGA'}</span>
-                  <span className="hidden sm:inline">{lang === 'en' ? 'BLOG STATS & ARTICLE AI SYNTHESIS' : 'STATYSTYKI BLOGA I SYNTEZA AI'}</span>
+                <h2 className="text-xs sm:text-sm desk:text-base font-bold font-mono text-[var(--text)] tracking-wider uppercase truncate leading-tight">
+                  <span className="sm:hidden">{lang === 'en' ? 'JOURNAL INSPECTOR' : 'INSPEKTOR DZIENNIKA'}</span>
+                  <span className="hidden sm:inline">{lang === 'en' ? 'JOURNAL INSPECTOR & AI SYNTHESIS' : 'INSPEKTOR DZIENNIKA I SYNTEZA AI'}</span>
                 </h2>
               </div>
             </div>
@@ -889,57 +924,58 @@ Instructions:
                 <button
                   type="button"
                   onClick={() => onOpenGalaxyGraph('all')}
-                  className="desk:hidden h-9 land:h-8 px-2.5 sm:px-3 w-9 sm:w-auto bg-[#1A1128] hover:bg-fuchsia-950/60 border border-fuchsia-500/60 text-fuchsia-300 rounded-none transition-all cursor-pointer flex items-center justify-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider touch-manipulation"
-                  title={lang === 'en' ? 'Galaxy Graph' : 'Graf Galaktyki'}
+                  className="desk:hidden h-9 land:h-8 px-2.5 sm:px-3 w-9 sm:w-auto bg-[#c084fc]/[0.12] hover:bg-[#c084fc]/[0.22] border border-[#c084fc]/70 text-[#f3e8ff] rounded-[6px] transition-all cursor-pointer flex items-center justify-center gap-1.5 text-[11px] font-mono font-semibold uppercase tracking-[0.06em] touch-manipulation"
                   aria-label={lang === 'en' ? 'Open Galaxy Graph' : 'Otwórz Graf Galaktyki'}
                 >
-                  <Sparkles size={14} className="text-fuchsia-400 shrink-0" />
+                  <Sparkles size={14} className="text-[#c084fc] shrink-0" />
                   <span className="hidden sm:inline">{lang === 'en' ? 'GALAXY GRAPH' : 'GRAF GALAKTYKI'}</span>
                 </button>
               )}
-              <button
-                type="button"
-                id="blog_stats_close_btn"
-                onClick={onClose}
-                className="w-9 h-9 land:w-8 land:h-8 text-rose-400 hover:text-white hover:bg-rose-950/40 rounded-none transition-all border border-rose-500/50 shrink-0 cursor-pointer flex items-center justify-center shadow-sm touch-manipulation"
-                title={lang === 'en' ? 'Close (Esc)' : 'Zamknij (Esc)'}
-                aria-label={lang === 'en' ? 'Close modal' : 'Zamknij okno'}
-              >
-                <X size={16} />
-              </button>
+              <div className="tooltip-trigger">
+                <button
+                  type="button"
+                  id="blog_stats_close_btn"
+                  onClick={onClose}
+                  className="w-9 h-9 land:w-8 land:h-8 text-[var(--text-dim)] hover:text-[#f87171] hover:bg-[#f87171]/[0.08] hover:border-[#f87171] rounded-[6px] transition-all border border-theme-border bg-theme-bg2 shrink-0 cursor-pointer flex items-center justify-center touch-manipulation"
+                  aria-label={lang === 'en' ? 'Close modal (Esc)' : 'Zamknij okno (Esc)'}
+                >
+                  <X size={16} />
+                </button>
+                <span className="tooltip" role="tooltip">
+                  {lang === 'en' ? 'Close (Esc)' : 'Zamknij (Esc)'}
+                </span>
+              </div>
             </div>
           </div>
 
-          {/* Tabs: Fixed 3-column grid with compact height on rotated landscape & desktop */}
-          <div className="shrink-0 grid grid-cols-3 border-b border-editorial-border font-mono bg-editorial-bg">
+          {/* Tabs: Fixed 3-column grid */}
+          <div className="shrink-0 relative z-10 grid grid-cols-3 border-b border-theme-border font-mono bg-theme-bg1">
             <button
               type="button"
               id="blog_modal_tab_synthesis"
-              title={lang === 'en' ? 'AI ARTICLE SYNTHESIS' : 'SYNTEZA ARTYKUŁÓW AI'}
               onClick={() => setActiveTab('synthesis')}
-              className={`min-w-0 h-11 land:h-8 short:h-8 desk:h-9 xl:h-10 px-1.5 xl:px-4 flex items-center justify-center gap-1.5 border-b-2 text-[10.5px] xl:text-xs font-bold uppercase transition-all cursor-pointer touch-manipulation ${
+              className={`min-w-0 h-11 land:h-8 short:h-8 desk:h-9 xl:h-10 px-1.5 xl:px-4 flex items-center justify-center gap-1.5 border-b-2 text-[11px] xl:text-xs font-bold uppercase transition-all cursor-pointer touch-manipulation ${
                 activeTab === 'synthesis'
-                  ? 'border-fuchsia-500 text-fuchsia-300 bg-fuchsia-500/10'
-                  : 'border-transparent text-editorial-muted hover:text-white'
+                  ? 'border-theme-accent text-theme-accent bg-theme-accent/[0.08]'
+                  : 'border-transparent text-[var(--text-dim)] hover:text-[var(--text)]'
               }`}
             >
-              <GitCompare size={13} className="text-fuchsia-400 shrink-0" />
+              <GitCompare size={13} className={activeTab === 'synthesis' ? 'text-theme-accent shrink-0' : 'text-[var(--text-dim)] shrink-0'} />
               <span className="truncate 2xl:hidden">{lang === 'en' ? 'SYNTHESIS' : 'SYNTEZA'}</span>
-              <span className="hidden 2xl:inline truncate">{lang === 'en' ? 'AI ARTICLE SYNTHESIS' : 'SYNTEZA ARTYKUŁÓW AI'}</span>
+              <span className="hidden 2xl:inline truncate">{lang === 'en' ? 'ARTICLE SYNTHESIS' : 'SYNTEZA ARTYKUŁÓW'}</span>
             </button>
 
             <button
               type="button"
               id="blog_modal_tab_chat"
-              title={lang === 'en' ? 'ARTICLE AI CHAT' : 'CZAT AI Z ARTYKUŁEM'}
               onClick={() => setActiveTab('interactive_chat')}
-              className={`min-w-0 h-11 land:h-8 short:h-8 desk:h-9 xl:h-10 px-1.5 xl:px-4 flex items-center justify-center gap-1.5 border-b-2 text-[10.5px] xl:text-xs font-bold uppercase transition-all cursor-pointer touch-manipulation ${
+              className={`min-w-0 h-11 land:h-8 short:h-8 desk:h-9 xl:h-10 px-1.5 xl:px-4 flex items-center justify-center gap-1.5 border-b-2 text-[11px] xl:text-xs font-bold uppercase transition-all cursor-pointer touch-manipulation ${
                 activeTab === 'interactive_chat'
-                  ? 'border-cyan-400 text-cyan-300 bg-cyan-400/10'
-                  : 'border-transparent text-editorial-muted hover:text-white'
+                  ? 'border-[#c084fc] text-[#f3e8ff] bg-[#c084fc]/[0.12]'
+                  : 'border-transparent text-[var(--text-dim)] hover:text-[var(--text)]'
               }`}
             >
-              <Bot size={13} className="text-cyan-400 shrink-0" />
+              <Bot size={13} className={activeTab === 'interactive_chat' ? 'text-[#c084fc] shrink-0' : 'text-[var(--text-dim)] shrink-0'} />
               <span className="truncate 2xl:hidden">{lang === 'en' ? 'AI CHAT' : 'CZAT AI'}</span>
               <span className="hidden 2xl:inline truncate">{lang === 'en' ? 'ARTICLE AI CHAT' : 'CZAT AI Z ARTYKUŁEM'}</span>
             </button>
@@ -947,30 +983,31 @@ Instructions:
             <button
               type="button"
               id="blog_modal_tab_index"
-              title={lang === 'en' ? 'JOURNAL INDEX' : 'INDEKS DZIENNIKA'}
               onClick={() => setActiveTab('analytics')}
-              className={`min-w-0 h-11 land:h-8 short:h-8 desk:h-9 xl:h-10 px-1.5 xl:px-4 flex items-center justify-center gap-1.5 border-b-2 text-[10.5px] xl:text-xs font-bold uppercase transition-all cursor-pointer touch-manipulation ${
+              className={`min-w-0 h-11 land:h-8 short:h-8 desk:h-9 xl:h-10 px-1.5 xl:px-4 flex items-center justify-center gap-1.5 border-b-2 text-[11px] xl:text-xs font-bold uppercase transition-all cursor-pointer touch-manipulation ${
                 activeTab === 'analytics'
-                  ? 'border-editorial-accent text-editorial-accent bg-editorial-accent/10'
-                  : 'border-transparent text-editorial-muted hover:text-white'
+                  ? 'border-theme-accent text-theme-accent bg-theme-accent/[0.08]'
+                  : 'border-transparent text-[var(--text-dim)] hover:text-[var(--text)]'
               }`}
             >
-              <BookOpen size={13} className="text-editorial-accent shrink-0" />
+              <BookOpen size={13} className={activeTab === 'analytics' ? 'text-theme-accent shrink-0' : 'text-[var(--text-dim)] shrink-0'} />
               <span className="truncate 2xl:hidden">{lang === 'en' ? 'INDEX' : 'INDEKS'}</span>
               <span className="hidden 2xl:inline truncate">{lang === 'en' ? 'JOURNAL INDEX' : 'INDEKS DZIENNIKA'}</span>
             </button>
           </div>
 
-          {/* Body: messenger flex layout on Chat tab (scrolls only if min-heights exceed viewport); single-scroll on Synthesis & Index */}
+          {/* Body */}
           <div 
             ref={modalBodyRef}
-            className={`flex-1 min-h-0 min-w-0 w-full bg-editorial-bg modal-scroll-safe ${
-              activeTab === 'interactive_chat'
-                ? 'overflow-y-auto overflow-x-hidden flex flex-col p-2.5 desk:p-3 short:p-1.5 scrollbar-thin scrollbar-thumb-neutral-800'
-                : 'overflow-y-auto overflow-x-hidden p-3 desk:p-5 short:p-2 space-y-3 short:space-y-1.5 scrollbar-thin scrollbar-thumb-neutral-800'
+            className={`relative flex-1 min-h-0 min-w-0 w-full bg-theme-bg1 ${
+              activeTab === 'synthesis'
+                ? 'flex flex-col overflow-hidden'
+                : activeTab === 'interactive_chat'
+                  ? 'modal-scroll-safe overflow-y-auto overflow-x-hidden flex flex-col p-2.5 desk:p-3 short:p-1.5 scrollbar-thin scrollbar-thumb-theme-border'
+                  : 'modal-scroll-safe overflow-y-auto overflow-x-hidden p-3 desk:p-5 short:p-2 space-y-3 short:space-y-1.5 scrollbar-thin scrollbar-thumb-theme-border'
             }`}
           >
-            {/* TAB 1: SYNTHESIS & VERSION COMPARISON */}
+            {/* TAB 1: SYNTHESIS & VERSION COMPARISON (Two-column Journal Inspector) */}
             {activeTab === 'synthesis' && (() => {
               const stepList = filteredPosts.length > 0 ? filteredPosts : postsList;
               const currentStepIdx = Math.max(0, stepList.findIndex(p => p.id === selectedPostId));
@@ -979,616 +1016,544 @@ Instructions:
                 const nextIdx = (currentStepIdx + direction + stepList.length) % stepList.length;
                 setSelectedPostId(stepList[nextIdx].id);
               };
+              const selectedReadTime = selectedPost
+                ? calculateReadingTime(lang === 'en' ? selectedPost.contentEn : selectedPost.contentPl, lang)
+                : '';
 
               return (
-              <div className="space-y-3 desk:space-y-4 land:space-y-2 min-w-0">
-                {/* Article Selector & Version Controls */}
-                <div className="bg-editorial-sidebar-bg p-2.5 sm:p-2.5 desk:p-3 land:p-2 border border-editorial-border space-y-2 land:space-y-1.5 desk:space-y-2.5 min-w-0">
-                  {/* Narrow Portrait Mobile 1-row Stepper (< sm) */}
-                  <div className="flex sm:hidden items-center gap-1.5 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => stepPost(-1)}
-                      className="w-9 h-9 bg-neutral-900 hover:bg-neutral-800 border border-editorial-border hover:border-fuchsia-400 text-editorial-muted hover:text-white flex items-center justify-center shrink-0 cursor-pointer touch-manipulation"
-                      title={lang === 'en' ? 'Previous article' : 'Poprzedni artykuł'}
-                      aria-label={lang === 'en' ? 'Previous article' : 'Poprzedni artykuł'}
-                    >
-                      <ChevronLeft size={16} />
-                    </button>
-
-                    <div className="flex-1 min-w-0 px-1.5 flex flex-col justify-center">
-                      <div className="flex items-center gap-1.5 text-[10px] font-mono leading-none mb-0.5">
-                        <span className="text-fuchsia-400 font-bold tabular-nums shrink-0">
-                          #{selectedPost?.id}
-                        </span>
-                        <span className="text-editorial-muted tabular-nums shrink-0">
-                          ({currentStepIdx + 1}/{stepList.length})
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-mono font-bold text-white truncate">
-                        {selectedPost ? (lang === 'en' ? selectedPost.titleEn : selectedPost.titlePl) : ''}
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => stepPost(1)}
-                      className="w-9 h-9 bg-neutral-900 hover:bg-neutral-800 border border-editorial-border hover:border-fuchsia-400 text-editorial-muted hover:text-white flex items-center justify-center shrink-0 cursor-pointer touch-manipulation"
-                      title={lang === 'en' ? 'Next article' : 'Następny artykuł'}
-                      aria-label={lang === 'en' ? 'Next article' : 'Następny artykuł'}
-                    >
-                      <ChevronRight size={16} />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowArticleSearchInput(prev => !prev)}
-                      className={`w-9 h-9 border transition-all cursor-pointer flex items-center justify-center shrink-0 touch-manipulation ${
-                        showArticleSearchInput || articleSearchQuery
-                          ? 'bg-fuchsia-950/80 text-fuchsia-300 border-fuchsia-500'
-                          : 'bg-neutral-900 text-editorial-muted border-editorial-border hover:text-white'
-                      }`}
-                      title={lang === 'en' ? 'Filter articles' : 'Filtruj artykuły'}
-                      aria-label={lang === 'en' ? 'Filter articles' : 'Filtruj artykuły'}
-                    >
-                      <Search size={14} />
-                    </button>
-                  </div>
-
-                  {/* Top Bar (Unified Navigator + Version Mode on sm+: landscape, tablet, desktop) */}
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 justify-between min-w-0">
-                    <div className="hidden sm:flex items-center gap-2 flex-1 min-w-0">
-                      <span className="text-editorial-muted font-bold uppercase tracking-wider text-[10px] shrink-0 font-mono">
-                        {lang === 'en' ? 'Article Navigator:' : 'Pasek Artykułów:'}
-                      </span>
-                      <span className="text-[10px] text-fuchsia-400 font-mono font-bold shrink-0">
-                        ({filteredPosts.length} {lang === 'en' ? 'posts' : 'wpisów'})
-                      </span>
-
-                      {/* Slider Scroll Arrows */}
-                      <div className="flex items-center gap-1 shrink-0 ml-1">
+              <div className="inspector min-w-0">
+                {/* Left Sidebar (>= 1024px): Article List */}
+                <aside
+                  aria-label={lang === 'en' ? 'Journal articles' : 'Lista artykułów'}
+                  className="inspector__list scrollbar-thin scrollbar-thumb-theme-border"
+                >
+                  <div className="px-1 pt-0.5 pb-1.5 shrink-0">
+                    <div className="relative flex items-center">
+                      <Search size={12} className="absolute left-2.5 text-[var(--text-dim)] pointer-events-none" />
+                      <input
+                        type="text"
+                        value={articleSearchQuery}
+                        onChange={e => setArticleSearchQuery(e.target.value)}
+                        placeholder={lang === 'en' ? 'Filter articles...' : 'Filtruj wpisy...'}
+                        className="w-full h-8 bg-theme-bg1 border border-theme-border rounded-[6px] pl-7 pr-7 text-[11px] font-mono text-[var(--text)] placeholder-[var(--text-dim)]/75 focus:outline-none focus:border-theme-accent"
+                      />
+                      {articleSearchQuery && (
                         <button
                           type="button"
-                          onClick={() => handleScrollSlider('left', false)}
-                          className="p-1 land:p-0.5 bg-neutral-900 hover:bg-neutral-800 border border-editorial-border hover:border-editorial-accent text-editorial-muted hover:text-white transition-all cursor-pointer"
-                          title={lang === 'en' ? 'Scroll left' : 'Przewiń w lewo'}
+                          onClick={() => setArticleSearchQuery('')}
+                          className="absolute right-1.5 w-5 h-5 flex items-center justify-center text-[var(--text-dim)] hover:text-[var(--text)] rounded-[4px] cursor-pointer"
+                          aria-label={lang === 'en' ? 'Clear search' : 'Wyczyść filtr'}
                         >
-                          <ChevronLeft size={13} />
+                          <X size={11} />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleScrollSlider('right', false)}
-                          className="p-1 land:p-0.5 bg-neutral-900 hover:bg-neutral-800 border border-editorial-border hover:border-editorial-accent text-editorial-muted hover:text-white transition-all cursor-pointer"
-                          title={lang === 'en' ? 'Scroll right' : 'Przewiń w prawo'}
-                        >
-                          <ChevronRight size={13} />
-                        </button>
-                      </div>
-
-                      {/* Search Toggle */}
-                      <button
-                        type="button"
-                        onClick={() => setShowArticleSearchInput(prev => !prev)}
-                        className={`p-1 land:py-0.5 border transition-all cursor-pointer flex items-center gap-1 text-[10px] font-mono shrink-0 ${
-                          showArticleSearchInput || articleSearchQuery
-                            ? 'bg-fuchsia-950/80 text-fuchsia-300 border-fuchsia-500'
-                            : 'bg-neutral-900 text-editorial-muted border-editorial-border hover:text-white'
-                        }`}
-                        title={lang === 'en' ? 'Filter articles by title or tag' : 'Filtruj artykuły'}
-                      >
-                        <Search size={12} />
-                        <span>{lang === 'en' ? 'Filter' : 'Szukaj'}</span>
-                      </button>
-                    </div>
-
-                    {/* Mode Selector (v2.0 AI / v1.0 Draft / Diff View) */}
-                    <div className="grid grid-cols-3 sm:flex items-center gap-1 p-0.5 bg-neutral-950 border border-editorial-border w-full sm:w-auto shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setVersionMode('v2_ai')}
-                        className={`min-h-[36px] sm:min-h-0 px-2 sm:px-2.5 py-1 land:py-0.5 text-[10.5px] uppercase font-bold text-center transition-all cursor-pointer touch-manipulation ${
-                          versionMode === 'v2_ai'
-                            ? 'bg-fuchsia-950 text-fuchsia-300 border border-fuchsia-500'
-                            : 'text-editorial-muted hover:text-white'
-                        }`}
-                      >
-                        v2.0 AI
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setVersionMode('v1_draft')}
-                        className={`min-h-[36px] sm:min-h-0 px-2 sm:px-2.5 py-1 land:py-0.5 text-[10.5px] uppercase font-bold text-center transition-all cursor-pointer touch-manipulation ${
-                          versionMode === 'v1_draft'
-                            ? 'bg-amber-950 text-amber-300 border border-amber-500'
-                            : 'text-editorial-muted hover:text-white'
-                        }`}
-                      >
-                        v1.0 Draft
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setVersionMode('diff')}
-                        className={`min-h-[36px] sm:min-h-0 px-2 sm:px-2.5 py-1 land:py-0.5 text-[10.5px] uppercase font-bold text-center transition-all cursor-pointer touch-manipulation ${
-                          versionMode === 'diff'
-                            ? 'bg-cyan-950 text-cyan-300 border border-cyan-500'
-                            : 'text-editorial-muted hover:text-white'
-                        }`}
-                      >
-                        <span className="sm:hidden">Diff</span>
-                        <span className="hidden sm:inline">Diff View</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Search Input Bar + Mobile Filtered Results */}
-                  {showArticleSearchInput && (
-                    <div className="space-y-1.5 pt-1.5 border-t border-editorial-border/60 animate-fadeIn">
-                      <div className="flex items-center gap-2">
-                        <Search size={12} className="text-editorial-muted shrink-0" />
-                        <input
-                          type="text"
-                          value={articleSearchQuery}
-                          onChange={e => setArticleSearchQuery(e.target.value)}
-                          placeholder={lang === 'en' ? 'Search articles by keywords, topics, tags...' : 'Szukaj artykułów po tytule, tagach...'}
-                          className="flex-1 min-h-[36px] sm:min-h-0 bg-neutral-950 border border-editorial-border px-2.5 py-1 text-xs sm:text-[11px] font-mono text-white placeholder-neutral-600 focus:outline-none focus:border-fuchsia-400"
-                          autoFocus
-                        />
-                        {articleSearchQuery && (
-                          <button
-                            type="button"
-                            onClick={() => setArticleSearchQuery('')}
-                            className="min-w-[32px] min-h-[32px] flex items-center justify-center text-xs text-editorial-muted hover:text-white font-mono cursor-pointer"
-                          >
-                            ✕
-                          </button>
-                        )}
-                      </div>
-                      <div className="sm:hidden flex flex-col gap-1 max-h-36 overflow-y-auto scrollbar-thin scrollbar-thumb-neutral-800">
-                        {filteredPosts.length === 0 ? (
-                          <div className="p-2 text-[11px] font-mono text-editorial-muted text-center">
-                            {lang === 'en' ? 'No articles match your search query.' : 'Brak artykułów spełniających kryteria.'}
-                          </div>
-                        ) : (
-                          filteredPosts.map(p => (
-                            <button
-                              key={p.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedPostId(p.id);
-                                setShowArticleSearchInput(false);
-                              }}
-                              className={`min-h-[38px] px-2.5 py-1.5 border text-left flex items-center gap-2 text-[11px] font-mono touch-manipulation ${
-                                p.id === selectedPostId
-                                  ? 'bg-[#150F1E] border-fuchsia-500 text-white font-bold'
-                                  : 'bg-neutral-950/70 border-editorial-border text-zinc-300'
-                              }`}
-                            >
-                              <span className="text-fuchsia-400 font-bold shrink-0">#{p.id}</span>
-                              <span className="truncate flex-1">{lang === 'en' ? p.titleEn : p.titlePl}</span>
-                            </button>
-                          ))
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Horizontal Scroll Slider Bar (Unified across landscape, tablet, desktop; ultra-compact cards on land:) */}
-                  <div 
-                    ref={sliderRef}
-                    className="hidden sm:flex gap-3 land:gap-2 overflow-x-auto pb-2 land:pb-1 pt-1 land:pt-0.5 scroll-smooth select-none scrollbar-thin scrollbar-thumb-neutral-800 overscroll-contain snap-x snap-mandatory min-w-0 max-w-full w-full"
-                  >
-                    {filteredPosts.length === 0 ? (
-                      <div className="p-3 text-[11px] font-mono text-editorial-muted text-center w-full">
-                        {lang === 'en' ? 'No articles match your search query.' : 'Brak artykułów spełniających kryteria.'}
-                      </div>
-                    ) : (
-                      filteredPosts.map(p => {
-                        const isSelected = p.id === selectedPostId;
-                        const pTitle = lang === 'en' ? p.titleEn : p.titlePl;
-                        return (
-                          <button
-                            type="button"
-                            key={p.id}
-                            data-article-id={p.id}
-                            onClick={() => setSelectedPostId(p.id)}
-                            className={`snap-start shrink-0 w-[min(260px,78vw)] land:w-[215px] p-2.5 land:p-1.5 border transition-all cursor-pointer flex flex-col justify-between text-left ${
-                              isSelected
-                                ? 'bg-[#150F1E] border-fuchsia-500 shadow-sm shadow-fuchsia-500/20 ring-1 ring-fuchsia-500/50'
-                                : 'bg-neutral-950/70 border-editorial-border hover:border-editorial-border/90 hover:bg-neutral-900/50'
-                            }`}
-                          >
-                            <div className="land:flex land:items-center land:gap-1.5 desk:block min-w-0">
-                              <div className="flex items-center justify-between gap-1.5 mb-1 land:mb-0 desk:mb-1 text-[9px] font-mono shrink-0">
-                                <span className={`px-1.5 py-0.5 land:px-1 land:py-0 border font-bold ${
-                                  isSelected 
-                                    ? 'bg-fuchsia-900/60 border-fuchsia-400 text-fuchsia-200' 
-                                    : 'bg-neutral-900 border-editorial-border text-editorial-muted'
-                                }`}>
-                                  #{p.id}
-                                </span>
-                                <div className="hidden desk:flex items-center gap-1.5 text-[8.5px]">
-                                  <span className="text-editorial-muted truncate">{p.date}</span>
-                                </div>
-                              </div>
-                              <h4 className={`text-[11px] land:text-[10.5px] desk:text-[11px] font-mono line-clamp-2 land:line-clamp-1 desk:line-clamp-2 leading-tight min-w-0 ${
-                                isSelected ? 'text-white font-bold' : 'text-zinc-300'
-                              }`}>
-                                {pTitle}
-                              </h4>
-                            </div>
-
-                            <div className="flex land:hidden desk:flex items-center justify-between gap-1 pt-1.5 mt-1 border-t border-editorial-border/40 text-[8.5px] font-mono text-editorial-muted">
-                              <span className="truncate">
-                                {p.tags.slice(0, 2).map(t => `#${t}`).join(' ')}
-                              </span>
-                              {isSelected && (
-                                <span className="text-fuchsia-400 font-bold uppercase text-[8px] shrink-0">
-                                  ● {lang === 'en' ? 'Active' : 'Aktywny'}
-                                </span>
-                              )}
-                            </div>
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-
-                {/* Selected Post Display */}
-                {selectedPost && (
-                  <div className="border border-editorial-border bg-editorial-sidebar-bg p-3 land:p-2 desk:p-4 space-y-2.5 land:space-y-1.5 desk:space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 land:pb-1.5 border-b border-editorial-border">
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex land:hidden short:hidden desk:flex items-center gap-2 text-[10px] text-editorial-muted uppercase tracking-wider font-mono tabular-nums">
-                          <span className="text-zinc-300 font-semibold whitespace-nowrap shrink-0">
-                            {selectedPost.date}
-                          </span>
-                          <span className="whitespace-nowrap inline-flex items-center gap-1 font-semibold">
-                            · <Clock size={10} className="text-editorial-accent shrink-0" />
-                            <span>{calculateReadingTime(lang === 'en' ? selectedPost.contentEn : selectedPost.contentPl, lang)}</span>
-                          </span>
-                        </div>
-                        <h3 className="text-xs desk:text-sm md:desk:text-base font-bold text-white font-mono uppercase break-words leading-snug">
-                          {lang === 'en' ? selectedPost.titleEn : selectedPost.titlePl}
-                        </h3>
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:flex items-center gap-2 self-stretch sm:self-center shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleDiscussInChat()}
-                          className="min-h-[38px] short:min-h-[32px] desk:min-h-0 px-2.5 py-1.5 desk:py-1 bg-fuchsia-950/80 border border-fuchsia-500/80 hover:bg-fuchsia-900 text-fuchsia-300 hover:text-white flex items-center justify-center gap-1.5 text-[10px] desk:text-[10.5px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer shadow-sm touch-manipulation"
-                        >
-                          <Bot size={13} className="text-fuchsia-400 shrink-0" />
-                          <span className="truncate">
-                            {versionMode === 'diff'
-                              ? (lang === 'en' ? 'Audit Diff' : 'Audyt Diff')
-                              : versionMode === 'v1_draft'
-                                ? (lang === 'en' ? 'Discuss v1.0' : 'Omów v1.0')
-                                : (lang === 'en' ? 'Debate AI' : 'Polemika AI')}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={handleCopy}
-                          className="min-h-[38px] short:min-h-[32px] desk:min-h-0 px-2.5 py-1.5 desk:py-1 bg-neutral-950 border border-editorial-border hover:border-editorial-accent text-editorial-accent hover:text-white flex items-center justify-center gap-1.5 text-[10px] desk:text-[10.5px] transition-all cursor-pointer font-mono touch-manipulation"
-                        >
-                          {copiedContent ? <Check size={13} className="text-emerald-400 shrink-0" /> : <Copy size={13} className="shrink-0" />}
-                          <span className="truncate">{copiedContent ? (lang === 'en' ? 'Copied!' : 'Skopiowano!') : (lang === 'en' ? 'Copy MD' : 'Kopiuj')}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* AI Revision Note Banner: Collapsible on portrait mobile (< sm), visible with compact padding on sm+ (landscape & desktop) */}
-                    {activeAiNote && (
-                      <div className="bg-[#130E1F] border border-fuchsia-500/40 text-fuchsia-300 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => setIsAiNoteExpanded(prev => !prev)}
-                          className="w-full p-2.5 flex items-center justify-between gap-2 text-left sm:hidden cursor-pointer touch-manipulation"
-                        >
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <Sparkles size={13} className="text-fuchsia-400 shrink-0" />
-                            <span className="font-bold uppercase text-[10px] text-fuchsia-300 truncate">
-                              {lang === 'en' ? 'v2.0 AI Synthesis Log' : 'Dziennik Syntezy v2.0 AI'}
-                            </span>
-                          </div>
-                          {isAiNoteExpanded ? <ChevronUp size={14} className="text-fuchsia-400 shrink-0" /> : <ChevronDown size={14} className="text-fuchsia-400 shrink-0" />}
-                        </button>
-
-                        <div className={`${isAiNoteExpanded ? 'block px-2.5 pb-2.5 pt-0.5' : 'hidden'} sm:flex p-2.5 land:p-2 items-start gap-2`}>
-                          <Sparkles size={13} className="hidden sm:block text-fuchsia-400 shrink-0 mt-0.5" />
-                          <div className="min-w-0 flex-1">
-                            <div className="hidden sm:flex items-center justify-between gap-2 flex-wrap">
-                              <span className="font-bold uppercase text-[9px] text-fuchsia-400 block">
-                                {lang === 'en' ? 'v2.0 AI Synthesis Log:' : 'Dziennik Syntezy v2.0 AI:'}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleDiscussInChat()}
-                                className="text-[9px] font-mono text-fuchsia-400 hover:text-fuchsia-200 underline cursor-pointer"
-                              >
-                                {lang === 'en' ? 'Debate & check Raw vs v2.0 →' : 'Polemizuj i sprawdź Raw vs v2.0 →'}
-                              </button>
-                            </div>
-                            <p className="text-[11px] sm:text-[10.5px] leading-relaxed sm:mt-0.5 text-fuchsia-200/90">
-                              {activeAiNote}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Selected Text Instant AI Discussion Bar */}
-                    {selectedArticleText && (
-                      <div className="mb-2.5 p-2 bg-neutral-900 border border-cyan-500/80 flex flex-wrap items-center justify-between gap-2 text-xs font-mono shadow-md">
-                        <div className="flex items-center gap-1.5 min-w-0 max-w-full sm:max-w-md">
-                          <Sparkles size={13} className="text-cyan-400 shrink-0" />
-                          <span className="text-cyan-300 font-bold uppercase text-[10px] shrink-0">
-                            {lang === 'en' ? 'Selected excerpt:' : 'Zaznaczony fragment:'}
-                          </span>
-                          <span className="text-zinc-200 truncate text-[11px] italic bg-neutral-950 px-1.5 py-0.5 border border-neutral-800">
-                            "{selectedArticleText}"
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const sel = selectedArticleText;
-                              const currentArticleTitle = lang === 'en' ? selectedPost.titleEn : selectedPost.titlePl;
-                              setSelectedArticleText('');
-                              handleDiscussInChat(
-                                lang === 'en'
-                                  ? `Critically debate this specific excerpt from article #${selectedPost.id} ("${currentArticleTitle}"):\n\n> "${sel}"\n\nState what you agree with (strengths), what technical risks/limitations you disagree with or challenge, and how to improve this fragment.`
-                                  : `Przeprowadź krytyczną polemikę do tego zaznaczonego fragmentu artykułu #${selectedPost.id} ("${currentArticleTitle}"):\n\n> "${sel}"\n\nWypunktuj z czym się zgadzasz, z czym polemizujesz (jakie są ryzyka/luki techniczne) i jak ten fragment poprawić.`
-                              );
-                            }}
-                            className="min-h-[36px] sm:min-h-0 px-2.5 py-1 bg-rose-950/80 hover:bg-rose-900 border border-rose-500 hover:border-rose-300 text-rose-200 text-[10px] font-mono font-bold uppercase transition-all cursor-pointer flex items-center gap-1 touch-manipulation"
-                          >
-                            <span>{lang === 'en' ? 'Debate Selection' : 'Polemizuj'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const sel = selectedArticleText;
-                              setSelectedArticleText('');
-                              handleDiscussInChat(
-                                lang === 'en'
-                                  ? `Analyze and rewrite this selected passage simply and clearly:\n\n> "${sel}"\n\nExplain it in 3 clear bullet points and list concrete improvements.`
-                                  : `Wyjaśnij i uprość ten zaznaczony fragment:\n\n> "${sel}"\n\nRozpisz go w 3 prostych punktach i zasugeruj ulepszenia.`
-                              );
-                            }}
-                            className="min-h-[36px] sm:min-h-0 px-2.5 py-1 bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-500 hover:border-cyan-300 text-cyan-200 text-[10px] font-mono font-bold uppercase transition-all cursor-pointer flex items-center gap-1 touch-manipulation"
-                          >
-                            <span>{lang === 'en' ? 'Clarify' : 'Uprość'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedArticleText('')}
-                            className="min-w-[32px] min-h-[32px] flex items-center justify-center text-neutral-400 hover:text-white text-xs cursor-pointer"
-                            title={lang === 'en' ? 'Dismiss' : 'Zamknij'}
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Main Content View: single modal scroll on mobile portrait & landscape, inner scroll box on desk+ */}
-                    <div
-                      onMouseUp={handleArticleSelectionCheck}
-                      onTouchEnd={handleArticleSelectionCheck}
-                      className="bg-[#0e1015] p-3.5 desk:p-6 short:p-2.5 border border-editorial-border/80 desk:max-h-[66dvh] min-h-[160px] short:min-h-[120px] desk:min-h-[340px] desk:overflow-y-auto select-text scrollbar-thin scrollbar-thumb-neutral-700"
-                    >
-                      {versionMode === 'diff' ? (() => {
-                        const rawLines = activeDraftContent
-                          .split('\n')
-                          .map(l => l.trim())
-                          .filter(l => Boolean(l));
-                        const draftWords = activeDraftContent.trim().split(/\s+/).filter(Boolean).length;
-                        const v2Words = activeV2Content.trim().split(/\s+/).filter(Boolean).length;
-                        const v2Headings = activeV2Content
-                          .split('\n')
-                          .filter(l => l.trim().startsWith('#'))
-                          .map(h => h.replace(/^#+\s*/, '').trim());
-
-                        return (
-                          <div className="space-y-3.5 text-xs font-sans">
-                            {/* Quick Readability & Audit Bar */}
-                            <div className="p-2.5 bg-neutral-900/90 border border-cyan-500/40 space-y-2">
-                              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="px-1.5 py-0.5 bg-amber-950/70 border border-amber-500/50 text-amber-300 font-bold">
-                                    v1.0 Raw: {draftWords} {lang === 'en' ? 'words' : 'słów'}
-                                  </span>
-                                  <span className="text-neutral-500">→</span>
-                                  <span className="px-1.5 py-0.5 bg-fuchsia-950/70 border border-fuchsia-500/50 text-fuchsia-300 font-bold">
-                                    v2.0 AI: {v2Words} {lang === 'en' ? 'words' : 'słów'} ({v2Headings.length} {lang === 'en' ? 'sections' : 'sekcji'})
-                                  </span>
-                                </div>
-                                <span className="text-[9.5px] text-cyan-300">
-                                  {lang === 'en'
-                                    ? 'Clear comparison — ask AI to audit or debate'
-                                    : 'Czytelne porównanie — sprawdź lub polemizuj z AI'}
-                                </span>
-                              </div>
-
-                              <div className="flex flex-wrap gap-1.5 font-mono">
-                                <button
-                                  type="button"
-                                  onClick={() => handleDiscussInChat(
-                                    lang === 'en'
-                                      ? `Compare v1.0 Raw Draft vs v2.0 AI in detail. Clearly separate: (1) facts originally in Raw v1.0, and (2) code snippets, metrics, or explanations synthesized ONLY in v2.0.`
-                                      : `Sprawdź dokładnie co było w surowym szkicu v1.0 Raw, a co zostało dopisane dopiero w wersji v2.0 (w tym przykłady kodu, liczby jak 50ms/100Hz i rozszerzenia).`
-                                  )}
-                                  className="px-2 py-1 bg-cyan-950/70 hover:bg-cyan-900 border border-cyan-500/70 text-cyan-200 text-[9.5px] font-bold uppercase cursor-pointer transition-all"
-                                >
-                                  🔍 {lang === 'en' ? 'What was added only in v2.0?' : 'Co tylko dopisane w v2.0 vs Raw?'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDiscussInChat(
-                                    lang === 'en'
-                                      ? `Let's debate this article critically. List what is solid (Agree), what claims or code patterns I can disagree with or challenge (Disagree / Risks), and what can be improved.`
-                                      : `Podyskutujmy krytycznie o tym artykule. Wypunktuj z czym można się zgodzić, z czym warto polemizować (luki, ryzyka w kodzie, niezweryfikowane tezy) i co poprawić.`
-                                  )}
-                                  className="px-2 py-1 bg-amber-950/70 hover:bg-amber-900 border border-amber-500/70 text-amber-200 text-[9.5px] font-bold uppercase cursor-pointer transition-all"
-                                >
-                                  ⚖️ {lang === 'en' ? 'Agree vs Disagree' : 'Zgadzam się vs Polemizuję'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDiscussInChat(
-                                    lang === 'en'
-                                      ? `The article or diff is dense/hard to read. Rewrite the core argument into 5 crystal-clear points and suggest concrete technical & clarity improvements.`
-                                      : `Treść artykułu lub różnice między wersjami są nieczytelne. Rozpisz główną myśl w 5 prostych punktach oraz zaproponuj konkretne poprawki tekstu i kodu.`
-                                  )}
-                                  className="px-2 py-1 bg-fuchsia-950/70 hover:bg-fuchsia-900 border border-fuchsia-500/70 text-fuchsia-200 text-[9.5px] font-bold uppercase cursor-pointer transition-all"
-                                >
-                                  🛠️ {lang === 'en' ? 'Clarify & Improve' : 'Uprość i zasugeruj poprawki'}
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Readable Block 1: Original v1.0 Raw Draft Notes */}
-                            <div className="p-3 bg-amber-950/15 border border-amber-500/40 space-y-1.5">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-amber-400 font-mono font-bold uppercase text-[10px]">
-                                  {lang === 'en' ? '1. Original v1.0 Raw Draft Notes' : '1. Oryginalne surowe notatki (v1.0 Raw)'}
-                                </span>
-                                <span className="text-[9px] font-mono text-amber-300/80 uppercase">
-                                  {lang === 'en' ? 'Author Source' : 'Źródło autora'}
-                                </span>
-                              </div>
-                              <ul className="space-y-1 font-mono text-[11px] text-amber-100/90 leading-relaxed pl-1">
-                                {rawLines.map((line, idx) => (
-                                  <li key={idx} className="flex items-start gap-2">
-                                    <span className="text-amber-400 select-none shrink-0">•</span>
-                                    <span className="break-words">{line.replace(/^[-*]\s*/, '')}</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-
-                            {/* Readable Block 2: Formatted v2.0 Expanded Content */}
-                            <div className="p-3 bg-fuchsia-950/15 border border-fuchsia-500/40 space-y-2">
-                              <div className="flex items-center justify-between gap-2 flex-wrap">
-                                <span className="text-fuchsia-400 font-mono font-bold uppercase text-[10px]">
-                                  {lang === 'en' ? '2. Expanded v2.0 Article (Formatted Sections & Added Code)' : '2. Rozwinięty artykuł v2.0 (Sekcje, opisy i dopisany kod)'}
-                                </span>
-                                <span className="text-[9px] font-mono text-fuchsia-300/80 uppercase">
-                                  +{Math.max(0, v2Words - draftWords)} {lang === 'en' ? 'added words' : 'dopisanych słów'}
-                                </span>
-                              </div>
-                              <div className="prose prose-invert max-w-none text-sm sm:text-[14.5px] leading-relaxed sm:leading-7 text-zinc-200 font-sans space-y-3 [&>*:first-child]:!mt-0">
-                                <Markdown
-                                  remarkPlugins={[remarkGfm]}
-                                  components={{
-                                    h2: ({ node, ...props }) => <h3 className="text-base sm:text-lg font-mono font-bold text-fuchsia-300 uppercase mt-4 mb-2 border-b border-fuchsia-500/30 pb-1" {...props} />,
-                                    h3: ({ node, ...props }) => <h4 className="text-sm sm:text-base font-mono font-bold text-fuchsia-200 uppercase mt-3.5 mb-1.5 border-b border-fuchsia-500/30 pb-0.5" {...props} />,
-                                    p: ({ node, ...props }) => <p className="mb-2.5 text-zinc-200/90 leading-relaxed text-sm sm:text-[14.5px]" {...props} />,
-                                    ul: ({ node, ...props }) => <ul className="my-2.5 space-y-1.5 list-disc pl-5 text-sm text-zinc-200 font-sans marker:text-fuchsia-400" {...props} />,
-                                    ol: ({ node, ...props }) => <ol className="my-2.5 space-y-1.5 list-decimal pl-5 text-sm text-zinc-200 font-sans marker:text-fuchsia-400" {...props} />,
-                                    li: ({ node, ...props }) => <li className="leading-relaxed pl-0.5" {...props} />,
-                                    strong: ({ node, ...props }) => <strong className="text-white font-semibold" {...props} />,
-                                    pre: ({ node, ...props }) => <pre className="p-3 my-2.5 bg-[#090b0e] border border-neutral-800 font-mono text-xs overflow-x-auto text-zinc-200" {...props} />,
-                                    code: ({ node, ...props }) => <code className="px-1.5 py-0.5 bg-neutral-800 text-amber-200 font-mono text-xs border border-neutral-700/50" {...props} />,
-                                  }}
-                                >
-                                  {activeV2Content}
-                                </Markdown>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })() : (
-                        <div className="prose prose-invert max-w-none text-sm sm:text-[15px] leading-relaxed sm:leading-7 text-zinc-200/95 font-sans space-y-4 [&>*:first-child]:!mt-0">
-                          <Markdown 
-                            remarkPlugins={[remarkGfm]}
-                            components={{
-                              h1: ({ node, ...props }) => (
-                                <h1 className="text-lg sm:text-2xl font-bold font-mono text-white uppercase tracking-wider border-b border-neutral-800 pb-2 mt-6 mb-3 break-words" {...props} />
-                              ),
-                              h2: ({ node, ...props }) => (
-                                <h2 className="text-base sm:text-xl font-bold font-mono text-cyan-300 uppercase tracking-wide border-b border-neutral-800/80 pb-1.5 mt-6 mb-3 break-words" {...props} />
-                              ),
-                              h3: ({ node, ...props }) => (
-                                <h3 className="text-sm sm:text-lg font-bold font-mono text-cyan-200 uppercase tracking-wide border-b border-neutral-800/60 pb-1 mt-5 mb-2.5 break-words flex items-center gap-2" {...props} />
-                              ),
-                              h4: ({ node, ...props }) => (
-                                <h4 className="text-xs sm:text-sm font-bold font-mono text-amber-300 uppercase mt-4 mb-2 break-words" {...props} />
-                              ),
-                              p: ({ node, ...props }) => (
-                                <p className="mb-3.5 leading-relaxed sm:leading-7 text-zinc-200/90 font-sans text-sm sm:text-[15px] break-words" {...props} />
-                              ),
-                              ul: ({ node, ...props }) => (
-                                <ul className="my-3 space-y-2 list-disc list-outside pl-6 marker:text-cyan-400 text-sm sm:text-[14.5px] text-zinc-200 font-sans leading-relaxed" {...props} />
-                              ),
-                              ol: ({ node, ...props }) => (
-                                <ol className="my-3 space-y-2 list-decimal list-outside pl-6 marker:text-cyan-400 marker:font-mono text-sm sm:text-[14.5px] text-zinc-200 font-sans leading-relaxed" {...props} />
-                              ),
-                              li: ({ node, ...props }) => (
-                                <li className="pl-1 font-sans text-zinc-200 leading-relaxed break-words" {...props} />
-                              ),
-                              strong: ({ node, ...props }) => (
-                                <strong className="text-white font-semibold" {...props} />
-                              ),
-                              em: ({ node, ...props }) => (
-                                <em className="text-zinc-300 italic" {...props} />
-                              ),
-                              blockquote: ({ node, ...props }) => (
-                                <blockquote className="border-l-4 border-cyan-500/70 bg-neutral-900/60 pl-4 pr-3 py-2.5 my-3.5 italic text-zinc-200 text-sm font-sans rounded-none" {...props} />
-                              ),
-                              code: ({ node, inline, className, children, ...props }: any) => {
-                                const isInline = inline || (!className && typeof children === 'string' && !children.includes('\n'));
-                                if (isInline) {
-                                  return (
-                                    <code
-                                      translate="no"
-                                      className="px-1.5 py-0.5 bg-neutral-800 text-amber-200 border border-neutral-700/60 font-mono text-xs rounded-none break-words notranslate"
-                                      {...props}
-                                    >
-                                      {children}
-                                    </code>
-                                  );
-                                }
-                                return (
-                                  <pre className="p-3 my-3 bg-[#0d1117] border border-neutral-800 text-xs sm:text-sm font-mono text-zinc-200 overflow-x-auto scrollbar-thin scrollbar-thumb-neutral-800 leading-relaxed">
-                                    <code translate="no" className="block notranslate" {...props}>{children}</code>
-                                  </pre>
-                                );
-                              },
-                              a: ({ node, href, children, ...props }) => {
-                                const safeHref = (href && !href.startsWith('file:') && !href.startsWith('file:///')) ? href : '#';
-                                return (
-                                  <a
-                                    href={safeHref}
-                                    className="text-cyan-400 hover:text-white underline decoration-dotted font-mono text-xs sm:text-sm break-words font-semibold"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    {...props}
-                                  >
-                                    {children}
-                                  </a>
-                                );
-                              },
-                              img: ({ node, src, alt, ...props }) => {
-                                const safeSrc = (src && !src.startsWith('file:') && !src.startsWith('file:///')) ? src : '';
-                                if (!safeSrc) return null;
-                                return <img src={safeSrc} alt={alt || ''} className="max-w-full my-3 border border-editorial-border shadow-md" {...props} />;
-                              },
-                              hr: () => <hr className="my-5 border-neutral-800" />
-                            }}
-                          >
-                            {versionMode === 'v1_draft' ? activeDraftContent : activeV2Content}
-                          </Markdown>
-                        </div>
                       )}
                     </div>
                   </div>
-                )}
+
+                  {filteredPosts.length === 0 ? (
+                    <div className="p-4 text-[11px] font-mono text-[var(--text-dim)] text-center">
+                      {lang === 'en' ? 'No articles match your filter.' : 'Brak pasujących artykułów.'}
+                    </div>
+                  ) : (
+                    filteredPosts.map(p => {
+                      const isSelected = p.id === selectedPostId;
+                      const pTitle = lang === 'en' ? p.titleEn : p.titlePl;
+                      return (
+                        <button
+                          type="button"
+                          key={p.id}
+                          data-article-id={p.id}
+                          aria-current={isSelected ? 'true' : undefined}
+                          onClick={() => setSelectedPostId(p.id)}
+                          className="inspector__item shrink-0"
+                        >
+                          <div className="inspector__meta flex items-center justify-between gap-2 tabular-nums">
+                            <span className={isSelected ? 'text-theme-accent font-semibold' : 'text-[var(--text-dim)]'}>
+                              #{p.id}
+                            </span>
+                            <span>{p.date}</span>
+                          </div>
+                          <div className="inspector__title mt-1">
+                            {pTitle}
+                          </div>
+                          <div className="inspector__meta mt-1.5 truncate">
+                            {p.tags.slice(0, 3).map(t => `#${t.toLowerCase()}`).join(' ')}
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </aside>
+
+                {/* Right Column: Sticky Article Header + Scrollable Article Body */}
+                <div
+                  ref={articleScrollRef}
+                  onScroll={(e) => updateReaderProgress(e.currentTarget)}
+                  onMouseUp={handleArticleSelectionCheck}
+                  onTouchEnd={handleArticleSelectionCheck}
+                  className="inspector__article modal-scroll-safe scrollbar-thin scrollbar-thumb-theme-border"
+                >
+                  {/* Mobile / Tablet (< 1024px) Articles Dropdown Bar */}
+                  <div className="lg:hidden px-4 py-2 border-b border-theme-border bg-theme-bg0">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowMobileArticleMenu(prev => !prev)}
+                        aria-expanded={showMobileArticleMenu}
+                        className="h-8 px-2.5 bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent rounded-[6px] text-[11px] font-mono font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
+                      >
+                        <ListFilter size={12} className="text-theme-accent shrink-0" />
+                        <span>
+                          {lang === 'en' ? `Articles (${filteredPosts.length})` : `Artykuły (${filteredPosts.length})`}
+                        </span>
+                        <ChevronDown size={12} className={`text-[var(--text-dim)] transition-transform ${showMobileArticleMenu ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-mono text-[var(--text-dim)] tabular-nums">
+                          #{selectedPost?.id} · {currentStepIdx + 1}/{stepList.length}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => stepPost(-1)}
+                          className="w-8 h-8 bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text-dim)] hover:text-[var(--text)] rounded-[6px] flex items-center justify-center cursor-pointer touch-manipulation"
+                          aria-label={lang === 'en' ? 'Previous article' : 'Poprzedni artykuł'}
+                        >
+                          <ChevronLeft size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => stepPost(1)}
+                          className="w-8 h-8 bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text-dim)] hover:text-[var(--text)] rounded-[6px] flex items-center justify-center cursor-pointer touch-manipulation"
+                          aria-label={lang === 'en' ? 'Next article' : 'Następny artykuł'}
+                        >
+                          <ChevronRight size={14} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {showMobileArticleMenu && (
+                      <div className="mt-2 p-2 bg-theme-bg1 border border-theme-border rounded-[8px] space-y-2 animate-fadeIn">
+                        <div className="relative flex items-center">
+                          <Search size={12} className="absolute left-2.5 text-[var(--text-dim)] pointer-events-none" />
+                          <input
+                            type="text"
+                            value={articleSearchQuery}
+                            onChange={e => setArticleSearchQuery(e.target.value)}
+                            placeholder={lang === 'en' ? 'Filter articles...' : 'Filtruj wpisy...'}
+                            className="w-full h-8 bg-theme-bg0 border border-theme-border rounded-[6px] pl-7 pr-7 text-[11px] font-mono text-[var(--text)] placeholder-[var(--text-dim)]/75 focus:outline-none focus:border-theme-accent"
+                          />
+                          {articleSearchQuery && (
+                            <button
+                              type="button"
+                              onClick={() => setArticleSearchQuery('')}
+                              className="absolute right-1.5 w-5 h-5 flex items-center justify-center text-[var(--text-dim)] hover:text-[var(--text)] cursor-pointer"
+                              aria-label={lang === 'en' ? 'Clear search' : 'Wyczyść filtr'}
+                            >
+                              <X size={11} />
+                            </button>
+                          )}
+                        </div>
+                        <div className="max-h-56 overflow-y-auto space-y-1 scrollbar-thin scrollbar-thumb-theme-border">
+                          {filteredPosts.map(p => {
+                            const isSelected = p.id === selectedPostId;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                aria-current={isSelected ? 'true' : undefined}
+                                onClick={() => {
+                                  setSelectedPostId(p.id);
+                                  setShowMobileArticleMenu(false);
+                                }}
+                                className="inspector__item"
+                              >
+                                <div className="inspector__meta flex items-center justify-between gap-2 tabular-nums">
+                                  <span className={isSelected ? 'text-theme-accent font-semibold' : 'text-[var(--text-dim)]'}>#{p.id}</span>
+                                  <span>{p.date}</span>
+                                </div>
+                                <div className="inspector__title mt-0.5">{lang === 'en' ? p.titleEn : p.titlePl}</div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {selectedPost && (
+                    <>
+                      {/* Sticky Article Header */}
+                      <div className="inspector__article-head px-4 sm:px-6 pt-3.5 pb-0 space-y-2.5">
+                        {/* Meta + Segmented Version Switcher */}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-xs font-mono text-[var(--text-dim)] tabular-nums">
+                            <span>{selectedPost.date}</span>
+                            <span>·</span>
+                            <span>{selectedReadTime}</span>
+                          </div>
+
+                          <div className="inline-flex items-center gap-1 p-0.5 bg-theme-bg0 border border-theme-border rounded-[6px] shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setVersionMode('v2_ai')}
+                              className={`px-2.5 py-1 text-[11px] font-mono font-semibold uppercase rounded-[6px] transition-all cursor-pointer touch-manipulation ${
+                                versionMode === 'v2_ai'
+                                  ? 'bg-[#c084fc]/[0.16] text-[#f3e8ff] border border-[#c084fc]/70'
+                                  : 'text-[var(--text-dim)] hover:text-[var(--text)] border border-transparent'
+                              }`}
+                            >
+                              v2.0 AI
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setVersionMode('v1_draft')}
+                              className={`px-2.5 py-1 text-[11px] font-mono font-semibold uppercase rounded-[6px] transition-all cursor-pointer touch-manipulation ${
+                                versionMode === 'v1_draft'
+                                  ? 'bg-theme-bg3 text-[var(--text)] border border-theme-accent/50'
+                                  : 'text-[var(--text-dim)] hover:text-[var(--text)] border border-transparent'
+                              }`}
+                            >
+                              v1.0 Draft
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setVersionMode('diff')}
+                              className={`px-2.5 py-1 text-[11px] font-mono font-semibold uppercase rounded-[6px] transition-all cursor-pointer touch-manipulation ${
+                                versionMode === 'diff'
+                                  ? 'bg-theme-accent/[0.15] text-theme-accent border border-theme-accent/70'
+                                  : 'text-[var(--text-dim)] hover:text-[var(--text)] border border-transparent'
+                              }`}
+                            >
+                              <span className="sm:hidden">Diff</span>
+                              <span className="hidden sm:inline">Diff View</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Article Title & Actions */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          <h3 className="text-xl sm:text-2xl font-sans font-bold leading-[1.3] [text-wrap:balance] text-[var(--text)] break-words min-w-0">
+                            {lang === 'en' ? selectedPost.titleEn : selectedPost.titlePl}
+                          </h3>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleDiscussInChat()}
+                              className="h-[34px] px-3.5 bg-[#c084fc]/[0.14] hover:bg-[#c084fc]/[0.24] border border-[#c084fc]/75 text-[#f3e8ff] rounded-[6px] inline-flex items-center justify-center gap-1.5 text-[11px] font-mono font-semibold uppercase tracking-[0.06em] transition-all cursor-pointer touch-manipulation whitespace-nowrap"
+                            >
+                              <Bot size={14} className="text-[#c084fc] shrink-0" />
+                              <span>
+                                {versionMode === 'diff'
+                                  ? (lang === 'en' ? 'Audit Diff' : 'Audyt Diff')
+                                  : versionMode === 'v1_draft'
+                                    ? (lang === 'en' ? 'Discuss v1.0' : 'Omów v1.0')
+                                    : (lang === 'en' ? 'Debate AI' : 'Polemika AI')}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={handleCopy}
+                              className="h-[34px] px-3.5 bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text)] rounded-[6px] inline-flex items-center justify-center gap-1.5 text-[11px] font-mono font-semibold uppercase tracking-[0.06em] transition-all cursor-pointer touch-manipulation whitespace-nowrap"
+                            >
+                              {copiedContent ? <Check size={14} className="text-[#34d399] shrink-0" /> : <Copy size={14} className="shrink-0" />}
+                              <span>{copiedContent ? (lang === 'en' ? 'Copied!' : 'Skopiowano!') : (lang === 'en' ? 'Copy MD' : 'Kopiuj')}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* 2px Article Reading Progress Bar */}
+                        <div className="-mx-4 sm:-mx-6 h-[2px] bg-theme-bg0 overflow-hidden" aria-hidden="true">
+                          <div
+                            ref={readerProgressBarRef}
+                            className="h-full w-full bg-theme-accent origin-left transition-transform duration-75"
+                            style={{ transform: 'scaleX(0)' }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Scrollable Article Content Body */}
+                      <div className="px-4 sm:px-6 py-4 sm:py-5 pb-16 space-y-4">
+                        {/* v2.0 AI Synthesis Log: compact one-paragraph note without duplicate CTA */}
+                        {activeAiNote && (
+                          <div className="p-3 rounded-[8px] bg-theme-bg2 border border-theme-border border-l-[3px] border-l-[#c084fc] space-y-1">
+                            <div className="flex items-center gap-1.5 text-[11px] font-mono font-semibold uppercase tracking-[0.08em] text-[#e9d5ff]">
+                              <Sparkles size={13} className="text-[#c084fc] shrink-0" />
+                              <span>{lang === 'en' ? 'v2.0 AI Synthesis Log' : 'Dziennik Syntezy v2.0 AI'}</span>
+                            </div>
+                            <p className="text-[13px] font-sans text-[var(--text)]/90 leading-relaxed">
+                              {activeAiNote}
+                            </p>
+                          </div>
+                        )}
+
+                        {/* Selected Text Instant AI Discussion Bar */}
+                        {selectedArticleText && (
+                          <div className="p-2.5 bg-theme-bg2 border border-theme-accent/70 rounded-[8px] flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                            <div className="flex items-center gap-1.5 min-w-0 max-w-full sm:max-w-md">
+                              <Sparkles size={13} className="text-theme-accent shrink-0" />
+                              <span className="text-theme-accent font-bold uppercase text-[11px] shrink-0">
+                                {lang === 'en' ? 'Selected excerpt:' : 'Zaznaczony fragment:'}
+                              </span>
+                              <span className="text-[var(--text)] truncate text-[11px] italic bg-theme-bg0 px-1.5 py-0.5 rounded-[4px] border border-theme-border">
+                                "{selectedArticleText}"
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const sel = selectedArticleText;
+                                  const currentArticleTitle = lang === 'en' ? selectedPost.titleEn : selectedPost.titlePl;
+                                  setSelectedArticleText('');
+                                  handleDiscussInChat(
+                                    lang === 'en'
+                                      ? `Critically debate this specific excerpt from article #${selectedPost.id} ("${currentArticleTitle}"):\n\n> "${sel}"\n\nState what you agree with (strengths), what technical risks/limitations you disagree with or challenge, and how to improve this fragment.`
+                                      : `Przeprowadź krytyczną polemikę do tego zaznaczonego fragmentu artykułu #${selectedPost.id} ("${currentArticleTitle}"):\n\n> "${sel}"\n\nWypunktuj z czym się zgadzasz, z czym polemizujesz (jakie są ryzyka/luki techniczne) i jak ten fragment poprawić.`
+                                  );
+                                }}
+                                className="min-h-[34px] sm:min-h-0 px-2.5 py-1 bg-rose-950/80 hover:bg-rose-900 border border-rose-500 text-rose-200 rounded-[6px] text-[11px] font-mono font-bold uppercase transition-all cursor-pointer flex items-center gap-1 touch-manipulation"
+                              >
+                                <span>{lang === 'en' ? 'Debate Selection' : 'Polemizuj'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const sel = selectedArticleText;
+                                  setSelectedArticleText('');
+                                  handleDiscussInChat(
+                                    lang === 'en'
+                                      ? `Analyze and rewrite this selected passage simply and clearly:\n\n> "${sel}"\n\nExplain it in 3 clear bullet points and list concrete improvements.`
+                                      : `Wyjaśnij i uprość ten zaznaczony fragment:\n\n> "${sel}"\n\nRozpisz go w 3 prostych punktach i zasugeruj ulepszenia.`
+                                  );
+                                }}
+                                className="min-h-[34px] sm:min-h-0 px-2.5 py-1 bg-theme-bg0 hover:bg-theme-bg3 border border-theme-accent text-theme-accent hover:text-[var(--text)] rounded-[6px] text-[11px] font-mono font-bold uppercase transition-all cursor-pointer flex items-center gap-1 touch-manipulation"
+                              >
+                                <span>{lang === 'en' ? 'Clarify' : 'Uprość'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedArticleText('')}
+                                className="w-8 h-8 flex items-center justify-center text-[var(--text-dim)] hover:text-[var(--text)] rounded-[6px] text-xs cursor-pointer"
+                                title={lang === 'en' ? 'Dismiss' : 'Zamknij'}
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {versionMode === 'diff' ? (() => {
+                          const rawLines = activeDraftContent
+                            .split('\n')
+                            .map(l => l.trim())
+                            .filter(l => Boolean(l));
+                          const draftWords = activeDraftContent.trim().split(/\s+/).filter(Boolean).length;
+                          const v2Words = activeV2Content.trim().split(/\s+/).filter(Boolean).length;
+                          const v2Headings = activeV2Content
+                            .split('\n')
+                            .filter(l => l.trim().startsWith('#'))
+                            .map(h => h.replace(/^#+\s*/, '').trim());
+
+                          return (
+                            <div className="space-y-4 text-sm font-sans max-w-[70ch]">
+                              {/* Quick Readability & Audit Bar */}
+                              <div className="p-3 bg-theme-bg2 border border-theme-border rounded-[8px] space-y-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="px-2 py-0.5 rounded-[6px] bg-amber-950/70 border border-amber-500/50 text-amber-300 font-bold">
+                                      v1.0 Raw: {draftWords} {lang === 'en' ? 'words' : 'słów'}
+                                    </span>
+                                    <span className="text-[var(--text-dim)]">→</span>
+                                    <span className="px-2 py-0.5 rounded-[6px] bg-[#c084fc]/[0.15] border border-[#c084fc]/60 text-[#f3e8ff] font-bold">
+                                      v2.0 AI: {v2Words} {lang === 'en' ? 'words' : 'słów'} ({v2Headings.length} {lang === 'en' ? 'sections' : 'sekcji'})
+                                    </span>
+                                  </div>
+                                  <span className="text-[11px] text-theme-accent">
+                                    {lang === 'en'
+                                      ? 'Ask AI to audit or debate'
+                                      : 'Sprawdź lub polemizuj z AI'}
+                                  </span>
+                                </div>
+
+                                <div className="flex flex-wrap gap-1.5 font-mono">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDiscussInChat(
+                                      lang === 'en'
+                                        ? `Compare v1.0 Raw Draft vs v2.0 AI in detail. Clearly separate: (1) facts originally in Raw v1.0, and (2) code snippets, metrics, or explanations synthesized ONLY in v2.0.`
+                                        : `Sprawdź dokładnie co było w surowym szkicu v1.0 Raw, a co zostało dopisane dopiero w wersji v2.0 (w tym przykłady kodu, liczby jak 50ms/100Hz i rozszerzenia).`
+                                    )}
+                                    className="px-2.5 py-1 bg-theme-bg0 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text)] rounded-[6px] text-[11px] font-semibold uppercase cursor-pointer transition-colors"
+                                  >
+                                    {lang === 'en' ? 'Added in v2.0?' : 'Co dopisano w v2.0?'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDiscussInChat(
+                                      lang === 'en'
+                                        ? `Let's debate this article critically. List what is solid (Agree), what claims or code patterns I can disagree with or challenge (Disagree / Risks), and what can be improved.`
+                                        : `Podyskutujmy krytycznie o tym artykule. Wypunktuj z czym można się zgodzić, z czym warto polemizować (luki, ryzyka w kodzie, niezweryfikowane tezy) i co poprawić.`
+                                    )}
+                                    className="px-2.5 py-1 bg-theme-bg0 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text)] rounded-[6px] text-[11px] font-semibold uppercase cursor-pointer transition-colors"
+                                  >
+                                    {lang === 'en' ? 'Agree vs Disagree' : 'Zgadzam się vs Polemizuję'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDiscussInChat(
+                                      lang === 'en'
+                                        ? `The article or diff is dense/hard to read. Rewrite the core argument into 5 crystal-clear points and suggest concrete technical & clarity improvements.`
+                                        : `Treść artykułu lub różnice między wersjami są nieczytelne. Rozpisz główną myśl w 5 prostych punktach oraz zaproponuj konkretne poprawki tekstu i kodu.`
+                                    )}
+                                    className="px-2.5 py-1 bg-theme-bg0 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text)] rounded-[6px] text-[11px] font-semibold uppercase cursor-pointer transition-colors"
+                                  >
+                                    {lang === 'en' ? 'Clarify & Improve' : 'Uprość i popraw'}
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Block 1: Original v1.0 Raw Draft Notes */}
+                              <div className="p-3.5 bg-amber-950/15 border border-amber-500/40 rounded-[8px] space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-amber-300 font-mono font-bold uppercase text-[11px]">
+                                    {lang === 'en' ? '1. Original v1.0 Raw Draft Notes' : '1. Oryginalne surowe notatki (v1.0 Raw)'}
+                                  </span>
+                                  <span className="text-[11px] font-mono text-amber-300/80 uppercase">
+                                    {lang === 'en' ? 'Author Source' : 'Źródło autora'}
+                                  </span>
+                                </div>
+                                <ul className="space-y-1.5 font-sans text-[15px] text-amber-100/90 leading-[1.65] pl-1">
+                                  {rawLines.map((line, idx) => (
+                                    <li key={idx} className="flex items-start gap-2">
+                                      <span className="text-amber-400 select-none shrink-0">•</span>
+                                      <span className="break-words">{line.replace(/^[-*]\s*/, '')}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+
+                              {/* Block 2: Formatted v2.0 Expanded Content */}
+                              <div className="p-3.5 bg-theme-bg2 border border-[#c084fc]/45 rounded-[8px] space-y-2.5">
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                  <span className="text-[#e9d5ff] font-mono font-bold uppercase text-[11px]">
+                                    {lang === 'en' ? '2. Expanded v2.0 Article (Formatted Sections & Added Code)' : '2. Rozwinięty artykuł v2.0 (Sekcje, opisy i dopisany kod)'}
+                                  </span>
+                                  <span className="text-[11px] font-mono text-[#e9d5ff]/80 uppercase">
+                                    +{Math.max(0, v2Words - draftWords)} {lang === 'en' ? 'added words' : 'dopisanych słów'}
+                                  </span>
+                                </div>
+                                <div className="text-[16px] leading-[1.7] text-[var(--text)] font-sans space-y-3 [&>*:first-child]:!mt-0">
+                                  <Markdown
+                                    remarkPlugins={[remarkGfm]}
+                                    components={{
+                                      h1: ({ node, ...props }) => <h2 className="text-xl font-sans font-bold text-[var(--text)] mt-5 mb-2" {...props} />,
+                                      h2: ({ node, ...props }) => <h3 className="text-lg font-sans font-bold text-[var(--text)] mt-4 mb-2 border-b border-theme-border pb-1" {...props} />,
+                                      h3: ({ node, ...props }) => <h4 className="text-base font-sans font-semibold text-[var(--text)] mt-3.5 mb-1.5" {...props} />,
+                                      p: ({ node, ...props }) => <p className="mb-3 text-[var(--text)]/90 font-sans text-[16px] leading-[1.7]" {...props} />,
+                                      ul: ({ node, ...props }) => <ul className="my-2.5 space-y-1.5 list-disc pl-5 text-[16px] text-[var(--text)] font-sans marker:text-[#c084fc] leading-[1.7]" {...props} />,
+                                      ol: ({ node, ...props }) => <ol className="my-2.5 space-y-1.5 list-decimal pl-5 text-[16px] text-[var(--text)] font-sans marker:text-[#c084fc] leading-[1.7]" {...props} />,
+                                      li: ({ node, ...props }) => <li className="leading-[1.7] pl-0.5" {...props} />,
+                                      strong: ({ node, ...props }) => <strong className="text-[var(--text)] font-semibold" {...props} />,
+                                      pre: ({ node, ...props }) => <pre className="p-3.5 my-3 bg-theme-bg0 border border-theme-border rounded-[8px] font-mono text-[13px] overflow-x-auto text-[var(--text)]" {...props} />,
+                                      code: ({ node, ...props }) => <code className="px-1.5 py-0.5 bg-theme-bg0 text-[var(--text)] font-mono text-[13px] rounded-[4px] border border-theme-border" {...props} />,
+                                    }}
+                                  >
+                                    {activeV2Content}
+                                  </Markdown>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })() : (
+                          <div className="max-w-[70ch] text-[16px] leading-[1.7] text-[var(--text)] font-sans space-y-4 [&>*:first-child]:!mt-0">
+                            <Markdown 
+                              remarkPlugins={[remarkGfm]}
+                              components={{
+                                h1: ({ node, ...props }) => (
+                                  <h1 className="text-xl sm:text-2xl font-bold font-sans text-[var(--text)] leading-[1.3] mt-6 mb-3 normal-case [text-wrap:balance] break-words" {...props} />
+                                ),
+                                h2: ({ node, ...props }) => (
+                                  <h2 className="text-lg sm:text-[20px] font-bold font-sans text-[var(--text)] leading-[1.35] border-b border-theme-border pb-1.5 mt-6 mb-2.5 break-words" {...props} />
+                                ),
+                                h3: ({ node, ...props }) => (
+                                  <h3 className="text-base sm:text-lg font-semibold font-sans text-[var(--text)] leading-[1.4] mt-5 mb-2 break-words" {...props} />
+                                ),
+                                h4: ({ node, ...props }) => (
+                                  <h4 className="text-sm sm:text-base font-semibold font-sans text-[var(--text)] mt-4 mb-1.5 break-words" {...props} />
+                                ),
+                                p: ({ node, ...props }) => (
+                                  <p className="mb-3.5 text-[16px] leading-[1.7] text-[var(--text)]/90 font-sans break-words" {...props} />
+                                ),
+                                ul: ({ node, ...props }) => (
+                                  <ul className="my-3 space-y-2 list-disc list-outside pl-6 marker:text-theme-accent text-[16px] text-[var(--text)]/90 font-sans leading-[1.7]" {...props} />
+                                ),
+                                ol: ({ node, ...props }) => (
+                                  <ol className="my-3 space-y-2 list-decimal list-outside pl-6 marker:text-theme-accent marker:font-mono text-[16px] text-[var(--text)]/90 font-sans leading-[1.7]" {...props} />
+                                ),
+                                li: ({ node, ...props }) => (
+                                  <li className="pl-1 font-sans text-[16px] text-[var(--text)]/90 leading-[1.7] break-words" {...props} />
+                                ),
+                                strong: ({ node, ...props }) => (
+                                  <strong className="text-[var(--text)] font-semibold" {...props} />
+                                ),
+                                em: ({ node, ...props }) => (
+                                  <em className="text-[var(--text-dim)] italic" {...props} />
+                                ),
+                                blockquote: ({ node, ...props }) => (
+                                  <blockquote className="border-l-[3px] border-theme-accent/70 bg-theme-bg2 pl-4 pr-3 py-2.5 my-4 italic text-[var(--text)] text-[15px] font-sans rounded-[8px]" {...props} />
+                                ),
+                                code: ({ node, inline, className, children, ...props }: any) => {
+                                  const isInline = inline || (!className && typeof children === 'string' && !children.includes('\n'));
+                                  if (isInline) {
+                                    return (
+                                      <code
+                                        translate="no"
+                                        className="px-1.5 py-0.5 bg-theme-bg2 text-[#7dd3fc] border border-theme-border font-mono text-[13px] rounded-[4px] break-words notranslate"
+                                        {...props}
+                                      >
+                                        {children}
+                                      </code>
+                                    );
+                                  }
+                                  return (
+                                    <pre className="p-3.5 my-3.5 bg-theme-bg0 border border-theme-border rounded-[8px] text-[13px] font-mono text-[var(--text)] overflow-x-auto scrollbar-thin scrollbar-thumb-theme-border leading-relaxed">
+                                      <code translate="no" className="block notranslate" {...props}>{children}</code>
+                                    </pre>
+                                  );
+                                },
+                                a: ({ node, href, children, ...props }) => {
+                                  const safeHref = (href && !href.startsWith('file:') && !href.startsWith('file:///')) ? href : '#';
+                                  return (
+                                    <a
+                                      href={safeHref}
+                                      className="text-theme-accent hover:text-white underline underline-offset-[3px] font-sans text-[16px] break-words font-medium"
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      {...props}
+                                    >
+                                      {children}
+                                    </a>
+                                  );
+                                },
+                                img: ({ node, src, alt, ...props }) => {
+                                  const safeSrc = (src && !src.startsWith('file:') && !src.startsWith('file:///')) ? src : '';
+                                  if (!safeSrc) return null;
+                                  return <img src={safeSrc} alt={alt || ''} className="max-w-full my-3 border border-theme-border rounded-[8px] shadow-md" {...props} />;
+                                },
+                                hr: () => <hr className="my-5 border-theme-border" />
+                              }}
+                            >
+                              {versionMode === 'v1_draft' ? activeDraftContent : activeV2Content}
+                            </Markdown>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
               );
             })()}
@@ -1605,27 +1570,27 @@ Instructions:
               return (
               <div className="flex-1 min-h-0 flex flex-col gap-1.5 land:gap-1 desk:gap-2 font-mono min-w-0">
                 {/* Unified Header Bar: Portrait < sm shows compact stepper; sm+ shows DEV LOG AI CHAT badge + inline switcher on land: */}
-                <div className="shrink-0 flex items-center justify-between gap-2 p-2 land:p-1.5 desk:px-2.5 desk:py-1.5 bg-neutral-950 border border-editorial-border text-xs min-w-0">
+                <div className="shrink-0 flex items-center justify-between gap-2 p-2 land:p-1.5 desk:px-2.5 desk:py-1.5 bg-theme-bg0 border border-theme-border rounded-[8px] text-xs min-w-0">
                   {/* Portrait (< sm) target article stepper */}
                   <div className="flex sm:hidden items-center gap-1 min-w-0 flex-1">
                     <button
                       type="button"
                       onClick={() => stepChatPost(-1)}
-                      className="w-8 h-8 short:w-7 short:h-7 bg-neutral-900 border border-editorial-border text-editorial-muted hover:text-white flex items-center justify-center shrink-0 cursor-pointer touch-manipulation"
+                      className="w-8 h-8 short:w-7 short:h-7 bg-theme-bg2 border border-theme-border rounded-[6px] text-[var(--text-dim)] hover:text-white flex items-center justify-center shrink-0 cursor-pointer touch-manipulation"
                       aria-label={lang === 'en' ? 'Previous article' : 'Poprzedni artykuł'}
                     >
                       <ChevronLeft size={14} />
                     </button>
                     <div className="min-w-0 flex-1 px-1 flex items-center gap-1">
-                      <span className="text-[10px] text-cyan-400 font-bold shrink-0">#{selectedPost?.id}</span>
-                      <span className="text-[10.5px] text-white font-bold truncate">
+                      <span className="text-[11px] text-theme-accent font-bold shrink-0">#{selectedPost?.id}</span>
+                      <span className="text-[11px] text-white font-bold truncate">
                         {selectedPost ? (lang === 'en' ? selectedPost.titleEn : selectedPost.titlePl) : ''}
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={() => stepChatPost(1)}
-                      className="w-8 h-8 short:w-7 short:h-7 bg-neutral-900 border border-editorial-border text-editorial-muted hover:text-white flex items-center justify-center shrink-0 cursor-pointer touch-manipulation"
+                      className="w-8 h-8 short:w-7 short:h-7 bg-theme-bg2 border border-theme-border rounded-[6px] text-[var(--text-dim)] hover:text-white flex items-center justify-center shrink-0 cursor-pointer touch-manipulation"
                       aria-label={lang === 'en' ? 'Next article' : 'Następny artykuł'}
                     >
                       <ChevronRight size={14} />
@@ -1633,33 +1598,33 @@ Instructions:
                   </div>
 
                   {/* Unified sm+ AI Chat Status Badge (compact on land:, full on desk+) */}
-                  <div className="hidden sm:flex items-center gap-2 text-cyan-300 font-bold text-[11px] shrink-0">
-                    <Terminal size={13} className="text-cyan-400 shrink-0" />
+                  <div className="hidden sm:flex items-center gap-2 text-[#e9d5ff] font-bold text-[11px] shrink-0">
+                    <Terminal size={13} className="text-[#c084fc] shrink-0" />
                     <span className="desk:hidden">DEV LOG AI CHAT</span>
                     <span className="hidden desk:inline">DEV LOG AI CHAT ASSISTANT</span>
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#34d399] shrink-0" />
                   </div>
 
                   {/* Compact inline article switcher on mobile landscape (land:) since tall slider is hidden below desk: */}
-                  <div className="hidden land:flex desk:hidden items-center gap-1 min-w-0 flex-1 max-w-xs mx-1 px-1.5 py-0.5 bg-neutral-900/80 border border-editorial-border/80">
+                  <div className="hidden land:flex desk:hidden items-center gap-1 min-w-0 flex-1 max-w-xs mx-1 px-1.5 py-0.5 bg-theme-bg2 border border-theme-border rounded-[6px]">
                     <button
                       type="button"
                       onClick={() => stepChatPost(-1)}
-                      className="w-6 h-6 bg-neutral-950 border border-editorial-border text-editorial-muted hover:text-white flex items-center justify-center shrink-0 cursor-pointer touch-manipulation"
+                      className="w-6 h-6 bg-theme-bg0 border border-theme-border rounded-[6px] text-[var(--text-dim)] hover:text-white flex items-center justify-center shrink-0 cursor-pointer touch-manipulation"
                       aria-label={lang === 'en' ? 'Previous article' : 'Poprzedni artykuł'}
                     >
                       <ChevronLeft size={12} />
                     </button>
                     <div className="min-w-0 flex-1 px-1 flex items-center gap-1">
-                      <span className="text-[10px] text-cyan-400 font-bold shrink-0">#{selectedPost?.id}</span>
-                      <span className="text-[10px] text-white font-bold truncate">
+                      <span className="text-[11px] text-theme-accent font-bold shrink-0">#{selectedPost?.id}</span>
+                      <span className="text-[11px] text-white font-bold truncate">
                         {selectedPost ? (lang === 'en' ? selectedPost.titleEn : selectedPost.titlePl) : ''}
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={() => stepChatPost(1)}
-                      className="w-6 h-6 bg-neutral-950 border border-editorial-border text-editorial-muted hover:text-white flex items-center justify-center shrink-0 cursor-pointer touch-manipulation"
+                      className="w-6 h-6 bg-theme-bg0 border border-theme-border rounded-[6px] text-[var(--text-dim)] hover:text-white flex items-center justify-center shrink-0 cursor-pointer touch-manipulation"
                       aria-label={lang === 'en' ? 'Next article' : 'Następny artykuł'}
                     >
                       <ChevronRight size={12} />
@@ -1671,14 +1636,14 @@ Instructions:
                     <button
                       type="button"
                       onClick={() => setShowApiKeyConfig(prev => !prev)}
-                      className={`min-h-[36px] land:min-h-[28px] desk:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1 land:py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider border transition-all cursor-pointer touch-manipulation ${
+                      className={`min-h-[36px] land:min-h-[28px] desk:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1 land:py-0.5 text-[11px] font-mono font-bold uppercase tracking-wider border rounded-[6px] transition-all cursor-pointer touch-manipulation ${
                         localApiKey
                           ? `${savedProvider.badgeClass} hover:brightness-110`
-                          : 'bg-neutral-900 border-editorial-border text-editorial-muted hover:text-white hover:border-cyan-400'
+                          : 'bg-theme-bg2 border-theme-border text-[var(--text-dim)] hover:text-white hover:border-theme-accent'
                       }`}
                       title={lang === 'en' ? 'Configure Google Gemini or Local PC Engine (Ollama / LM Studio)' : 'Skonfiguruj Google Gemini lub Silnik Lokalny PC (Ollama / LM Studio)'}
                     >
-                      <Key size={11} className={localApiKey ? savedProvider.textClass : 'text-cyan-400'} />
+                      <Key size={11} className={localApiKey ? savedProvider.textClass : 'text-theme-accent'} />
                       <span className="hidden sm:inline">
                         {localApiKey
                           ? `${savedProvider.shortName}: ${activeModel ? activeModel.split('-')[0].toUpperCase() : 'ACTIVE'}`
@@ -1706,7 +1671,7 @@ Instructions:
                           }
                         ]);
                       }}
-                      className="min-h-[36px] land:min-h-[28px] desk:min-h-0 px-2 desk:px-2.5 py-1 land:py-0.5 text-[10px] text-editorial-muted hover:text-white bg-neutral-900 border border-editorial-border hover:border-neutral-700 transition-all cursor-pointer touch-manipulation"
+                      className="min-h-[36px] land:min-h-[28px] desk:min-h-0 px-2 desk:px-2.5 py-1 land:py-0.5 text-[11px] text-[var(--text-dim)] hover:text-white bg-theme-bg2 border border-theme-border rounded-[6px] hover:border-theme-accent/60 transition-all cursor-pointer touch-manipulation"
                       title={lang === 'en' ? 'Clear chat history' : 'Wyczyść historię czatu'}
                     >
                       {lang === 'en' ? 'Clear' : 'Wyczyść'}
@@ -1716,16 +1681,16 @@ Instructions:
 
                 {/* Collapsible Local & Google AI Configuration Box (scrollable so it fits mobile screens) */}
                 {showApiKeyConfig && (
-                  <div className="shrink-0 max-h-[48dvh] short:max-h-[55dvh] overflow-y-auto modal-scroll-safe p-3 desk:p-3.5 short:p-2 bg-neutral-950 border border-cyan-500/60 space-y-3 animate-fadeIn text-xs font-sans scrollbar-thin scrollbar-thumb-neutral-800">
-                    <div className="flex items-start justify-between gap-2 border-b border-editorial-border/60 pb-2">
-                      <div className="flex items-center gap-2 text-cyan-300 font-mono font-bold uppercase text-[11px]">
+                  <div className="shrink-0 max-h-[48dvh] short:max-h-[55dvh] overflow-y-auto modal-scroll-safe p-3 desk:p-3.5 short:p-2 bg-theme-bg0 border border-theme-accent/50 rounded-[8px] space-y-3 animate-fadeIn text-xs font-sans scrollbar-thin scrollbar-thumb-theme-border">
+                    <div className="flex items-start justify-between gap-2 border-b border-theme-border pb-2">
+                      <div className="flex items-center gap-2 text-theme-accent font-mono font-bold uppercase text-[11px]">
                         <ShieldCheck size={14} className="text-emerald-400 shrink-0" />
                         <span>{lang === 'en' ? 'AI Engine Selection (Google AI Studio & Local PC)' : 'Wybór Silnika AI (Google AI Studio i Lokalny PC)'}</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => setShowApiKeyConfig(false)}
-                        className="text-editorial-muted hover:text-white text-[12px] font-mono px-1 py-0.5"
+                        className="text-[var(--text-dim)] hover:text-white text-[12px] font-mono px-1 py-0.5"
                       >
                         ✕
                       </button>
@@ -1733,10 +1698,10 @@ Instructions:
 
                     {/* Engine Selection Pills */}
                     <div className="space-y-1.5">
-                      <div className="text-[10px] font-mono uppercase font-bold text-editorial-muted">
+                      <div className="text-[11px] font-mono uppercase font-bold text-[var(--text-dim)]">
                         {lang === 'en' ? '1. Select Engine:' : '1. Wybierz Silnik AI:'}
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[10.5px]">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
                         {(['gemini', 'ollama', 'lmstudio', 'custom'] as AIProviderId[]).map((provId) => {
                           const conf = PROVIDERS_CONFIG[provId];
                           const isSelected = (effectiveProviderInfo.id === provId && selectedProviderId === 'unknown') || selectedProviderId === provId;
@@ -1762,13 +1727,13 @@ Instructions:
                               }}
                               className={`p-2.5 text-left border transition-all cursor-pointer flex items-center justify-between gap-2 ${
                                 isSelected
-                                  ? `${conf.borderClass} ${conf.bgClass} text-white font-bold ring-1 ring-cyan-400`
-                                  : 'bg-neutral-900/60 border-editorial-border/60 text-editorial-muted hover:text-white hover:border-editorial-border'
+                                  ? `${conf.borderClass} ${conf.bgClass} text-white font-bold ring-1 ring-theme-accent`
+                                  : 'bg-theme-bg2/80 border-theme-border text-[var(--text-dim)] hover:text-white hover:border-theme-accent/60'
                               }`}
                             >
                               <div className="flex flex-col min-w-0">
                                 <span className="truncate font-bold text-xs">{lang === 'en' ? conf.shortNameEn : conf.shortNamePl}</span>
-                                <span className="text-[9.5px] text-editorial-muted truncate">
+                                <span className="text-[11px] text-[var(--text-dim)] truncate">
                                   {conf.isLocal 
                                     ? (lang === 'en' ? 'Local PC / Server ($0)' : 'Lokalny PC / Serwer (0 zł)') 
                                     : (lang === 'en' ? 'Google AI Studio (Cloud)' : 'Google AI Studio (Chmura)')}
@@ -1784,10 +1749,10 @@ Instructions:
                     {/* Provider Details & Model Selector */}
                     <div className={`p-2.5 border text-xs font-mono space-y-2.5 ${effectiveProviderInfo.bgClass} ${effectiveProviderInfo.borderClass}`}>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-white font-bold uppercase text-[10.5px]">
+                        <span className="text-white font-bold uppercase text-[11px]">
                           {lang === 'en' ? effectiveProviderInfo.nameEn : effectiveProviderInfo.namePl}
                         </span>
-                        <span className="text-[9.5px] text-editorial-muted">
+                        <span className="text-[11px] text-[var(--text-dim)]">
                           {effectiveProviderInfo.requiresKey === false 
                             ? (lang === 'en' ? '• Local Engine (No Key Required)' : '• Silnik Lokalny (Bez Klucza)') 
                             : (lang === 'en' ? '• Requires Google AI Key' : '• Wymaga Klucza Google AI')}
@@ -1796,19 +1761,19 @@ Instructions:
 
                       {/* HTTPS Mixed Content Notice for Local Engines */}
                       {effectiveProviderInfo.isLocal && typeof window !== 'undefined' && window.location.protocol === 'https:' && (
-                        <div className="p-2 bg-amber-950/40 border border-amber-600/60 text-amber-300 text-[10px] font-sans leading-relaxed">
+                        <div className="p-2 bg-amber-950/40 border border-amber-600/60 text-amber-300 text-[11px] font-sans leading-relaxed">
                           <span>{lang === 'en' ? '⚠️ On GitHub Pages (HTTPS), browsers block direct requests to http://localhost. Run locally via "npm run dev" or use Gemini.' : '⚠️ Na GitHub Pages (HTTPS) przeglądarka blokuje połączenia do http://localhost. Uruchom "npm run dev" lokalnie lub użyj Gemini.'}</span>
                         </div>
                       )}
 
                       {/* Model Input - Quick-select pills + editable model name */}
-                      <div className="pt-1.5 border-t border-editorial-border/40 space-y-1.5">
-                        <label className="text-[9.5px] text-editorial-muted uppercase font-bold flex items-center justify-between gap-2 flex-wrap">
+                      <div className="pt-1.5 border-t border-theme-border space-y-1.5">
+                        <label className="text-[11px] text-[var(--text-dim)] uppercase font-bold flex items-center justify-between gap-2 flex-wrap">
                           <span>{lang === 'en' ? 'Model Selection:' : 'Wybór Modelu:'}</span>
-                          <span className="text-[8.5px] text-editorial-muted font-mono lowercase">
+                          <span className="text-[11px] text-[var(--text-dim)] font-mono lowercase">
                             {effectiveProviderInfo.id === 'custom' || effectiveProviderInfo.isLocal
                               ? 'np. llama3.2, deepseek-r1:8b, local-model'
-                              : 'gemini-3.1-flash-lite (default), gemini-3.5-flash-lite, gemini-3.8-flash, gemini-4-hydrogen, gemini-4-argon, gemini-4-carbon'}
+                              : 'gemini-3.1-flash-lite (default), gemini-3.5-flash-lite, gemini-3.8-flash, gemini-4-hydrogen, gemini-4-neon, gemini-4-argon, gemini-4-carbon'}
                           </span>
                         </label>
                         {effectiveProviderInfo.availableModels?.length > 0 && (
@@ -1822,22 +1787,22 @@ Instructions:
                                   key={m.id}
                                   type="button"
                                   onClick={() => setSelectedModel(m.id)}
-                                  className={`px-2 py-1 text-[10px] font-mono border transition-all cursor-pointer flex items-center gap-1.5 ${
+                                  className={`px-2 py-1 text-[11px] font-mono border transition-all cursor-pointer flex items-center gap-1.5 ${
                                     isCurrent
-                                      ? 'bg-sky-950/90 border-sky-400 text-sky-200 font-bold'
-                                      : 'bg-neutral-900 border-editorial-border text-neutral-300 hover:text-white hover:border-neutral-500'
+                                      ? 'bg-theme-bg3 border-theme-accent text-[var(--text)] font-bold'
+                                      : 'bg-theme-bg2 border-theme-border text-[var(--text-dim)] hover:text-white hover:border-theme-accent/60'
                                   }`}
                                 >
                                   <span>{lang === 'en' ? m.labelEn : m.labelPl}</span>
                                   {badgeLabel && (
-                                    <span className={`px-1 py-0.2 text-[8px] uppercase border ${
+                                    <span className={`px-1 py-0.2 text-[11px] uppercase border ${
                                       m.badge === 'Default'
                                         ? 'border-cyan-400/70 text-cyan-300 bg-cyan-950/60'
                                         : m.badge?.includes('Paid')
                                         ? 'border-amber-500/60 text-amber-300 bg-amber-950/40'
                                         : m.badge?.includes('New')
                                         ? 'border-emerald-500/60 text-emerald-300 bg-emerald-950/40'
-                                        : 'border-white/15 text-neutral-300 bg-black/30'
+                                        : 'border-theme-border text-[var(--text)]/90 bg-theme-bg0'
                                     }`}>
                                       {badgeLabel}
                                     </span>
@@ -1852,16 +1817,16 @@ Instructions:
                           value={selectedModel || (effectiveProviderInfo.isLocal ? 'llama3.2' : 'gemini-3.1-flash-lite')}
                           onChange={(e) => setSelectedModel(e.target.value)}
                           placeholder={effectiveProviderInfo.isLocal ? 'llama3.2' : 'gemini-3.1-flash-lite'}
-                          className="w-full bg-neutral-900 border border-editorial-border text-white text-xs px-2.5 py-1.5 font-mono focus:outline-none focus:border-cyan-400 placeholder:text-neutral-600"
+                          className="w-full bg-theme-bg2 border border-theme-border text-white text-xs px-2.5 py-1.5 font-mono focus:outline-none focus:border-theme-accent placeholder:text-[var(--text-dim)]/70"
                         />
                       </div>
 
                       {/* Base URL for Custom Engine */}
                       {effectiveProviderInfo.isLocal && (
-                        <div className="pt-1.5 border-t border-editorial-border/40 space-y-1">
-                          <label className="text-[9.5px] text-editorial-muted uppercase font-bold flex items-center justify-between">
+                        <div className="pt-1.5 border-t border-theme-border space-y-1">
+                          <label className="text-[11px] text-[var(--text-dim)] uppercase font-bold flex items-center justify-between">
                             <span>{lang === 'en' ? 'Endpoint Base URL:' : 'Adres Endpointu:'}</span>
-                            <span className="text-[8.5px] text-editorial-muted font-mono">
+                            <span className="text-[11px] text-[var(--text-dim)] font-mono">
                               (np. http://localhost:11434/v1 lub http://localhost:1234/v1)
                             </span>
                           </label>
@@ -1870,7 +1835,7 @@ Instructions:
                             value={customBaseUrl}
                             onChange={(e) => setCustomBaseUrl(e.target.value)}
                             placeholder="http://localhost:11434/v1"
-                            className="w-full bg-neutral-900 border border-editorial-border px-2.5 py-1.5 text-xs font-mono text-white placeholder-neutral-600 focus:outline-none focus:border-cyan-400"
+                            className="w-full bg-theme-bg2 border border-theme-border px-2.5 py-1.5 text-xs font-mono text-white placeholder-[var(--text-dim)]/70 focus:outline-none focus:border-theme-accent"
                           />
                         </div>
                       )}
@@ -1878,7 +1843,7 @@ Instructions:
 
                     {/* Key Input */}
                     <div className="space-y-1.5">
-                      <label className="text-[10px] font-mono uppercase font-bold text-editorial-muted block">
+                      <label className="text-[11px] font-mono uppercase font-bold text-[var(--text-dim)] block">
                         {lang === 'en' ? 'API Key (Optional for Custom Host / Required for Gemini):' : 'Klucz API (Opcjonalny dla Własnego Hosta / Wymagany dla Gemini):'}
                       </label>
                       <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
@@ -1892,12 +1857,12 @@ Instructions:
                                 ? (lang === 'en' ? 'Optional (Local Engine)' : 'Opcjonalny (Silnik Lokalny)')
                                 : (lang === 'en' ? effectiveProviderInfo.placeholderEn : effectiveProviderInfo.placeholderPl)
                             }
-                            className="w-full bg-neutral-900 border border-editorial-border p-1.5 pr-8 text-xs font-mono text-white placeholder-neutral-600 focus:outline-none focus:border-cyan-400"
+                            className="w-full bg-theme-bg2 border border-theme-border p-1.5 pr-8 text-xs font-mono text-white placeholder-[var(--text-dim)]/70 focus:outline-none focus:border-theme-accent"
                           />
                           <button
                             type="button"
                             onClick={() => setShowKeySecret(prev => !prev)}
-                            className="absolute right-1.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white p-1"
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[var(--text-dim)] hover:text-white p-1"
                           >
                             {showKeySecret ? <EyeOff size={12} /> : <Eye size={12} />}
                           </button>
@@ -1907,7 +1872,7 @@ Instructions:
                           type="button"
                           disabled={isCheckingKey}
                           onClick={() => handleCheckApiKeyQuota()}
-                          className="px-2.5 py-1.5 bg-sky-950/80 border border-sky-500/70 text-sky-200 font-mono font-bold text-xs uppercase hover:bg-sky-900 flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap disabled:opacity-50"
+                          className="px-2.5 py-1.5 bg-theme-bg2 border border-theme-accent/60 text-theme-accent font-mono font-bold text-xs uppercase hover:bg-theme-bg3 flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap disabled:opacity-50"
                         >
                           <Sparkles size={12} className={isCheckingKey ? 'animate-spin' : ''} />
                           <span>{isCheckingKey ? (lang === 'en' ? 'Checking...' : 'Sprawdzam...') : (lang === 'en' ? 'Check Quota' : 'Limity')}</span>
@@ -1916,7 +1881,7 @@ Instructions:
                         <button
                           type="button"
                           onClick={handleSaveApiKey}
-                          className="px-3 py-1.5 bg-cyan-400 text-neutral-950 font-mono font-bold text-xs uppercase tracking-wider hover:brightness-110 flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
+                          className="px-3 py-1.5 bg-theme-accent text-[#041428] font-mono font-bold text-xs uppercase tracking-wider hover:brightness-110 flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
                         >
                           <Save size={12} />
                           <span>{lang === 'en' ? 'Save' : 'Zapisz'}</span>
@@ -1936,20 +1901,20 @@ Instructions:
                       </div>
 
                       {/* Token Quota & Output Tokens Controls */}
-                      <div className="p-2.5 bg-neutral-900/70 border border-editorial-border space-y-2 text-[10px] font-mono">
+                      <div className="p-2.5 bg-theme-bg2/80 border border-theme-border space-y-2 text-[11px] font-mono">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-cyan-300 font-bold uppercase">
+                          <span className="text-theme-accent font-bold uppercase">
                             {lang === 'en' ? 'Quota & Tokens:' : 'Quota i Limity Tokenów:'}
                           </span>
                           <div className="flex items-center gap-2">
-                            <span className="text-neutral-300">
+                            <span className="text-[var(--text)]/90">
                               {lang === 'en' ? 'Used:' : 'Zużyto:'} <strong className="text-white">{tokensUsedSession.toLocaleString()}</strong>
                               {sessionTokenLimitInput.trim() ? ` / ${Number(sessionTokenLimitInput).toLocaleString()} tok` : ' tok'}
                             </span>
                             <button
                               type="button"
                               onClick={() => { resetSessionTokensUsed(); setTokensUsedSession(0); }}
-                              className="px-1.5 py-0.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-300 text-[9px] uppercase cursor-pointer"
+                              className="px-1.5 py-0.5 bg-theme-bg0 hover:bg-theme-bg3 border border-theme-border text-[var(--text)]/90 text-[11px] uppercase cursor-pointer"
                             >
                               {lang === 'en' ? 'Reset' : 'Resetuj'}
                             </button>
@@ -1957,7 +1922,7 @@ Instructions:
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <div>
-                            <label className="text-[9px] text-editorial-muted uppercase block mb-0.5">
+                            <label className="text-[11px] text-[var(--text-dim)] uppercase block mb-0.5">
                               {lang === 'en' ? 'Session Token Limit:' : 'Limit tokenów sesji:'}
                             </label>
                             <input
@@ -1971,11 +1936,11 @@ Instructions:
                                 setSessionTokenLimit(v && v > 0 ? v : null);
                               }}
                               placeholder={lang === 'en' ? 'Unlimited (e.g. 50000)' : 'Bez limitu (np. 50000)'}
-                              className="w-full bg-neutral-950 border border-editorial-border px-2 py-1 text-xs text-white placeholder-neutral-600 focus:outline-none focus:border-cyan-400"
+                              className="w-full bg-theme-bg0 border border-theme-border px-2 py-1 text-xs text-white placeholder-[var(--text-dim)]/70 focus:outline-none focus:border-theme-accent"
                             />
                           </div>
                           <div>
-                            <label className="text-[9px] text-editorial-muted uppercase block mb-0.5">
+                            <label className="text-[11px] text-[var(--text-dim)] uppercase block mb-0.5">
                               {lang === 'en' ? 'Max Output Tokens:' : 'Maks. tokenów odpowiedzi:'}
                             </label>
                             <input
@@ -1990,7 +1955,7 @@ Instructions:
                                 setMaxOutputTokens(v && v > 0 ? v : null);
                               }}
                               placeholder={lang === 'en' ? 'Default (e.g. 2048)' : 'Domyślny (np. 2048)'}
-                              className="w-full bg-neutral-950 border border-editorial-border px-2 py-1 text-xs text-white placeholder-neutral-600 focus:outline-none focus:border-cyan-400"
+                              className="w-full bg-theme-bg0 border border-theme-border px-2 py-1 text-xs text-white placeholder-[var(--text-dim)]/70 focus:outline-none focus:border-theme-accent"
                             />
                           </div>
                         </div>
@@ -1999,7 +1964,7 @@ Instructions:
                           const displayQuota = localizeQuotaCheckStatus(quotaCheckStatus, lang);
                           if (!displayQuota) return null;
                           return (
-                            <div className={`p-2 border text-[10px] font-sans space-y-0.5 ${
+                            <div className={`p-2 border text-[11px] font-sans space-y-0.5 ${
                               displayQuota.valid
                                 ? 'bg-emerald-950/30 border-emerald-500/60 text-emerald-200'
                                 : displayQuota.status === 'quota_exhausted'
@@ -2012,7 +1977,7 @@ Instructions:
                               </div>
                               {displayQuota.message && <div>{displayQuota.message}</div>}
                               {displayQuota.quotaInfo && (
-                                <div className="font-mono text-[9px] text-neutral-300">
+                                <div className="font-mono text-[11px] text-[var(--text)]/90">
                                   RPM: {displayQuota.quotaInfo.rpm} • TPM: {displayQuota.quotaInfo.tpm}
                                 </div>
                               )}
@@ -2022,7 +1987,7 @@ Instructions:
                       </div>
 
                       {keyStatusFeedback && (
-                        <div className="p-1.5 bg-cyan-950/80 border border-cyan-400 text-cyan-300 font-mono text-[9.5px]">
+                        <div className="p-1.5 bg-theme-accent/15 border border-theme-accent text-theme-accent font-mono text-[11px]">
                           {keyStatusFeedback}
                         </div>
                       )}
@@ -2031,8 +1996,8 @@ Instructions:
                 )}
 
                 {/* Compact 1-row Article Selector Bar in Chat Tab (Desktop desk+ only; saves vertical space for chat stream) */}
-                <div className="hidden desk:flex items-center gap-2 shrink-0 bg-neutral-900/60 border border-editorial-border px-2.5 py-1.5 text-xs min-w-0">
-                  <span className="text-editorial-muted text-[10px] uppercase font-bold tracking-wider shrink-0">
+                <div className="hidden desk:flex items-center gap-2 shrink-0 bg-theme-bg2 border border-theme-border rounded-[8px] px-2.5 py-1.5 text-xs min-w-0">
+                  <span className="text-[var(--text-dim)] text-[11px] uppercase font-bold tracking-wider shrink-0">
                     {lang === 'en' ? 'Target:' : 'Artykuł:'}
                   </span>
 
@@ -2050,13 +2015,13 @@ Instructions:
                           data-chat-article-id={p.id}
                           onClick={() => setSelectedPostId(p.id)}
                           title={pTitle}
-                          className={`shrink-0 max-w-[230px] px-2 py-1 border text-[10.5px] font-mono transition-all cursor-pointer flex items-center gap-1.5 ${
+                          className={`shrink-0 max-w-[230px] px-2 py-1 border rounded-[6px] text-[11px] font-mono transition-all cursor-pointer flex items-center gap-1.5 ${
                             isSelected
-                              ? 'bg-[#0A1624] border-cyan-400 text-white font-bold shadow-sm shadow-cyan-400/15'
-                              : 'bg-neutral-950/80 border-editorial-border text-zinc-400 hover:text-white hover:border-neutral-600'
+                              ? 'bg-[#c084fc]/[0.15] border-[#c084fc]/75 text-[#f3e8ff] font-bold'
+                              : 'bg-theme-bg0 border-theme-border text-[var(--text-dim)] hover:text-white hover:border-theme-accent/60'
                           }`}
                         >
-                          <span className={`font-bold shrink-0 ${isSelected ? 'text-cyan-300' : 'text-neutral-500'}`}>
+                          <span className={`font-bold shrink-0 ${isSelected ? 'text-[#c084fc]' : 'text-[var(--text-dim)]/85'}`}>
                             #{p.id}
                           </span>
                           <span className="truncate">{pTitle}</span>
@@ -2068,16 +2033,16 @@ Instructions:
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
-                      onClick={() => handleScrollSlider('left', true)}
-                      className="p-1 bg-neutral-950 hover:bg-neutral-800 border border-editorial-border hover:border-cyan-400 text-editorial-muted hover:text-white transition-all cursor-pointer"
+                      onClick={() => handleScrollSlider('left')}
+                      className="p-1 bg-theme-bg0 hover:bg-theme-bg3 border border-theme-border rounded-[6px] hover:border-theme-accent text-[var(--text-dim)] hover:text-white transition-all cursor-pointer"
                       title={lang === 'en' ? 'Scroll left' : 'Przewiń w lewo'}
                     >
                       <ChevronLeft size={12} />
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleScrollSlider('right', true)}
-                      className="p-1 bg-neutral-950 hover:bg-neutral-800 border border-editorial-border hover:border-cyan-400 text-editorial-muted hover:text-white transition-all cursor-pointer"
+                      onClick={() => handleScrollSlider('right')}
+                      className="p-1 bg-theme-bg0 hover:bg-theme-bg3 border border-theme-border rounded-[6px] hover:border-theme-accent text-[var(--text-dim)] hover:text-white transition-all cursor-pointer"
                       title={lang === 'en' ? 'Scroll right' : 'Przewiń w prawo'}
                     >
                       <ChevronRight size={12} />
@@ -2085,7 +2050,7 @@ Instructions:
                   </div>
                 </div>
 
-                {/* Single-row horizontal quick-action strip (clean icons, zero multi-row bloat) */}
+                {/* Single-row horizontal quick-action strip (neutral outline chips) */}
                 <div className="shrink-0 flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none font-mono text-xs min-w-0">
                   <button
                     type="button"
@@ -2095,9 +2060,9 @@ Instructions:
                         : `Przeprowadź krytyczną analizę i polemikę do poniższego tekstu lub kodu:\n\n> [TUTAJ WKLEJ DOWOLNY TEKST LUB KOD]\n\nZ czym się zgadzasz, z czym polemizujesz (jakie są braki techniczne/ryzyka) i co należy poprawić?`
                       );
                     }}
-                    className="min-h-[36px] land:min-h-[28px] desk:min-h-0 px-2.5 py-1 land:py-0.5 bg-emerald-950/60 hover:bg-emerald-900 border border-emerald-500/80 hover:border-emerald-300 text-emerald-200 text-[10px] desk:text-[11px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 rounded-none flex items-center gap-1.5 touch-manipulation"
+                    className="min-h-[36px] land:min-h-[28px] desk:min-h-0 px-2.5 py-1 land:py-0.5 bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text)] text-[11px] font-mono font-semibold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 rounded-[6px] flex items-center gap-1.5 touch-manipulation"
                   >
-                    <FileText size={11} className="text-emerald-400 shrink-0" />
+                    <FileText size={11} className="text-[var(--text-dim)] shrink-0" />
                     <span>{lang === 'en' ? 'Paste Text' : 'Wklej tekst'}</span>
                   </button>
                   <button
@@ -2106,9 +2071,9 @@ Instructions:
                       ? 'Let us debate this article critically. State what is technically solid (Agree), what claims or code snippets you disagree with or see as risky/oversimplified (Disagree), and what should be improved.'
                       : 'Podyskutujmy krytycznie o tym artykule. Napisz z czym się zgadzasz, z czym się nie zgadzasz lub co jest zbyt uproszczone/ryzykowne (w tym w kodzie i liczbach) oraz co warto poprawić.'
                     )}
-                    className="min-h-[36px] land:min-h-[28px] desk:min-h-0 px-2.5 py-1 land:py-0.5 bg-rose-950/60 hover:bg-rose-900 border border-rose-500/80 hover:border-rose-300 text-rose-200 text-[10px] desk:text-[11px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 rounded-none flex items-center gap-1.5 touch-manipulation"
+                    className="min-h-[36px] land:min-h-[28px] desk:min-h-0 px-2.5 py-1 land:py-0.5 bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text)] text-[11px] font-mono font-semibold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 rounded-[6px] flex items-center gap-1.5 touch-manipulation"
                   >
-                    <GitCompare size={11} className="text-rose-400 shrink-0" />
+                    <GitCompare size={11} className="text-[var(--text-dim)] shrink-0" />
                     <span>{lang === 'en' ? 'Agree vs Disagree' : 'Za i Przeciw'}</span>
                   </button>
                   <button
@@ -2117,10 +2082,10 @@ Instructions:
                       ? 'Compare v1.0 Raw Draft vs v2.0 AI in detail. Show what was in the original raw notes vs what paragraphs, code snippets, or metrics were added only in v2.0.'
                       : 'Porównaj szczegółowo surowy szkic v1.0 Raw z wersją v2.0. Wskaż dokładnie co pochodzi z surowego Raw v1.0, a co zostało dopisane lub rozszerzone dopiero w v2.0.'
                     )}
-                    className="min-h-[36px] land:min-h-[28px] desk:min-h-0 px-2.5 py-1 land:py-0.5 bg-amber-950/60 hover:bg-amber-900 border border-amber-600/80 hover:border-amber-400 text-amber-200 text-[10px] desk:text-[11px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 rounded-none flex items-center gap-1.5 touch-manipulation"
+                    className="min-h-[36px] land:min-h-[28px] desk:min-h-0 px-2.5 py-1 land:py-0.5 bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text)] text-[11px] font-mono font-semibold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 rounded-[6px] flex items-center gap-1.5 touch-manipulation"
                   >
-                    <Search size={11} className="text-amber-400 shrink-0" />
-                    <span>{lang === 'en' ? 'Raw vs v2.0' : 'Raw vs v2.0'}</span>
+                    <Search size={11} className="text-[var(--text-dim)] shrink-0" />
+                    <span>Raw vs v2.0</span>
                   </button>
                   <button
                     type="button"
@@ -2128,41 +2093,41 @@ Instructions:
                       ? 'Audit readability and code quality: rewrite unclear parts simply and list concrete code/architecture improvements.'
                       : 'Sprawdź czytelność i jakość kodu: uprość trudne do rozczytania fragmenty i podaj konkretne poprawki do wdrożenia.'
                     )}
-                    className="min-h-[36px] land:min-h-[28px] desk:min-h-0 px-2.5 py-1 land:py-0.5 bg-fuchsia-950/60 hover:bg-fuchsia-900 border border-fuchsia-700/80 hover:border-fuchsia-400 text-fuchsia-300 text-[10px] desk:text-[11px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 rounded-none flex items-center gap-1.5 touch-manipulation"
+                    className="min-h-[36px] land:min-h-[28px] desk:min-h-0 px-2.5 py-1 land:py-0.5 bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text)] text-[11px] font-mono font-semibold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 rounded-[6px] flex items-center gap-1.5 touch-manipulation"
                   >
-                    <Sparkles size={11} className="text-fuchsia-400 shrink-0" />
+                    <Sparkles size={11} className="text-[#c084fc] shrink-0" />
                     <span>{lang === 'en' ? 'Clarify' : 'Uprość'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleSendMessage(lang === 'en' ? 'Extract code snippets and technical commands.' : 'Wyciągnij fragmenty kodu i komendy techniczne.')}
-                    className="min-h-[36px] land:min-h-[28px] desk:min-h-0 px-2.5 py-1 land:py-0.5 bg-neutral-900 hover:bg-neutral-800 border border-editorial-border hover:border-emerald-400 text-emerald-300 text-[10px] desk:text-[11px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 rounded-none flex items-center gap-1.5 touch-manipulation"
+                    className="min-h-[36px] land:min-h-[28px] desk:min-h-0 px-2.5 py-1 land:py-0.5 bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text)] text-[11px] font-mono font-semibold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 rounded-[6px] flex items-center gap-1.5 touch-manipulation"
                   >
-                    <Terminal size={11} className="text-emerald-400 shrink-0" />
+                    <Terminal size={11} className="text-[var(--text-dim)] shrink-0" />
                     <span>{lang === 'en' ? 'Code Snippets' : 'Kod'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleSendMessage(lang === 'en' ? 'Summarize key takeaways of this article.' : 'Podsumuj kluczowe wnioski z tego artykułu.')}
-                    className="min-h-[36px] land:min-h-[28px] desk:min-h-0 px-2.5 py-1 land:py-0.5 bg-neutral-900 hover:bg-neutral-800 border border-editorial-border hover:border-cyan-400 text-cyan-300 text-[10px] desk:text-[11px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 rounded-none flex items-center gap-1.5 touch-manipulation"
+                    className="min-h-[36px] land:min-h-[28px] desk:min-h-0 px-2.5 py-1 land:py-0.5 bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text)] text-[11px] font-mono font-semibold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 rounded-[6px] flex items-center gap-1.5 touch-manipulation"
                   >
-                    <BookOpen size={11} className="text-cyan-400 shrink-0" />
+                    <BookOpen size={11} className="text-[var(--text-dim)] shrink-0" />
                     <span>{lang === 'en' ? 'Takeaways' : 'Wnioski'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleShowApiKeyGuideInBlog()}
-                    className="min-h-[36px] land:min-h-[28px] desk:min-h-0 px-2.5 py-1 land:py-0.5 bg-sky-950/70 hover:bg-sky-900 border border-sky-500 hover:border-sky-300 text-sky-200 text-[10px] desk:text-[11px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 rounded-none flex items-center gap-1.5 touch-manipulation"
+                    className="min-h-[36px] land:min-h-[28px] desk:min-h-0 px-2.5 py-1 land:py-0.5 bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text)] text-[11px] font-mono font-semibold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 rounded-[6px] flex items-center gap-1.5 touch-manipulation"
                   >
-                    <Key size={11} className="text-sky-300 shrink-0" />
+                    <Key size={11} className="text-[var(--text-dim)] shrink-0" />
                     <span>{lang === 'en' ? 'API Key' : 'Klucz API'}</span>
                   </button>
                 </div>
 
-                {/* Chat Stream Window: guaranteed readable height even with long pasted text */}
+                {/* Chat Stream Window */}
                 <div 
                   ref={chatContainerRef}
-                  className="relative z-0 flex-1 min-h-[150px] land:min-h-[84px] desk:min-h-[200px] bg-neutral-950 border border-editorial-border p-3 land:p-2 desk:p-3.5 overflow-y-auto modal-scroll-safe space-y-3 land:space-y-2 min-w-0 scrollbar-thin scrollbar-thumb-neutral-800"
+                  className="relative z-0 flex-1 min-h-[150px] land:min-h-[84px] desk:min-h-[200px] bg-theme-bg0 border border-theme-border rounded-[8px] p-3 land:p-2 desk:p-3.5 overflow-y-auto modal-scroll-safe space-y-3 land:space-y-2 min-w-0 scrollbar-thin scrollbar-thumb-theme-border"
                 >
                   {chatMessages.map(msg => (
                     <ChatMessageView
@@ -2182,18 +2147,22 @@ Instructions:
                   ))}
 
                   {isAiThinking && (
-                    <div className="flex items-center justify-between gap-2 p-2 bg-cyan-950/40 border border-cyan-500/50 text-cyan-400 text-[11px] font-mono animate-pulse">
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className="flex items-center justify-between gap-2 p-2 bg-theme-bg2 border border-theme-border-strong rounded-[8px] text-[#e9d5ff] text-[11px] font-mono"
+                    >
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <Bot size={13} className="shrink-0" />
+                        <Bot size={13} className="text-[#c084fc] shrink-0" />
                         <span className="truncate">{lang === 'en' ? 'AI is analyzing article...' : 'AI analizuje treść wpisu...'}</span>
                       </div>
                       <button
                         type="button"
                         onClick={handleStopAi}
-                        className="px-2.5 py-1 bg-red-950 hover:bg-red-900 border border-red-500 hover:border-red-400 text-red-300 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-sm"
+                        className="px-2.5 py-1 bg-theme-bg0 hover:bg-theme-bg3 border border-theme-border-strong hover:border-theme-accent text-[var(--text)] rounded-[6px] text-[11px] font-mono font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
                         title={lang === 'en' ? 'Stop AI analysis' : 'Zatrzymaj analizę AI'}
                       >
-                        <Square size={10} className="fill-red-300" />
+                        <Square size={10} className="fill-current" />
                         <span>{lang === 'en' ? 'Stop' : 'Zatrzymaj'}</span>
                       </button>
                     </div>
@@ -2214,7 +2183,7 @@ Instructions:
                   }}
                   className="shrink-0 relative z-10 min-w-0 pt-0.5"
                 >
-                  <div className="bg-neutral-950 border border-editorial-border focus-within:border-cyan-400 transition-colors flex flex-col min-w-0 shadow-sm">
+                  <div className="bg-theme-bg0 border border-theme-border focus-within:border-theme-accent rounded-[8px] overflow-hidden transition-colors flex flex-col min-w-0 shadow-sm">
                     <textarea
                       ref={chatTextareaRef}
                       value={inputQuery}
@@ -2236,30 +2205,30 @@ Instructions:
                               : 'Napisz lub wklej tekst do analizy...')
                       }
                       disabled={isAiThinking}
-                      className="w-full bg-transparent border-0 px-3 pt-2.5 pb-1.5 land:px-2.5 land:pt-1.5 land:pb-1 text-white text-xs font-mono placeholder-neutral-500 outline-none min-w-0 disabled:opacity-60 resize-none leading-relaxed scrollbar-thin scrollbar-thumb-neutral-800"
+                      className="w-full bg-transparent border-0 px-3 pt-2.5 pb-1.5 land:px-2.5 land:pt-1.5 land:pb-1 text-white text-xs font-mono placeholder-[var(--text-dim)]/70 outline-none min-w-0 disabled:opacity-60 resize-none leading-relaxed scrollbar-thin scrollbar-thumb-theme-border"
                     />
 
                     {/* Aligned Bottom Toolbar Inside Unified Frame */}
-                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 land:px-2 land:py-1 border-t border-editorial-border/50 bg-[#080B10]/80">
-                      <div className="flex items-center gap-2 min-w-0 text-[9.5px] font-mono text-neutral-500">
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 land:px-2 land:py-1 border-t border-theme-border bg-theme-bg2">
+                      <div className="flex items-center gap-2 min-w-0 text-[11px] font-mono text-[var(--text-dim)]">
                         <span className="hidden desk:inline truncate">
                           {lang === 'en' ? 'Enter = send · Shift+Enter = newline' : 'Enter = wyślij · Shift+Enter = nowa linia'}
                         </span>
-                        <span className="desk:hidden truncate text-[9px]">
+                        <span className="desk:hidden truncate text-[11px]">
                           {inputQuery.length === 0
                             ? (lang === 'en' ? 'Shift+Enter = newline' : 'Wpisz lub wklej tekst')
                             : `${inputQuery.length.toLocaleString()} ${lang === 'en' ? 'chars' : 'zn.'}`}
                         </span>
                         {inputQuery.length > 0 && (
                           <>
-                            <span className="hidden desk:inline text-cyan-400/80 font-semibold tabular-nums shrink-0">
+                            <span className="hidden desk:inline text-theme-accent/80 font-semibold tabular-nums shrink-0">
                               · {inputQuery.length.toLocaleString()} {lang === 'en' ? 'chars' : 'znaków'}
                             </span>
                             {!isAiThinking && (
                               <button
                                 type="button"
                                 onClick={() => setInputQuery('')}
-                                className="text-neutral-400 hover:text-rose-300 underline cursor-pointer shrink-0 uppercase text-[9px]"
+                                className="text-[var(--text-dim)] hover:text-white underline cursor-pointer shrink-0 uppercase text-[11px]"
                                 title={lang === 'en' ? 'Clear text' : 'Wyczyść tekst'}
                               >
                                 {lang === 'en' ? 'Clear' : 'Wyczyść'}
@@ -2273,17 +2242,17 @@ Instructions:
                         <button
                           type="button"
                           onClick={handleStopAi}
-                          className="h-8 land:h-7 px-3 desk:px-3.5 bg-red-950 hover:bg-red-900 border border-red-500 text-red-300 hover:text-white font-bold uppercase tracking-wider text-[10px] desk:text-[10.5px] flex items-center gap-1.5 transition-all cursor-pointer shrink-0 font-mono shadow-sm animate-pulse touch-manipulation"
+                          className="h-8 land:h-7 px-3 desk:px-3.5 bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border-strong hover:border-theme-accent text-[var(--text)] rounded-[6px] font-bold uppercase tracking-wider text-[11px] flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 font-mono touch-manipulation"
                           title={lang === 'en' ? 'Stop AI analysis' : 'Zatrzymaj analizę AI'}
                         >
-                          <Square size={11} className="fill-red-300 shrink-0" />
+                          <Square size={11} className="fill-current shrink-0" />
                           <span>{lang === 'en' ? 'Stop' : 'Zatrzymaj'}</span>
                         </button>
                       ) : (
                         <button
                           type="submit"
                           disabled={!inputQuery.trim()}
-                          className="h-8 land:h-7 px-3 desk:px-3.5 bg-cyan-950 hover:bg-cyan-900 border border-cyan-500 text-cyan-300 hover:text-white font-bold uppercase tracking-wider text-[10px] desk:text-[10.5px] flex items-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0 font-mono touch-manipulation"
+                          className="h-8 land:h-7 px-3 desk:px-3.5 bg-theme-accent text-[#041428] hover:brightness-110 rounded-[6px] font-bold uppercase tracking-wider text-[11px] flex items-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0 font-mono touch-manipulation"
                         >
                           <Send size={11} className="shrink-0" />
                           <span>{lang === 'en' ? 'Ask AI' : 'Zapytaj'}</span>
@@ -2300,8 +2269,8 @@ Instructions:
             {activeTab === 'analytics' && (
               <div className="space-y-3 land:space-y-2 desk:space-y-4 font-mono min-w-0">
                 {/* Single-row horizontal Galaxy Graph tag strip on mobile portrait; unified wrapped tag strip with label on sm+ */}
-                <div className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap pb-2.5 land:pb-1.5 border-b border-editorial-border min-w-0 scrollbar-none">
-                  <span className="hidden sm:inline text-editorial-muted text-xs uppercase font-bold tracking-wider mr-1 shrink-0 font-mono">
+                <div className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap pb-2.5 land:pb-1.5 border-b border-theme-border min-w-0 scrollbar-none">
+                  <span className="hidden sm:inline text-[var(--text-dim)] text-xs uppercase font-bold tracking-wider mr-1 shrink-0 font-mono">
                     {lang === 'en' ? 'Open Galaxy Graph for tag:' : 'Otwórz Galaxy Graph dla tagu:'}
                   </span>
                   <button
@@ -2309,9 +2278,9 @@ Instructions:
                     onClick={() => {
                       if (onOpenGalaxyGraph) onOpenGalaxyGraph('all');
                     }}
-                    className="min-h-[36px] sm:min-h-0 shrink-0 text-[10.5px] desk:text-xs font-mono uppercase px-2.5 py-1 land:py-0.5 border transition-all cursor-pointer font-semibold bg-neutral-900 text-editorial-muted border-editorial-border hover:text-white whitespace-nowrap touch-manipulation"
+                    className="min-h-[36px] sm:min-h-0 shrink-0 text-[11px] desk:text-xs font-mono uppercase px-2.5 py-1 land:py-0.5 rounded-[6px] border transition-all cursor-pointer font-semibold bg-theme-bg2 text-[var(--text-dim)] border-theme-border hover:border-theme-accent hover:text-white whitespace-nowrap touch-manipulation"
                   >
-                    # ALL ({postsList.length})
+                    # all ({postsList.length})
                   </button>
                   {metrics.allTags.map(tag => {
                     const count = postsList.filter(p => p.tags.includes(tag)).length;
@@ -2322,9 +2291,9 @@ Instructions:
                         onClick={() => {
                           if (onOpenGalaxyGraph) onOpenGalaxyGraph(tag);
                         }}
-                        className="min-h-[36px] sm:min-h-0 shrink-0 text-[10.5px] desk:text-xs font-mono uppercase px-2.5 py-1 land:py-0.5 border transition-all cursor-pointer font-semibold bg-neutral-900 text-editorial-muted border-editorial-border hover:text-white whitespace-nowrap touch-manipulation"
+                        className="min-h-[36px] sm:min-h-0 shrink-0 text-[11px] desk:text-xs font-mono px-2.5 py-1 land:py-0.5 rounded-[6px] border transition-all cursor-pointer font-semibold bg-theme-bg2 text-[var(--text-dim)] border-theme-border hover:border-[#c084fc] hover:text-[#f3e8ff] whitespace-nowrap touch-manipulation"
                       >
-                        #{tag.toUpperCase()} ({count})
+                        #{tag.toLowerCase()} ({count})
                       </button>
                     );
                   })}
@@ -2345,34 +2314,35 @@ Instructions:
                           setSelectedPostId(post.id);
                           if (onSelectBlogPost) onSelectBlogPost(post);
                         }}
-                        className="p-3 land:p-2 desk:p-3.5 bg-editorial-sidebar-bg border border-editorial-border hover:border-editorial-accent/60 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer group hover:bg-neutral-900/60 min-w-0 touch-manipulation"
+                        className="p-3 land:p-2 desk:p-3.5 bg-theme-bg2 border border-theme-border hover:border-theme-accent/60 rounded-[8px] transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer group hover:bg-theme-bg3 min-w-0 touch-manipulation"
                       >
                         <div className="space-y-1 flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-2 min-w-0">
-                            <span className="text-xs desk:text-sm font-bold font-mono text-white group-hover:text-editorial-accent transition-colors truncate">
-                              #{post.id} · {title}
+                            <span className="text-sm font-bold font-sans text-[var(--text)] group-hover:text-theme-accent transition-colors truncate">
+                              <span className="font-mono text-xs text-theme-accent mr-1.5">#{post.id}</span>
+                              {title}
                             </span>
-                            <span className="text-editorial-accent group-hover:translate-x-0.5 transition-transform font-bold sm:hidden shrink-0">
+                            <span className="text-theme-accent group-hover:translate-x-0.5 transition-transform font-bold sm:hidden shrink-0">
                               →
                             </span>
                           </div>
-                          <p className="text-xs text-editorial-muted font-sans line-clamp-2 sm:line-clamp-1 leading-relaxed">
+                          <p className="text-xs text-[var(--text-dim)] font-sans line-clamp-2 sm:line-clamp-1 leading-relaxed">
                             {excerpt}
                           </p>
-                          <div className="flex items-center gap-x-2.5 gap-y-1 flex-wrap text-[10px] font-mono text-editorial-muted pt-0.5 tabular-nums">
-                            <span className="text-zinc-300 font-semibold land:hidden short:hidden desk:inline">{post.date}</span>
+                          <div className="flex items-center gap-x-2.5 gap-y-1 flex-wrap text-[11px] font-mono text-[var(--text-dim)] pt-0.5 tabular-nums">
+                            <span className="text-[var(--text)]/90 font-semibold land:hidden short:hidden desk:inline">{post.date}</span>
                             <span className="inline-flex land:hidden short:hidden desk:inline-flex items-center gap-1">
-                              · <Clock size={10} className="text-editorial-accent shrink-0" />
+                              · <Clock size={10} className="text-theme-accent shrink-0" />
                               <span>{readTime}</span>
                             </span>
-                            <span className="text-editorial-accent truncate">
+                            <span className="text-[var(--text-dim)] truncate">
                               <span className="land:hidden short:hidden desk:inline">· </span>
-                              {post.tags.slice(0, 3).map(t => `#${t}`).join(' ')}
+                              {post.tags.slice(0, 3).map(t => `#${t.toLowerCase()}`).join(' ')}
                             </span>
                           </div>
                         </div>
 
-                        <span className="hidden sm:inline text-editorial-accent group-hover:translate-x-0.5 transition-transform font-bold shrink-0">
+                        <span className="hidden sm:inline text-theme-accent group-hover:translate-x-0.5 transition-transform font-bold shrink-0">
                           →
                         </span>
                       </div>
@@ -2383,36 +2353,32 @@ Instructions:
             )}
           </div>
 
-          {/* Desktop Footer (hidden on mobile portrait & rotated landscape to preserve vertical screen real estate) */}
-          <div className="hidden desk:flex shrink-0 border-t border-editorial-border px-6 py-2 items-center justify-between gap-2 bg-editorial-sidebar-bg min-w-0 font-mono text-xs">
-            <div className="flex text-[10px] desk:text-xs text-editorial-muted uppercase tracking-wider items-center gap-1.5 min-w-0 flex-1 truncate">
-              <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-400 shrink-0" />
-              <span className="truncate">
-                {selectedPost
-                  ? `${lang === 'en' ? 'SELECTED' : 'WYBRANO'}: #${selectedPost.id} - ${lang === 'en' ? selectedPost.titleEn : selectedPost.titlePl}`
-                  : `${metrics.totalPosts} ${lang === 'en' ? 'ARTICLES' : 'ARTYKUŁÓW'}`}
-              </span>
+          {/* Desktop Footer */}
+          <div className="hidden desk:flex shrink-0 border-t border-theme-border px-6 py-2.5 items-center justify-between gap-2 bg-theme-bg1 min-w-0 font-mono text-xs">
+            <div className="flex text-[11px] desk:text-xs text-[var(--text-dim)] items-center gap-2 min-w-0 flex-1 truncate tabular-nums">
+              {selectedPost ? (
+                <span>
+                  #{selectedPost.id} · {calculateReadingTime(lang === 'en' ? selectedPost.contentEn : selectedPost.contentPl, lang)}
+                </span>
+              ) : (
+                <span>
+                  {metrics.totalPosts} {lang === 'en' ? 'articles' : 'artykułów'}
+                </span>
+              )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0 ml-auto">
-              {onOpenGalaxyGraph && (
+            {onOpenGalaxyGraph && (
+              <div className="flex items-center gap-2 shrink-0 ml-auto">
                 <button
                   type="button"
                   onClick={() => onOpenGalaxyGraph('all')}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-fuchsia-500/70 text-fuchsia-300 hover:bg-fuchsia-500/10 text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[#c084fc]/75 bg-[#c084fc]/[0.14] hover:bg-[#c084fc]/[0.24] text-[#f3e8ff] text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0"
                 >
-                  <Sparkles size={12} className="text-fuchsia-400 shrink-0" />
-                  <span>{lang === 'en' ? 'GALAXY GRAPH' : 'GRAF GALAKTYKI'}</span>
+                  <Sparkles size={12} className="text-[#c084fc] shrink-0" />
+                  <span>{lang === 'en' ? 'Galaxy Graph' : 'Graf Galaktyki'}</span>
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={onClose}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-editorial-accent text-editorial-accent hover:bg-editorial-accent/10 text-xs font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0"
-              >
-                <span>{lang === 'en' ? 'CLOSE INSPECTOR' : 'ZAMKNIJ INSPEKTOR'}</span>
-              </button>
-            </div>
+              </div>
+            )}
           </div>
         </motion.div>
       </motion.div>

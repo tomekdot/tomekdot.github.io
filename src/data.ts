@@ -138,7 +138,7 @@ export function detectCategories(item: {
   
   // Ground-truth overrides for known repositories to prevent misclassifications
   if (nameLower === 'tomekdot.github.io') return ['web'];
-  if (nameLower === 'hermes-skills' || nameLower === 'hermes-agent') return ['ai'];
+  if (nameLower === 'hermes-skills' || nameLower === 'ai-agent-skills' || nameLower === 'hermes-agent' || nameLower === 'skills-arena') return ['ai'];
   if (nameLower === 'mikobot') return ['discord'];
   if (nameLower === 're-tuning-432hz') return ['tools'];
   if (nameLower.includes('opencode') || nameLower === 'opencode-github-repos-panel') return ['tools'];
@@ -155,14 +155,24 @@ export function detectCategories(item: {
     return ['pyplanet'];
   }
 
+  // Exclude AI agent / skill collections that merely mention 'openplanet' as a topic or skill target
+  const isSkillOrAgentCollection =
+    nameLower.includes('skill') ||
+    nameLower.includes('agent') ||
+    topicsLower.includes('agent-skills') ||
+    topicsLower.includes('ai-agent') ||
+    topicsLower.includes('hermes-skill');
+
   // 2. Openplanet (TrackMania In-Game / AngelScript Plugins)
   if (
-    nameLower.includes('openplanet') || 
-    descLower.includes('openplanet') || 
-    topicsLower.includes('openplanet') ||
-    langLower === 'angelscript' ||
-    (nameLower.endsWith('-dev') && !nameLower.includes('bot') && !nameLower.includes('agent')) ||
-    ((nameLower.includes('plugin') || topicsLower.includes('plugin') || descLower.includes('plugin')) && (descLower.includes('trackmania') || descLower.includes('tm2020') || descLower.includes('hud') || descLower.includes('speedometer') || descLower.includes('timer') || nameLower.includes('tm-')))
+    !isSkillOrAgentCollection && (
+      nameLower.includes('openplanet') || 
+      descLower.includes('openplanet') || 
+      topicsLower.includes('openplanet') ||
+      langLower === 'angelscript' ||
+      (nameLower.endsWith('-dev') && !nameLower.includes('bot') && !nameLower.includes('agent')) ||
+      ((nameLower.includes('plugin') || topicsLower.includes('plugin') || descLower.includes('plugin')) && (descLower.includes('trackmania') || descLower.includes('tm2020') || descLower.includes('hud') || descLower.includes('speedometer') || descLower.includes('timer') || nameLower.includes('tm-')))
+    )
   ) {
     return ['openplanet'];
   }
@@ -701,7 +711,11 @@ export function generateRepoFeatures(name: string, cat: CategoryKey[], desc?: st
   }
 
   // Dynamic & Comprehensive Openplanet Plugin Generator (For any existing or newly added plugin)
-  if (cat.includes('openplanet') || nameLower.includes('openplanet') || nameLower.includes('plugin') || lang === 'AngelScript' || nameLower.endsWith('-dev')) {
+  if (
+    !cat.includes('ai') &&
+    !nameLower.includes('skill') &&
+    (cat.includes('openplanet') || lang === 'AngelScript' || (nameLower.endsWith('-dev') && !nameLower.includes('agent')) || (!cat.includes('tools') && (nameLower.includes('openplanet') || nameLower.includes('plugin'))))
+  ) {
     const descLower = (desc || '').toLowerCase();
     const cleanTitle = name.replace(/-dev$/, '').replace(/^trackmania-/, '').replace(/-/g, ' ');
 
@@ -807,7 +821,11 @@ class ${slug.split('_').map(s => s.charAt(0).toUpperCase() + s.slice(1)).join(''
     };
   }
 
-  if (cat.includes('openplanet') || nameLower.includes('openplanet') || nameLower.includes('-dev')) {
+  if (
+    !cat.includes('ai') &&
+    !nameLower.includes('skill') &&
+    (cat.includes('openplanet') || nameLower.includes('openplanet') || (nameLower.endsWith('-dev') && !nameLower.includes('agent')))
+  ) {
     return {
       filename: "src/Main.as",
       language: "angelscript",
@@ -2890,16 +2908,33 @@ export const LANG_COLORS: Record<string, string> = {
   CSS: "#a855f7",       // Purple
   Ruby: "#e11d48",      // Red
   "C++": "#ec4899",     // Pink
+  "C#": "#178600",      // C# Green
+  C: "#64748b",         // Slate
+  Go: "#00add8",        // Go Cyan
+  Rust: "#dea584",      // Rust Peach
+  Astro: "#ff5d01",     // Astro Orange
   Kotlin: "#8b5cf6",    // Violet
   PLSQL: "#d97706",     // Amber
   SQL: "#ca8a04",       // Darker Yellow
-  AngelScript: "#ffffff", // White
+  AngelScript: "#f472b6", // Distinct Pink (never white gap)
   "Jupyter Notebook": "#da5b0b", // Warm Orange for Jup
-  TeX: "#3d6117", // Greenish LaTeX
-  Shell: "#89e051", // GitHub Shell Green
+  TeX: "#84cc16",       // Lime LaTeX
+  Shell: "#89e051",     // GitHub Shell Green
   "Shell/Other": "#89e051", // Shell / Other Green
-  Other: "#8b949e" // Neutral Gray
+  Other: "#8b949e"      // Neutral Gray
 };
+
+const LANG_COLORS_LOWER: Record<string, string> = Object.fromEntries(
+  Object.entries(LANG_COLORS).map(([k, v]) => [k.toLowerCase(), v])
+);
+
+export function getLanguageColor(language?: string | null): string {
+  const raw = (language || '').trim();
+  if (!raw || raw.toLowerCase() === 'shell' || raw.toLowerCase() === 'other' || raw.toLowerCase() === 'shell/other') {
+    return LANG_COLORS['Shell/Other'];
+  }
+  return LANG_COLORS[raw] || LANG_COLORS_LOWER[raw.toLowerCase()] || '#8b949e';
+}
 
 export const BLOG_POSTS: BlogPost[] = [
   {

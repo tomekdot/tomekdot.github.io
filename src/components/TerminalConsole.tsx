@@ -69,8 +69,69 @@ export default function TerminalConsole({
   const wasOpenRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  // Virtual keyboard offset detection for mobile landscape
+  // Virtual keyboard offset detection for mobile landscape & footer avoidance on desktop
   const [keyboardOffset, setKeyboardOffset] = useState(0);
+  const [isMobileScrollHidden, setIsMobileScrollHidden] = useState(false);
+  const [footerLiftPx, setFooterLiftPx] = useState(0);
+  const lastScrollYRef = useRef(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    lastScrollYRef.current = window.scrollY;
+
+    const updateFooterAvoidance = () => {
+      if (window.innerWidth < 768) {
+        setFooterLiftPx(0);
+        return;
+      }
+      const footerEl = document.getElementById('app_main_footer');
+      if (!footerEl) {
+        setFooterLiftPx(0);
+        return;
+      }
+      const rect = footerEl.getBoundingClientRect();
+      const visibleFooterPx = Math.max(0, window.innerHeight - rect.top);
+      setFooterLiftPx(visibleFooterPx > 12 ? Math.round(visibleFooterPx) + 12 : 0);
+    };
+
+    const handleScroll = () => {
+      updateFooterAvoidance();
+
+      if (isOpen || window.innerWidth >= 768) {
+        setIsMobileScrollHidden(false);
+        lastScrollYRef.current = window.scrollY;
+        return;
+      }
+
+      const y = window.scrollY;
+      const delta = y - lastScrollYRef.current;
+      const nearTop = y <= 24;
+      const nearBottom = y + window.innerHeight >= document.documentElement.scrollHeight - 80;
+
+      if (nearTop || nearBottom || delta < -4) {
+        setIsMobileScrollHidden(false);
+      } else if (delta > 4 && y > 40) {
+        setIsMobileScrollHidden(true);
+      }
+
+      lastScrollYRef.current = y;
+    };
+
+    const handleResize = () => {
+      updateFooterAvoidance();
+      if (window.innerWidth >= 768) {
+        setIsMobileScrollHidden(false);
+      }
+    };
+
+    updateFooterAvoidance();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleResize, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.visualViewport) return;
@@ -107,6 +168,19 @@ export default function TerminalConsole({
     }
     wasOpenRef.current = isOpen;
   }, [isOpen]);
+
+  // Close terminal on Escape
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, setIsOpen]);
 
   // Focus input on console open if pointer is fine
   useEffect(() => {
@@ -288,30 +362,30 @@ export default function TerminalConsole({
           id="pomodoro_widget" 
           role="status"
           aria-live="polite"
-          className={`fixed top-3 right-3 z-50 bg-[#0E0E0E]/95 border border-editorial-accent/60 text-editorial-accent rounded-none px-3 sm:px-4 py-2 sm:py-2.5 shadow-2xl flex items-center gap-2.5 sm:gap-3 font-mono text-xs sm:text-sm backdrop-blur-md transition-all ${
+          className={`fixed top-3 right-3 z-50 bg-theme-bg1 border border-theme-accent/70 text-theme-accent rounded-none px-3 sm:px-4 py-2 sm:py-2.5 shadow-[0_20px_50px_-12px_rgba(2,6,23,0.9)] flex items-center gap-2.5 sm:gap-3 font-mono text-xs sm:text-sm transition-all ${
             pomodoroState.isRunning ? 'animate-pulse' : ''
           }`}
         >
           {pomodoroState.isFinished ? (
             <div className="flex items-center gap-2">
-              <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
+              <CheckCircle2 size={16} className="text-[#4ade80] shrink-0" />
               <div>
-                <div className="text-[9px] sm:text-[10px] text-emerald-400 font-sans tracking-wide uppercase font-bold">
+                <div className="text-[11px] text-[#4ade80] font-sans tracking-wide uppercase font-bold">
                   {lang === 'en' ? 'COMPLETED' : 'UKOŃCZONO'}
                 </div>
-                <div className="text-xs sm:text-sm font-bold text-white">
+                <div className="text-xs sm:text-sm font-bold text-[var(--text)]">
                   {lang === 'en' ? 'Session Finished' : 'Koniec Skupienia'}
                 </div>
               </div>
             </div>
           ) : (
             <>
-              <div className="w-2 h-2 rounded-none bg-editorial-accent animate-ping shrink-0" />
+              <div className="w-2 h-2 rounded-none bg-theme-accent animate-ping shrink-0" />
               <div>
-                <div className="text-[9px] sm:text-[10px] text-editorial-muted font-sans tracking-wide uppercase">
+                <div className="text-[11px] text-[var(--text-dim)] font-sans tracking-wide uppercase">
                   {pomodoroState.label}
                 </div>
-                <div className="text-sm sm:text-base font-bold text-white">
+                <div className="text-sm sm:text-base font-bold text-[var(--text)]">
                   {formatTime(pomodoroState.timeLeft)}
                 </div>
               </div>
@@ -323,7 +397,7 @@ export default function TerminalConsole({
             id="stop_pomodoro_btn"
             onClick={() => setPomodoroState(null)} 
             aria-label={lang === 'en' ? 'Dismiss Pomodoro timer' : 'Zamknij licznik Pomodoro'}
-            className="p-1 hover:bg-neutral-800 text-[#8b949e] hover:text-white border border-[#30363d] cursor-pointer ml-1"
+            className="p-1 bg-theme-bg2 hover:bg-theme-bg3 text-[var(--text-dim)] hover:text-[#f87171] border border-theme-border-strong hover:border-[#f87171]/60 cursor-pointer ml-1 transition-colors"
             title={lang === 'en' ? 'Close / Reset Pomodoro' : 'Zamknij / Zresetuj Pomodoro'}
           >
             <Square size={13} className="fill-current" />
@@ -333,34 +407,41 @@ export default function TerminalConsole({
 
       {/* 2. Terminal Toggle & Console — Hidden when modal is actively open */}
       <div className={isModalOpen ? 'hidden' : ''}>
-        {/* Toggle button */}
+        {/* Toggle button: compact 44px × 44px >_ button positioned above safe-area-inset-bottom, auto-hiding on mobile scroll down */}
         <div 
           id="terminal_toggle_wrapper"
-          className="flex flex-col items-end gap-1.5 pointer-events-auto shrink-0"
+          style={footerLiftPx > 0 ? { bottom: `${24 + footerLiftPx}px` } : undefined}
+          className={`fixed z-40 floating-terminal-corner group/term flex flex-col items-end gap-1.5 shrink-0 transition-[transform,opacity,bottom] duration-200 ${
+            isMobileScrollHidden && !isOpen
+              ? 'translate-y-[calc(100%+2rem)] opacity-0 pointer-events-none md:translate-y-0 md:opacity-100 md:pointer-events-auto'
+              : 'translate-y-0 opacity-100 pointer-events-auto'
+          }`}
         >
           <button
             ref={toggleBtnRef}
             type="button"
             id="toggle_terminal_btn"
             onClick={() => setIsOpen(!isOpen)}
+            title={isOpen
+              ? (lang === 'en' ? 'Close Developer Terminal (Esc)' : 'Zamknij Terminal Dewelopera (Esc)')
+              : (lang === 'en' ? 'Developer Terminal (>_)' : 'Terminal Dewelopera (>_)')}
             aria-label={isOpen 
               ? (lang === 'en' ? 'Close developer terminal' : 'Zamknij terminal dewelopera') 
               : (lang === 'en' ? 'Open developer terminal' : 'Otwórz terminal dewelopera')}
             aria-expanded={isOpen}
             aria-controls="terminal_console"
-            className={`flex items-center gap-1.5 sm:gap-2 px-2 sm:px-4 py-1.5 sm:py-2.5 short:py-1 short:px-2 rounded-none border transition-colors duration-200 font-mono text-[10.5px] sm:text-xs short:text-[10px] font-semibold uppercase tracking-wider cursor-pointer select-none shadow-2xl backdrop-blur-sm shrink-0 whitespace-nowrap touch-manipulation
+            className={`flex items-center justify-center w-11 h-11 rounded-none border transition-all duration-150 font-mono text-xs font-bold cursor-pointer select-none shadow-2xl shrink-0 touch-manipulation
               ${isOpen 
-                ? 'bg-red-950/90 text-red-300 border-red-500/60 hover:bg-red-900' 
-                : 'bg-[#0E0E0E]/95 text-editorial-accent border-editorial-border hover:border-editorial-accent font-bold hover:text-white'}`}
+                ? 'bg-theme-bg2 text-[var(--text)] border-theme-accent shadow-[0_10px_24px_-8px_hsl(var(--ac-h)_var(--ac-s)_var(--ac-l)/0.35)]' 
+                : 'bg-theme-bg1 text-theme-accent border-theme-border-strong hover:border-theme-accent hover:bg-theme-bg2 hover:text-white'}`}
           >
-            <Terminal size={14} className="shrink-0" />
-            <span className="hidden sm:inline">
-              {isOpen ? (lang === 'en' ? 'Close Console' : 'Zamknij Konsolę') : (lang === 'en' ? 'Developer Terminal' : 'Terminal Dewelopera')}
-            </span>
-            <span className="sm:hidden text-[10px] font-bold tracking-tight">
-              {isOpen ? (lang === 'en' ? 'Close' : 'Zamknij') : 'Term'}
-            </span>
+            {isOpen ? <X size={17} className="shrink-0" /> : <span className="text-sm font-mono font-bold tracking-normal">&gt;_</span>}
           </button>
+          <span className="pointer-events-none opacity-0 group-hover/term:opacity-100 group-focus-within/term:opacity-100 transition-opacity duration-150 hidden sm:block absolute right-full mr-2.5 top-1/2 -translate-y-1/2 whitespace-nowrap px-2.5 py-1 text-[11px] font-mono text-[var(--text)] bg-theme-bg1 border border-theme-border-strong shadow-xl z-50">
+            {isOpen
+              ? (lang === 'en' ? 'Close Terminal (Esc)' : 'Zamknij Terminal (Esc)')
+              : (lang === 'en' ? 'Developer Terminal' : 'Terminal Dewelopera')}
+          </span>
         </div>
 
         {/* Console Window */}
@@ -371,19 +452,23 @@ export default function TerminalConsole({
             aria-label={lang === 'en' ? 'Developer Terminal Console' : 'Konsola Terminala Deweloperskiego'}
             translate="no" 
             style={{
-              bottom: keyboardOffset > 0 ? `${keyboardOffset + 54}px` : undefined,
+              bottom: keyboardOffset > 0
+                ? `${keyboardOffset + 54}px`
+                : footerLiftPx > 0
+                  ? `${80 + footerLiftPx}px`
+                  : undefined,
             }}
-            className="fixed left-2 right-2 sm:left-auto sm:right-6 sm:w-[500px] bottom-16 sm:bottom-20 h-[min(22rem,calc(100dvh-7rem))] z-50 max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-4.5rem)] sm:max-h-96 short:top-auto short:bottom-[3.75rem] sm:short:bottom-16 short:right-2 sm:short:right-4 short:h-[min(55dvh,calc(100dvh-4.5rem))] short:max-h-[calc(100dvh-4rem)] bg-[#0A0A0A]/95 backdrop-blur-md border-2 border-editorial-border rounded-none shadow-2xl overflow-hidden flex flex-col font-mono text-xs select-text notranslate overscroll-contain box-border"
+            className="fixed left-2 right-2 sm:left-auto sm:right-6 sm:w-[500px] bottom-16 sm:bottom-20 h-[min(22rem,calc(100dvh-7rem))] z-50 max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-4.5rem)] sm:max-h-96 short:top-auto short:bottom-[3.75rem] sm:short:bottom-16 short:right-2 sm:short:right-4 short:h-[min(55dvh,calc(100dvh-4.5rem))] short:max-h-[calc(100dvh-4rem)] bg-theme-bg1 border border-theme-border-strong rounded-none shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)] overflow-hidden flex flex-col font-mono text-xs select-text notranslate overscroll-contain box-border"
           >
             {/* Header */}
-            <div className="bg-editorial-sidebar-bg px-3 sm:px-4 py-1.5 sm:py-2 short:py-1 border-b border-editorial-border flex items-center justify-between text-editorial-muted shrink-0">
-              <div className="flex items-center gap-1.5 uppercase tracking-wider text-[9.5px] sm:text-[10px] short:text-[9px]">
-                <span className="w-2 h-2 bg-neutral-700 inline-block pointer-events-none" />
-                <span className="w-2 h-2 bg-neutral-600 inline-block pointer-events-none" />
-                <span className="w-2 h-2 bg-neutral-500 inline-block pointer-events-none" />
-                <span className="ml-1.5 font-bold text-white truncate">sh — tomekdot@archive</span>
+            <div className="bg-theme-bg2 px-3 sm:px-4 py-2 short:py-1.5 border-b border-theme-border flex items-center justify-between text-[var(--text-dim)] shrink-0">
+              <div className="flex items-center gap-1.5 uppercase tracking-wider text-[11px]">
+                <span className="w-2 h-2 bg-theme-border-strong inline-block pointer-events-none" />
+                <span className="w-2 h-2 bg-[#3b82f6]/60 inline-block pointer-events-none" />
+                <span className="w-2 h-2 bg-theme-accent/80 inline-block pointer-events-none" />
+                <span className="ml-1.5 font-bold text-[var(--text)] truncate">sh — tomekdot@archive</span>
                 {isAiLoading && (
-                  <span className="ml-2 text-cyan-400 font-bold animate-pulse text-[9px] uppercase">
+                  <span className="ml-2 text-[#a78bfa] font-bold animate-pulse text-[11px] uppercase">
                     [AI BUSY]
                   </span>
                 )}
@@ -393,7 +478,7 @@ export default function TerminalConsole({
                 id="close_terminal_top_btn"
                 onClick={() => setIsOpen(false)} 
                 aria-label={lang === 'en' ? 'Close terminal window' : 'Zamknij okno terminala'}
-                className="text-editorial-muted hover:text-white transition-colors cursor-pointer p-0.5 ml-2 shrink-0"
+                className="text-[var(--text-dim)] hover:text-[#f87171] transition-colors cursor-pointer p-0.5 ml-2 shrink-0"
               >
                 <X size={14} />
               </button>
@@ -406,7 +491,7 @@ export default function TerminalConsole({
               aria-live="polite"
               aria-atomic="false"
               onScroll={handleLogsScroll}
-              className="flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-4 short:p-2 pb-1.5 space-y-1.5 short:space-y-1 scrollbar-thin scrollbar-thumb-zinc-800 scrollbar-track-transparent overscroll-contain"
+              className="flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-4 short:p-2 pb-1.5 space-y-1.5 short:space-y-1 bg-theme-bg0/70 scrollbar-thin scrollbar-thumb-theme-border scrollbar-track-transparent overscroll-contain"
             >
               {(() => {
                 const renderLogText = (text: string) => {
@@ -420,7 +505,7 @@ export default function TerminalConsole({
                           href={part}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-editorial-accent hover:brightness-110 underline decoration-dotted break-all font-bold font-mono"
+                          className="text-theme-accent hover:text-[#7dd3fc] underline decoration-dotted break-all font-bold font-mono"
                         >
                           {part}
                         </a>
@@ -431,16 +516,16 @@ export default function TerminalConsole({
                 };
 
                 return history.map((log, index) => {
-                  let textClass = 'text-white/95';
-                  if (log.type === 'input') textClass = 'text-editorial-accent font-bold';
-                  if (log.type === 'error') textClass = 'text-rose-400';
-                  if (log.type === 'success') textClass = 'text-emerald-400';
-                  if (log.type === 'comment') textClass = 'text-editorial-muted';
+                  let textClass = 'text-[var(--text)]';
+                  if (log.type === 'input') textClass = 'text-theme-accent font-bold';
+                  if (log.type === 'error') textClass = 'text-[#f87171]';
+                  if (log.type === 'success') textClass = 'text-[#4ade80]';
+                  if (log.type === 'comment') textClass = 'text-[var(--text-dim)]';
 
                   return (
                     <div 
                       key={index} 
-                      className={`${textClass} whitespace-pre-wrap leading-relaxed break-words text-[11px] sm:text-xs short:text-[10px] short:leading-tight`}
+                      className={`${textClass} whitespace-pre-wrap leading-relaxed break-words text-[11px] sm:text-xs`}
                     >
                       {renderLogText(log.text)}
                     </div>
@@ -452,10 +537,10 @@ export default function TerminalConsole({
             {/* Input Form */}
             <form 
               onSubmit={handleCommandSubmit} 
-              className="bg-editorial-sidebar-bg p-1.5 sm:p-2 short:p-1 border-t border-editorial-border flex items-center gap-1.5 sm:gap-2 shrink-0"
+              className="bg-theme-bg2 p-2 short:p-1.5 border-t border-theme-border flex items-center gap-1.5 sm:gap-2 shrink-0"
             >
-              <span className="text-editorial-muted pl-1.5 shrink-0">
-                <CornerDownRight size={12} />
+              <span className="text-theme-accent pl-1.5 shrink-0">
+                <CornerDownRight size={13} />
               </span>
               <input
                 ref={inputRef}
@@ -465,7 +550,7 @@ export default function TerminalConsole({
                 onChange={(e) => setInputVal(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder={lang === 'en' ? "Type command ('help', 'open <repo>', 'ai <query>')..." : "Wpisz komendę ('help', 'open <repo>', 'ai <pytanie>')..."}
-                className="flex-1 min-w-0 bg-transparent border-0 outline-none text-editorial-accent text-[11px] sm:text-xs short:text-[10.5px] placeholder:text-zinc-700 font-mono py-1 short:py-0.5"
+                className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[var(--text)] text-xs placeholder:text-[var(--text-dim)]/75 font-mono py-1 short:py-0.5"
                 maxLength={2000}
                 autoComplete="off"
                 spellCheck={false}
