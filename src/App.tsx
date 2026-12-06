@@ -56,7 +56,9 @@ import {
   ArrowRight,
   ArrowUpRight,
   Command,
-  MoreHorizontal
+  MoreHorizontal,
+  Info,
+  KeyRound
 } from 'lucide-react';
 import { CategoryKey, Repository, BlogPost } from './types';
 import { CATEGORIES, REPOS, BLOG_POSTS, SHOW_PRIVATE_REPOS_TO_PUBLIC, REPO_BLACKLIST, CONTRIBUTED_FORKS, calculateReadingTime, detectCategories, autoEnrichRepo, getLanguageColor } from './data';
@@ -70,8 +72,20 @@ import HeroBackdrop from './components/HeroBackdrop';
 import ConstellationPreview from './components/ConstellationPreview';
 import AnimatedNumber from './components/AnimatedNumber';
 import MinimizedDock, { MinimizedWindowItem } from './components/MinimizedDock';
+import GlobalTooltip from './components/GlobalTooltip';
 import { useFocusTrap } from './hooks/useFocusTrap';
-import { lazyWithRetry, safeDateYmd, safeRepoYear, safeTimeMs, sanitizeRepo } from './lib/repoUtils';
+import { formatDisplayDate, lazyWithRetry, safeDateYmd, safeRepoYear, safeTimeMs, sanitizeRepo } from './lib/repoUtils';
+import { HAS_BACKEND } from './lib/clientAi';
+import { SavedChatSession } from './lib/savedChatsStorage';
+import { needsPolishTranslation, resolveRepoPolishDesc, translateReposBatchViaAi } from './lib/repoTranslate';
+import {
+  buildGithubHeaders,
+  clearStoredGithubToken,
+  getStoredGithubToken,
+  GITHUB_USER_STORAGE_KEY,
+  saveStoredGithubToken,
+  verifyGithubIdentity,
+} from './lib/githubAuth';
 
 // Lazy-load heavy modals and console with automatic retry on transient chunk failure
 const RepoModal = lazyWithRetry(() => import('./components/RepoModal'));
@@ -81,6 +95,7 @@ const BlogStatsModal = lazyWithRetry(() => import('./components/BlogStatsModal')
 const GalaxyGraphModal = lazyWithRetry(() => import('./components/GalaxyGraphModal'));
 const TerminalConsole = lazyWithRetry(() => import('./components/TerminalConsole'));
 const CommandPalette = lazyWithRetry(() => import('./components/CommandPalette'));
+const LocalEnvModal = lazyWithRetry(() => import('./components/LocalEnvModal'));
 
 function ModalLoadingFallback({ lang }: { lang: 'en' | 'pl' }) {
   return (
@@ -98,6 +113,8 @@ export default function App() {
   const [selectedBlogPost, setSelectedBlogPost] = useState<BlogPost | null>(null);
   const [blogSearchQuery, setBlogSearchQuery] = useState('');
   const [selectedBlogTag, setSelectedBlogTag] = useState<string>('all');
+  const [showAllBlogTags, setShowAllBlogTags] = useState(false);
+  const [isBlogTagsCollapsed, setIsBlogTagsCollapsed] = useState<boolean>(false);
   const [blogSortBy, setBlogSortBy] = useState<'latest' | 'readingTime' | 'title'>('latest');
   const [blogViewLayout, setBlogViewLayout] = useState<'grid' | 'compact' | 'grouped'>('grid');
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false);
@@ -106,7 +123,14 @@ export default function App() {
   const [blogStatsInitialTab, setBlogStatsInitialTab] = useState<'synthesis' | 'analytics' | 'interactive_chat'>('synthesis');
   const [blogStatsInitialVersionMode, setBlogStatsInitialVersionMode] = useState<'v2_ai' | 'v1_draft' | 'diff'>('v2_ai');
   const [blogStatsInitialPrompt, setBlogStatsInitialPrompt] = useState<string | null>(null);
+  const [blogStatsInitialChatMessages, setBlogStatsInitialChatMessages] = useState<SavedChatSession['messages'] | null>(null);
+  const [blogStatsInitialChatSessionId, setBlogStatsInitialChatSessionId] = useState<string | null>(null);
   const [blogStatsOpenKey, setBlogStatsOpenKey] = useState<number>(0);
+  const [repoChatRestore, setRepoChatRestore] = useState<{
+    messages: SavedChatSession['messages'];
+    sessionId: string;
+    requestKey: number;
+  } | null>(null);
   const [isGalaxyModalOpen, setIsGalaxyModalOpen] = useState(false);
   const [galaxyFilterMode, setGalaxyFilterMode] = useState<'all' | 'posts' | 'tags'>('all');
 
@@ -123,7 +147,7 @@ export default function App() {
 
   const [selectedCategory, setSelectedCategory] = useState<CategoryKey | 'all' | 'plugins' | 'forked'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<'name' | 'stars' | 'year' | 'year-asc' | 'commits'>('stars');
+  const [sortBy, setSortBy] = useState<'name' | 'stars' | 'updated' | 'year' | 'year-asc' | 'commits'>('stars');
   const [filterLang, setFilterLang] = useState<string>('all');
   const [appLang, setAppLang] = useState<'en' | 'pl'>('en');
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => getSavedThemeMode());
@@ -196,17 +220,30 @@ export default function App() {
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [commandPaletteMounted, setCommandPaletteMounted] = useState(false);
+  const [isLocalEnvModalOpen, setIsLocalEnvModalOpen] = useState(false);
+  const [localEnvMounted, setLocalEnvMounted] = useState(false);
+  const [aiConfigVersion, setAiConfigVersion] = useState(0);
   const [isTerminalOpen, setIsTerminalOpen] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
   const [activeSection, setActiveSection] = useState<'none' | 'featured' | 'projects' | 'journal'>('none');
   const [activeFeaturedIndex, setActiveFeaturedIndex] = useState(0);
+  const [isFeaturedAtEnd, setIsFeaturedAtEnd] = useState(false);
   const tokenModalRef = useRef<HTMLDivElement | null>(null);
   const mobileFilterSheetRef = useRef<HTMLDivElement | null>(null);
   const mobileMoreRef = useRef<HTMLDivElement | null>(null);
   const featuredCarouselRef = useRef<HTMLDivElement | null>(null);
+  const mainListRef = useRef<HTMLElement | null>(null);
+  const sidebarScrollRef = useRef<HTMLDivElement | null>(null);
+  const headerHeightRef = useRef<number>(56);
+  const tabScrollMemoryRef = useRef<Map<'projects' | 'blog', number>>(new Map());
+  const hasMountedFilterScrollRef = useRef<boolean>(false);
+  const [isSidebarStatsCollapsed, setIsSidebarStatsCollapsed] = useState(false);
+  const [sidebarCanScrollDown, setSidebarCanScrollDown] = useState(false);
+  const [showEmptyCategories, setShowEmptyCategories] = useState(false);
 
   useEffect(() => { if (selectedRepo) setRepoMounted(true); }, [selectedRepo]);
   useEffect(() => { if (selectedBlogPost) setBlogMounted(true); }, [selectedBlogPost]);
+  useEffect(() => { if (isLocalEnvModalOpen) setLocalEnvMounted(true); }, [isLocalEnvModalOpen]);
 
   useEffect(() => {
     if (!isMobileMoreOpen) return;
@@ -298,6 +335,8 @@ export default function App() {
     setSelectedBlogPost(null);
     setIsBlogMinimized(false);
     setBlogStatsTargetPostId(post.id);
+    setBlogStatsInitialChatMessages(null);
+    setBlogStatsInitialChatSessionId(null);
     if (mode === 'diff') {
       setBlogStatsInitialTab('synthesis');
       setBlogStatsInitialVersionMode('diff');
@@ -413,6 +452,40 @@ export default function App() {
         return autoEnrichRepo(formatted);
       });
   });
+
+  const handleOpenSavedChatSession = useCallback((session: SavedChatSession) => {
+    if (session.kind === 'repo') {
+      const targetRepo =
+        reposList.find((r) => r.name.toLowerCase() === session.targetId.toLowerCase()) ||
+        REPOS.find((r) => r.name.toLowerCase() === session.targetId.toLowerCase());
+      if (!targetRepo) return;
+      setIsBlogStatsModalOpen(false);
+      setSelectedBlogPost(null);
+      setIsBlogMinimized(false);
+      setRepoChatRestore((prev) => ({
+        messages: session.messages,
+        sessionId: session.id,
+        requestKey: (prev?.requestKey ?? 0) + 1,
+      }));
+      handleSelectRepo(targetRepo);
+      return;
+    }
+
+    setSelectedRepo(null);
+    setIsRepoMinimized(false);
+    setSelectedBlogPost(null);
+    setIsBlogMinimized(false);
+    setBlogStatsTargetPostId(session.targetId || '1');
+    setBlogStatsInitialTab('interactive_chat');
+    setBlogStatsInitialVersionMode('v2_ai');
+    setBlogStatsInitialPrompt(null);
+    setBlogStatsInitialChatMessages(session.messages);
+    setBlogStatsInitialChatSessionId(session.id);
+    setBlogStatsOpenKey((k) => k + 1);
+    setBlogStatsMounted(true);
+    setIsBlogStatsModalOpen(true);
+  }, [reposList, handleSelectRepo]);
+
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncFailed, setSyncFailed] = useState(false);
   const [exportSuccess, setExportSuccess] = useState<string | null>(null);
@@ -421,7 +494,10 @@ export default function App() {
   });
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [hidePrivate, setHidePrivate] = useState<boolean>(() => {
-    // 1. Check URL query parameters (e.g. ?show_private=true)
+    const hasToken = Boolean(getStoredGithubToken());
+    if (!hasToken) {
+      return true;
+    }
     const params = new URLSearchParams(window.location.search);
     const queryParam = params.get('show_private');
     if (queryParam === 'true' || queryParam === '1') {
@@ -430,20 +506,24 @@ export default function App() {
     if (queryParam === 'false' || queryParam === '0') {
       return true;
     }
-    // 2. Check static config from src/data.ts
     if (SHOW_PRIVATE_REPOS_TO_PUBLIC) {
       return false;
     }
-    // 3. Default to true: only public repositories are visible on initial load
     return true;
   });
   const [isTokenModalOpen, setIsTokenModalOpen] = useState(false);
   const [tempTokenValue, setTempTokenValue] = useState(() => {
-    return localStorage.getItem('github_personal_token') || '';
+    return getStoredGithubToken();
   });
   const [hasGithubToken, setHasGithubToken] = useState(() => {
-    return !!localStorage.getItem('github_personal_token');
+    return !!getStoredGithubToken();
   });
+
+  useEffect(() => {
+    if (!hasGithubToken) {
+      setHidePrivate(true);
+    }
+  }, [hasGithubToken]);
   const [syncStats, setSyncStats] = useState<{
     lastSync: string | null;
     publicCount: number;
@@ -498,14 +578,18 @@ export default function App() {
     appLangRef.current = appLang;
   }, [appLang]);
 
+  const syncInFlightRef = useRef(false);
+
   // Live GitHub API synchronizer (independent of UI language changes)
   const fetchGitHubData = useCallback(async (forced = false) => {
+    if (syncInFlightRef.current && !forced) return;
+    syncInFlightRef.current = true;
     const langNow = appLangRef.current;
     try {
       setIsSyncing(true);
       setSyncFailed(false);
       setTokenError(null);
-      
+
       if (forced) {
         localStorage.removeItem('github_repos_cache');
         setHasCachedData(false);
@@ -517,73 +601,76 @@ export default function App() {
         });
       }
 
-      const token = localStorage.getItem('github_personal_token') || '';
-      const headers: Record<string, string> = {
-        'Accept': 'application/vnd.github+json'
-      };
-      if (token) {
-        headers['Authorization'] = `token ${token}`;
-      }
+      let token = getStoredGithubToken();
+      let authWarning: string | null = null;
+      let preloadedViaBackendAuth = false;
+      let data: any[] = [];
 
-      // If token is present, let's verify identity first to make sure the token is valid
+      const downgradeInvalidToken = (warningMsg: string) => {
+        clearStoredGithubToken();
+        setHasGithubToken(false);
+        setApiUser(null);
+        setTempTokenValue('');
+        token = '';
+        authWarning = warningMsg;
+      };
+
+      // If token is present, verify identity cleanly without blocking public sync if expired/revoked (401)
       if (token) {
-        try {
-          const userRes = await fetch('https://api.github.com/user', { headers });
-          if (!userRes.ok) {
-            console.error('GitHub authentication verify failed with status:', userRes.status);
-            if (userRes.status === 401) {
-              setTokenError(langNow === 'en' 
-                ? 'Invalid token (401). Verify if the token is correct, not expired, and has correct scopes.' 
-                : 'Błędny token (401). Sprawdź, czy token jest poprawny, nie wygasł i posiada odpowiedni zakres uprawnień.');
+        const verifyRes = await verifyGithubIdentity(token, HAS_BACKEND);
+        if (verifyRes.ok) {
+          if (verifyRes.login) {
+            if (verifyRes.login.toLowerCase() !== 'tomekdot') {
+              downgradeInvalidToken(
+                langNow === 'en'
+                  ? "Access denied. Only the portfolio owner ('tomekdot') can synchronize private repositories."
+                  : "Brak dostępu. Tylko właściciel portfolio ('tomekdot') może synchronizować prywatne projekty."
+              );
             } else {
-              setTokenError(langNow === 'en' 
-                ? `GitHub API Auth Error (${userRes.status})` 
-                : `Błąd autoryzacji API GitHub (${userRes.status})`);
+              setApiUser(verifyRes.login);
+              localStorage.setItem(GITHUB_USER_STORAGE_KEY, verifyRes.login);
+              preloadedViaBackendAuth = Boolean(verifyRes.viaBackend);
             }
-            setSyncFailed(true);
-            setIsSyncing(false);
-            return;
           }
-          const userData = await userRes.json();
-          if (userData && userData.login) {
-            if (userData.login.toLowerCase() !== 'tomekdot') {
-              setTokenError(langNow === 'en' 
-                ? "Access denied. Only the portfolio owner ('tomekdot') can synchronize private repositories." 
-                : "Brak dostępu. Tylko właściciel portfolio ('tomekdot') może synchronizować prywatne projekty.");
-              localStorage.removeItem('github_personal_token');
-              localStorage.removeItem('github_api_user');
-              setHasGithubToken(false);
-              setApiUser(null);
-              setSyncFailed(true);
-              setIsSyncing(false);
-              return;
-            }
-            setApiUser(userData.login);
-            localStorage.setItem('github_api_user', userData.login);
-          }
-        } catch (e) {
-          console.error('Error during GitHub token verification:', e);
-          setTokenError(langNow === 'en' ? 'Connection error.' : 'Błąd połączenia z API.');
-          setSyncFailed(true);
-          setIsSyncing(false);
-          return;
+        } else if (verifyRes.status === 401) {
+          console.warn('Stored GitHub token returned 401 (expired or invalid); falling back to public sync.');
+          downgradeInvalidToken(
+            langNow === 'en'
+              ? 'Stored GitHub token expired or is invalid (401) and was cleared — synced public repositories instead.'
+              : 'Zapisany token GitHub wygasł lub jest nieprawidłowy (401) i został wyczyszczony — zsynchronizowano publiczne repozytoria.'
+          );
+        } else if (verifyRes.status === 403) {
+          // Fine-grained PATs scoped only to repositories may return 403 on /user; try user/repos anyway
+          console.warn('GitHub /user check returned 403; attempting repository sync directly.');
+        } else if (verifyRes.networkError) {
+          console.warn('GitHub auth check unreachable from browser; attempting fallback sync.');
+        } else {
+          authWarning =
+            langNow === 'en'
+              ? `GitHub API Auth warning (${verifyRes.status}) — synced public repositories.`
+              : `Ostrzeżenie autoryzacji GitHub API (${verifyRes.status}) — zsynchronizowano publiczne repozytoria.`;
+          token = '';
         }
       } else {
         setApiUser(null);
-        localStorage.removeItem('github_api_user');
+        localStorage.removeItem(GITHUB_USER_STORAGE_KEY);
       }
 
-      // If token is present, we fetch from 'user/repos' with pagination of up to 2 pages (up to 200 repos) 
-      // Fetch all pages (up to 500 repos = 5 pages of 100 items) sorted by 'updated'
-      let data: any[] = [];
-      const fetchPages = async (baseUrl: string) => {
+      const fetchPages = async (baseUrl: string, authToken?: string) => {
         const results: any[] = [];
+        const reqHeaders = buildGithubHeaders(authToken);
         for (let page = 1; page <= 5; page++) {
           try {
             const separator = baseUrl.includes('?') ? '&' : '?';
-            const res = await fetch(`${baseUrl}${separator}per_page=100&page=${page}&sort=updated`, { headers });
+            const res = await fetch(`${baseUrl}${separator}per_page=100&page=${page}&sort=updated`, {
+              headers: reqHeaders,
+            });
             if (!res.ok) {
-              if (page === 1) throw new Error(`HTTP ${res.status}`);
+              if (page === 1) {
+                const err = new Error(`HTTP ${res.status}`) as Error & { status?: number };
+                err.status = res.status;
+                throw err;
+              }
               break;
             }
             const pageData = await res.json();
@@ -598,22 +685,112 @@ export default function App() {
         return results;
       };
 
+      const fetchPublicReposWithFallback = async (): Promise<any[]> => {
+        try {
+          return await fetchPages('https://api.github.com/users/tomekdot/repos');
+        } catch (publicErr) {
+          if (HAS_BACKEND) {
+            const proxyRes = await fetch(`/api/github/repos${forced ? '?refresh=1' : ''}`);
+            if (proxyRes.ok) {
+              const proxyData = await proxyRes.json();
+              if (Array.isArray(proxyData)) {
+                return proxyData;
+              }
+            }
+          }
+          throw publicErr;
+        }
+      };
+
+      let usedAuthToken = Boolean(token);
       try {
         if (token) {
-          data = await fetchPages('https://api.github.com/user/repos');
+          if (preloadedViaBackendAuth && HAS_BACKEND) {
+            const proxyRes = await fetch(`/api/github/repos${forced ? '?refresh=1' : ''}`, {
+              headers: { 'x-github-token': token },
+            });
+            if (proxyRes.ok) {
+              const proxyData = await proxyRes.json();
+              if (Array.isArray(proxyData)) {
+                data = proxyData;
+              } else {
+                throw new Error('Invalid backend GitHub response');
+              }
+            } else {
+              const err = new Error(`HTTP ${proxyRes.status}`) as Error & { status?: number };
+              err.status = proxyRes.status;
+              throw err;
+            }
+          } else {
+            data = await fetchPages('https://api.github.com/user/repos', token);
+          }
         } else {
-          data = await fetchPages('https://api.github.com/users/tomekdot/repos');
+          data = await fetchPublicReposWithFallback();
         }
-      } catch (err) {
-        console.warn('GitHub API fetch failed, utilizing local fallback snapshot.', err);
-        setSyncFailed(true);
-        setIsSyncing(false);
-        return;
+      } catch (err: any) {
+        let recovered = false;
+
+        // If authenticated browser fetch failed with network/VPN issue, try backend authenticated proxy first
+        if (token && HAS_BACKEND && err?.status !== 401) {
+          try {
+            const authProxyRes = await fetch(`/api/github/repos${forced ? '?refresh=1' : ''}`, {
+              headers: { 'x-github-token': token },
+            });
+            if (authProxyRes.ok) {
+              const authProxyData = await authProxyRes.json();
+              if (Array.isArray(authProxyData)) {
+                data = authProxyData;
+                recovered = true;
+              }
+            } else if (authProxyRes.status === 401) {
+              downgradeInvalidToken(
+                langNow === 'en'
+                  ? 'Stored GitHub token expired or is invalid (401) and was cleared — synced public repositories instead.'
+                  : 'Zapisany token GitHub wygasł lub jest nieprawidłowy (401) i został wyczyszczony — zsynchronizowano publiczne repozytoria.'
+              );
+              usedAuthToken = false;
+            }
+          } catch {
+            // Fall through to public fallback
+          }
+        }
+
+        if (!recovered && err?.status === 401 && token) {
+          downgradeInvalidToken(
+            langNow === 'en'
+              ? 'Stored GitHub token expired or is invalid (401) and was cleared — synced public repositories instead.'
+              : 'Zapisany token GitHub wygasł lub jest nieprawidłowy (401) i został wyczyszczony — zsynchronizowano publiczne repozytoria.'
+          );
+          usedAuthToken = false;
+        }
+
+        if (!recovered) {
+          try {
+            data = await fetchPublicReposWithFallback();
+            usedAuthToken = false;
+            recovered = true;
+          } catch {
+            recovered = false;
+          }
+        }
+
+        if (!recovered) {
+          console.warn('GitHub API fetch failed, utilizing local fallback snapshot.', err);
+          if (authWarning) setTokenError(authWarning);
+          setSyncFailed(true);
+          setIsSyncing(false);
+          return;
+        }
+      }
+
+      if (authWarning) {
+        setTokenError(authWarning);
       }
 
       // Proactively fetch context-aware-music-recommendation-system directly if missing.
       // This serves as an absolute bulletproof fallback if standard listings filter it out.
-      if (token && Array.isArray(data)) {
+      const headers = buildGithubHeaders(usedAuthToken ? token : undefined);
+      if (usedAuthToken && token && Array.isArray(data)) {
         const targetRepoName = 'context-aware-music-recommendation-system';
         const alreadyFetched = data.some(r => r.name.toLowerCase() === targetRepoName.toLowerCase());
         if (!alreadyFetched) {
@@ -702,7 +879,7 @@ export default function App() {
           const enrichedRepo = autoEnrichRepo(sanitizeRepo({
             name: item.name, // Always use live name from GitHub
             desc: item.description || matchInStatic?.desc || '',
-            descPl: matchInStatic?.descPl || item.description || matchInStatic?.desc || '',
+            descPl: matchInStatic?.descPl || '',
             longDescPl: matchInStatic?.longDescPl,
             longDescEn: matchInStatic?.longDescEn,
             lang: item.language || matchInStatic?.lang || '',
@@ -724,8 +901,8 @@ export default function App() {
         });
 
         // When GitHub token is active, GitHub API is the authoritative live source!
-        // Static REPOS are only preserved when unauthenticated (!token) for offline viewing.
-        if (!token) {
+        // Static REPOS are only preserved when unauthenticated (!usedAuthToken) for offline viewing.
+        if (!usedAuthToken) {
           REPOS.forEach(staticRepo => {
             const isBlacklisted = REPO_BLACKLIST.some(b => b.toLowerCase() === staticRepo.name.toLowerCase());
             if (isBlacklisted) return;
@@ -745,7 +922,12 @@ export default function App() {
 
         const finalRepos = Array.from(processedMap.values());
 
-        localStorage.setItem('github_repos_cache', JSON.stringify(finalRepos));
+        try {
+          localStorage.setItem('github_repos_cache', JSON.stringify(finalRepos));
+          localStorage.setItem('github_repos_cache_ts', String(Date.now()));
+        } catch {
+          // Ignore storage quota issues safely
+        }
 
         // Calculate dynamic sync stats
         const publicCount = finalRepos.filter(r => !r.isPrivate).length;
@@ -755,16 +937,23 @@ export default function App() {
           publicCount,
           privateCount
         };
-        localStorage.setItem('github_sync_stats', JSON.stringify(statsObj));
+        try {
+          localStorage.setItem('github_sync_stats', JSON.stringify(statsObj));
+        } catch {
+          // Ignore storage quota issues safely
+        }
         setSyncStats(statsObj);
 
         setHasCachedData(true);
-        setReposList(finalRepos);
+        React.startTransition(() => {
+          setReposList(finalRepos);
+        });
       }
     } catch (err) {
       console.warn('Network issue while accessing GitHub repository indexes. Utilizing local data snapshot gracefully.', err);
       setSyncFailed(true);
     } finally {
+      syncInFlightRef.current = false;
       setIsSyncing(false);
     }
   }, []);
@@ -788,6 +977,74 @@ export default function App() {
       }
     };
   }, [fetchGitHubData]);
+
+  // Asynchronously upgrade newly synced / rule-translated Polish repo descriptions via AI when available
+  const attemptedAiTranslateRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (reposList.length === 0) return;
+
+    const pending = reposList.filter((r) => {
+      const cleanEn = (r.desc || '').trim();
+      if (!cleanEn) return false;
+      const attemptKey = `${aiConfigVersion}::${r.name.toLowerCase()}::${cleanEn}`;
+      if (attemptedAiTranslateRef.current.has(attemptKey)) return false;
+      return true;
+    });
+    if (pending.length === 0) return;
+
+    const controller = new AbortController();
+    const timerId = window.setTimeout(async () => {
+      for (const r of pending) {
+        attemptedAiTranslateRef.current.add(
+          `${aiConfigVersion}::${r.name.toLowerCase()}::${(r.desc || '').trim()}`
+        );
+      }
+
+      const upgraded = await translateReposBatchViaAi(pending, HAS_BACKEND, controller.signal);
+      if (controller.signal.aborted || Object.keys(upgraded).length === 0) return;
+
+      React.startTransition(() => {
+        setReposList((prev) => {
+          let changed = false;
+          const next = prev.map((repo) => {
+            const aiDescPl = upgraded[repo.name.toLowerCase()];
+            if (!aiDescPl) return repo;
+            const resolvedPl = resolveRepoPolishDesc({
+              name: repo.name,
+              desc: repo.desc,
+              descPl: aiDescPl,
+            });
+            const shouldReplaceLongPl =
+              !repo.longDescPl ||
+              repo.longDescPl.trim() === repo.desc.trim() ||
+              needsPolishTranslation(repo.desc, repo.longDescPl);
+            changed = true;
+            return {
+              ...repo,
+              descPl: resolvedPl || aiDescPl,
+              longDescPl: shouldReplaceLongPl ? (resolvedPl || aiDescPl) : repo.longDescPl,
+            };
+          });
+
+          if (changed) {
+            try {
+              if (localStorage.getItem('github_repos_cache')) {
+                localStorage.setItem('github_repos_cache', JSON.stringify(next));
+              }
+            } catch {
+              // Ignore storage quota errors
+            }
+          }
+          return changed ? next : prev;
+        });
+      });
+    }, 450);
+
+    return () => {
+      window.clearTimeout(timerId);
+      controller.abort();
+    };
+  }, [reposList, aiConfigVersion]);
 
   // Prevent browser default navigation when dropping local files onto the page
   // (Prevents "Security Error: Content at https://... may not load or link to file:///")
@@ -997,6 +1254,8 @@ export default function App() {
         return a.name.localeCompare(b.name);
       } else if (sortBy === 'stars') {
         return b.stars - a.stars;
+      } else if (sortBy === 'updated') {
+        return safeTimeMs(b.pushedAt) - safeTimeMs(a.pushedAt);
       } else if (sortBy === 'year') {
         return (b.createdYear || 0) - (a.createdYear || 0);
       } else if (sortBy === 'year-asc') {
@@ -1051,14 +1310,20 @@ export default function App() {
     });
   }, [reposList, searchQuery, selectedCategory, selectedYearRange, hidePrivate]);
 
-  // Extract all unique blog tags dynamically
-  const allBlogTags = useMemo(() => {
-    const tags = new Set<string>();
+  // Extract unique blog tags with counts, sorted by frequency descending then alphabetically
+  const blogTagCounts = useMemo(() => {
+    const counts = new Map<string, number>();
     BLOG_POSTS.forEach(post => {
-      post.tags.forEach(t => tags.add(t));
+      post.tags.forEach(t => counts.set(t, (counts.get(t) || 0) + 1));
     });
-    return Array.from(tags).sort();
+    return Array.from(counts.entries())
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => (b.count - a.count) || a.tag.localeCompare(b.tag));
   }, []);
+
+  const allBlogTags = useMemo(() => {
+    return blogTagCounts.map(item => item.tag);
+  }, [blogTagCounts]);
 
 
 
@@ -1134,14 +1399,94 @@ export default function App() {
     return picked;
   }, [visibleStatsRepos]);
 
+  const switchWorkspaceTab = useCallback(
+    (nextTab: 'projects' | 'blog') => {
+      if (nextTab === activeWorkspaceTab) return;
+      if (typeof window !== 'undefined') {
+        tabScrollMemoryRef.current.set(activeWorkspaceTab, window.scrollY);
+      }
+      setActiveWorkspaceTab(nextTab);
+      if (typeof window !== 'undefined') {
+        requestAnimationFrame(() => {
+          const savedY = tabScrollMemoryRef.current.get(nextTab);
+          if (typeof savedY === 'number') {
+            window.scrollTo({ top: savedY, behavior: 'instant' as ScrollBehavior });
+          }
+        });
+      }
+    },
+    [activeWorkspaceTab]
+  );
+
+  // Measure sticky header height dynamically -> updates --header-h for sticky sidebar & scroll-margin-top
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const navEl = document.getElementById('top_app_navbar');
+    if (!navEl) return;
+    const syncHeaderHeight = () => {
+      const h = Math.round(navEl.getBoundingClientRect().height);
+      if (h > 0) {
+        headerHeightRef.current = h;
+        document.documentElement.style.setProperty('--header-h', `${h}px`);
+      }
+    };
+    syncHeaderHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncHeaderHeight);
+    ro.observe(navEl);
+    return () => ro.disconnect();
+  }, []);
+
+  // Update sidebar bottom fade visibility based on overflow & scroll position
+  const updateSidebarScrollFade = useCallback(() => {
+    const el = sidebarScrollRef.current;
+    if (!el) return;
+    const hasMoreBelow = el.scrollHeight - el.clientHeight - el.scrollTop > 12;
+    setSidebarCanScrollDown(hasMoreBelow);
+  }, []);
+
+  useEffect(() => {
+    updateSidebarScrollFade();
+    const el = sidebarScrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(updateSidebarScrollFade);
+    ro.observe(el);
+    window.addEventListener('resize', updateSidebarScrollFade);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', updateSidebarScrollFade);
+    };
+  }, [updateSidebarScrollFade, activeWorkspaceTab, isSidebarStatsCollapsed, showAllBlogTags, isBlogTagsCollapsed]);
+
+  // If filter change occurs while list top is scrolled above header, scroll ONCE instantly back to list top
+  useEffect(() => {
+    if (!hasMountedFilterScrollRef.current) {
+      hasMountedFilterScrollRef.current = true;
+      return;
+    }
+    const el = mainListRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const rect = el.getBoundingClientRect();
+    if (rect.top < headerHeightRef.current - 4) {
+      const targetTop = Math.max(0, window.scrollY + rect.top - headerHeightRef.current - 16);
+      window.scrollTo({ top: targetTop, behavior: 'instant' as ScrollBehavior });
+    }
+  }, [selectedCategory, filterLang, selectedYearRange, sortBy, searchQuery, hidePrivate, selectedBlogTag, blogSortBy, blogSearchQuery]);
+
   const jumpToSection = useCallback((sectionId: string) => {
     if (sectionId === 'projects') {
+      if (activeWorkspaceTab !== 'projects') {
+        tabScrollMemoryRef.current.set(activeWorkspaceTab, window.scrollY);
+      }
       setActiveWorkspaceTab('projects');
       setActiveSection('projects');
       window.setTimeout(() => {
         document.getElementById('workspace_section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 40);
     } else if (sectionId === 'journal' || sectionId === 'blog') {
+      if (activeWorkspaceTab !== 'blog') {
+        tabScrollMemoryRef.current.set(activeWorkspaceTab, window.scrollY);
+      }
       setActiveWorkspaceTab('blog');
       setActiveSection('journal');
       window.setTimeout(() => {
@@ -1151,7 +1496,7 @@ export default function App() {
       setActiveSection('featured');
       document.getElementById('featured')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-  }, []);
+  }, [activeWorkspaceTab]);
 
   // Find the synchronized repo from the active reposList to make sure stars counts are correct
   const activeSelectedRepo = useMemo(() => {
@@ -1242,7 +1587,7 @@ export default function App() {
       pushRepoItem(activeSelectedRepo, true);
     }
     minimizedExtraRepos.forEach((r) => {
-      if (!activeSelectedRepo || !isRepoMinimized || r.name.toLowerCase() !== activeSelectedRepo.name.toLowerCase()) {
+      if (!activeSelectedRepo || r.name.toLowerCase() !== activeSelectedRepo.name.toLowerCase()) {
         pushRepoItem(r, false);
       }
     });
@@ -1251,7 +1596,7 @@ export default function App() {
       pushBlogItem(selectedBlogPost, true);
     }
     minimizedExtraPosts.forEach((p) => {
-      if (!selectedBlogPost || !isBlogMinimized || p.id !== selectedBlogPost.id) {
+      if (!selectedBlogPost || p.id !== selectedBlogPost.id) {
         pushBlogItem(p, false);
       }
     });
@@ -1288,6 +1633,7 @@ export default function App() {
     isBlogStatsModalOpen ||
     isGalaxyModalOpen ||
     isTokenModalOpen ||
+    isLocalEnvModalOpen ||
     isCommandPaletteOpen ||
     isMobileSidebarOpen
   );
@@ -1305,18 +1651,42 @@ export default function App() {
   const handleFeaturedScroll = useCallback(() => {
     const el = featuredCarouselRef.current;
     if (!el || featuredRepos.length === 0) return;
-    const firstCard = el.firstElementChild as HTMLElement | null;
-    const step = (firstCard?.offsetWidth || 280) + 12;
-    const nextIdx = Math.max(0, Math.min(featuredRepos.length - 1, Math.round(el.scrollLeft / step)));
-    setActiveFeaturedIndex(nextIdx);
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    setIsFeaturedAtEnd(maxScroll <= 4 || el.scrollLeft >= maxScroll - 8);
+    const padLeft = parseFloat(window.getComputedStyle(el).paddingLeft || '0') || 0;
+    let closestIdx = 0;
+    let minDist = Infinity;
+    for (let i = 0; i < el.children.length; i++) {
+      const child = el.children[i] as HTMLElement;
+      const dist = Math.abs((child.offsetLeft - el.offsetLeft - padLeft) - el.scrollLeft);
+      if (dist < minDist) {
+        minDist = dist;
+        closestIdx = i;
+      }
+    }
+    setActiveFeaturedIndex(Math.max(0, Math.min(featuredRepos.length - 1, closestIdx)));
   }, [featuredRepos.length]);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(handleFeaturedScroll);
+    window.addEventListener('resize', handleFeaturedScroll);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('resize', handleFeaturedScroll);
+    };
+  }, [handleFeaturedScroll]);
 
   const scrollToFeaturedCard = useCallback((idx: number) => {
     const el = featuredCarouselRef.current;
     if (!el) return;
     const target = el.children[idx] as HTMLElement | undefined;
     if (target) {
-      el.scrollTo({ left: target.offsetLeft - el.offsetLeft, behavior: 'smooth' });
+      const padLeft = parseFloat(window.getComputedStyle(el).paddingLeft || '0') || 0;
+      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      el.scrollTo({
+        left: Math.max(0, target.offsetLeft - el.offsetLeft - padLeft),
+        behavior: reducedMotion ? 'auto' : 'smooth',
+      });
       setActiveFeaturedIndex(idx);
     }
   }, []);
@@ -1338,63 +1708,84 @@ export default function App() {
   useFocusTrap(isTokenModalOpen, tokenModalRef, () => setIsTokenModalOpen(false));
   useFocusTrap(isMobileSidebarOpen, mobileFilterSheetRef, () => setIsMobileSidebarOpen(false));
 
-  // Global Ctrl/Cmd+K shortcut for Command Palette
+  // Global Ctrl/Cmd+K shortcut for Command Palette and "/" shortcut to focus search
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCommandPaletteMounted(true);
         setIsCommandPaletteOpen((prev) => !prev);
+        return;
+      }
+      if (
+        e.key === '/' &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !isAnyModalOpen
+      ) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          target?.isContentEditable
+        ) {
+          return;
+        }
+        e.preventDefault();
+        const inputId = activeWorkspaceTab === 'blog' ? 'blog_search_input' : 'repos_search_input';
+        const inputEl = document.getElementById(inputId) as HTMLInputElement | null;
+        if (inputEl) {
+          inputEl.focus({ preventScroll: false });
+          inputEl.select();
+        }
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, []);
+  }, [activeWorkspaceTab, isAnyModalOpen]);
 
-  // IntersectionObserver for section active state in navbar
+  // Deterministic scroll-spy for sticky #top_app_navbar active state
   useEffect(() => {
-    if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return;
-    const heroEl = document.getElementById('app_profile_hero');
-    const featuredEl = document.getElementById('featured');
-    const workspaceEl = document.getElementById('workspace_section');
-    if (!heroEl && !featuredEl && !workspaceEl) return;
-
-    const handleTopReset = () => {
+    if (typeof window === 'undefined') return;
+    const syncActiveSection = () => {
       if (window.scrollY <= 16) {
+        setActiveSection('none');
+        return;
+      }
+      const navEl = document.getElementById('top_app_navbar');
+      const navHeight = navEl ? navEl.getBoundingClientRect().height : 56;
+      const threshold = navHeight + 36;
+
+      const workspaceEl = document.getElementById('workspace_section');
+      const featuredEl = document.getElementById('featured');
+
+      if (workspaceEl && workspaceEl.getBoundingClientRect().top <= threshold) {
+        setActiveSection(activeWorkspaceTab === 'blog' ? 'journal' : 'projects');
+      } else if (featuredEl && featuredEl.getBoundingClientRect().top <= threshold) {
+        setActiveSection('featured');
+      } else {
         setActiveSection('none');
       }
     };
-    handleTopReset();
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (window.scrollY <= 16) {
-          setActiveSection('none');
-          return;
-        }
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          if (entry.target.id === 'app_profile_hero') {
-            setActiveSection('none');
-          } else if (entry.target.id === 'featured') {
-            setActiveSection('featured');
-          } else if (entry.target.id === 'workspace_section') {
-            setActiveSection(activeWorkspaceTab === 'blog' ? 'journal' : 'projects');
-          }
-        }
-      },
-      { rootMargin: '-40% 0px -55% 0px', threshold: 0 }
-    );
-
-    if (heroEl) observer.observe(heroEl);
-    if (featuredEl) observer.observe(featuredEl);
-    if (workspaceEl) observer.observe(workspaceEl);
-    window.addEventListener('scroll', handleTopReset, { passive: true });
+    syncActiveSection();
+    window.addEventListener('scroll', syncActiveSection, { passive: true });
+    window.addEventListener('resize', syncActiveSection, { passive: true });
     return () => {
-      observer.disconnect();
-      window.removeEventListener('scroll', handleTopReset);
+      window.removeEventListener('scroll', syncActiveSection);
+      window.removeEventListener('resize', syncActiveSection);
     };
-  }, [activeWorkspaceTab]);
+  }, [
+    activeWorkspaceTab,
+    filteredAndSortedRepos.length,
+    filteredBlogPosts.length,
+    selectedCategory,
+    filterLang,
+    searchQuery,
+  ]);
 
   // Deep-link #hash router + Back button modal close support
   const applyHashRoute = useCallback((rawHash: string) => {
@@ -1503,9 +1894,10 @@ export default function App() {
   return (
     <div className="min-h-screen min-h-[100dvh] bg-transparent text-editorial-text font-sans flex flex-col justify-between overflow-x-clip selection:bg-editorial-accent selection:text-editorial-bg border-2 sm:border-4 md:border-8 border-theme-border transition-colors duration-1000">
       
-      {/* 1. Compact Sticky Header Toolbar (~56px) */}
-      <nav id="top_app_navbar" className="sticky top-0 z-40 h-14 bg-theme-bg0/80 border-b border-theme-border shadow-[0_8px_24px_-8px_rgba(2,6,23,0.75)] px-3 sm:px-6 flex items-center justify-between gap-2 backdrop-blur-[8px] transition-colors duration-1000">
-        <div className="flex items-center gap-3 sm:gap-5 min-w-0 shrink-0">
+      {/* 1. Compact Sticky Header Toolbar */}
+      <nav id="top_app_navbar" className="sticky top-0 z-40 bg-theme-bg0/80 border-b border-theme-border shadow-[0_8px_24px_-8px_rgba(2,6,23,0.75)] backdrop-blur-[8px] transition-colors duration-1000">
+        <div className="h-14 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="flex items-center gap-3 sm:gap-5 min-w-0 flex-1">
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
@@ -1533,12 +1925,12 @@ export default function App() {
             </span>
           </button>
 
-          {/* Desktop Section Anchor Links with IntersectionObserver active highlight */}
-          <div className="hidden md:flex items-center gap-1 font-mono text-xs h-14">
+          {/* Tablet & Desktop Single-Row Underline Navigation (>= 600px) */}
+          <div className="hidden min-[600px]:flex items-center gap-0.5 sm:gap-1 font-mono text-xs h-14 overflow-x-auto scrollbar-none min-w-0">
             <button
               type="button"
               onClick={() => jumpToSection('featured')}
-              className={`h-full px-3 flex items-center border-b-2 transition-colors cursor-pointer uppercase tracking-wider font-semibold whitespace-nowrap ${
+              className={`h-full px-2.5 sm:px-3 flex items-center border-b-2 transition-colors cursor-pointer uppercase tracking-wider font-semibold whitespace-nowrap shrink-0 ${
                 activeSection === 'featured'
                   ? 'border-theme-accent text-theme-accent'
                   : 'border-transparent text-[var(--text-dim)] hover:text-white'
@@ -1549,7 +1941,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => jumpToSection('projects')}
-              className={`h-full px-3 flex items-center border-b-2 transition-colors cursor-pointer uppercase tracking-wider font-semibold whitespace-nowrap ${
+              className={`h-full px-2.5 sm:px-3 flex items-center border-b-2 transition-colors cursor-pointer uppercase tracking-wider font-semibold whitespace-nowrap shrink-0 ${
                 activeSection === 'projects'
                   ? 'border-theme-accent text-theme-accent'
                   : 'border-transparent text-[var(--text-dim)] hover:text-white'
@@ -1560,7 +1952,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => jumpToSection('journal')}
-              className={`h-full px-3 flex items-center border-b-2 transition-colors cursor-pointer uppercase tracking-wider font-semibold whitespace-nowrap ${
+              className={`h-full px-2.5 sm:px-3 flex items-center border-b-2 transition-colors cursor-pointer uppercase tracking-wider font-semibold whitespace-nowrap shrink-0 ${
                 activeSection === 'journal'
                   ? 'border-theme-accent text-theme-accent'
                   : 'border-transparent text-[var(--text-dim)] hover:text-white'
@@ -1656,15 +2048,15 @@ export default function App() {
                   aria-controls="theme_mode_menu"
                   aria-label={appLang === 'en' ? `Theme: ${triggerLabel}` : `Motyw: ${triggerLabel}`}
                   title={appLang === 'en' ? `Theme: ${triggerLabel} — Choose theme` : `Motyw: ${triggerLabel} — Wybierz motyw`}
-                  className={`h-11 w-11 sm:w-auto sm:min-w-[44px] sm:px-3 flex items-center justify-center gap-1.5 text-[var(--text-dim)] hover:text-white border bg-theme-bg1 hover:bg-theme-bg2 transition-colors font-mono cursor-pointer shrink-0 text-xs font-bold ${
+                  className={`h-11 w-11 lg:w-auto lg:min-w-[44px] lg:px-3 flex items-center justify-center gap-1.5 text-[var(--text-dim)] hover:text-white border bg-theme-bg1 hover:bg-theme-bg2 transition-colors font-mono cursor-pointer shrink-0 text-xs font-bold ${
                     isThemeMenuOpen ? 'border-theme-accent text-white' : 'border-theme-border hover:border-theme-accent/60'
                   }`}
                 >
                   {renderThemeIcon(themeMode === 'auto' ? resolvedThemeName : themeMode, 15)}
-                  <span className="tracking-wider hidden sm:inline whitespace-nowrap">
+                  <span className="tracking-wider hidden lg:inline whitespace-nowrap">
                     {triggerLabel}
                   </span>
-                  <ChevronDown size={12} className={`hidden sm:inline transition-transform duration-150 ${isThemeMenuOpen ? 'rotate-180 text-theme-accent' : 'opacity-70'}`} />
+                  <ChevronDown size={12} className={`hidden lg:inline transition-transform duration-150 ${isThemeMenuOpen ? 'rotate-180 text-theme-accent' : 'opacity-70'}`} />
                 </button>
 
                 {isThemeMenuOpen && (
@@ -1796,6 +2188,34 @@ export default function App() {
             )}
           </div>
         </div>
+        </div>
+
+        {/* Mobile Horizontally Scrollable Underline Row (< 600px) */}
+        <div className="min-[600px]:hidden border-t border-theme-border/60 px-3 h-10 flex items-center gap-1 overflow-x-auto scrollbar-none font-mono text-xs">
+          {(
+            [
+              { id: 'featured', en: 'Featured', pl: 'Wyróżnione' },
+              { id: 'projects', en: 'Projects', pl: 'Projekty' },
+              { id: 'journal', en: 'Journal', pl: 'Dziennik' },
+            ] as const
+          ).map((sec) => {
+            const isActive = activeSection === sec.id;
+            return (
+              <button
+                key={sec.id}
+                type="button"
+                onClick={() => jumpToSection(sec.id)}
+                className={`h-full px-3 flex items-center border-b-2 transition-colors cursor-pointer uppercase tracking-wider font-semibold whitespace-nowrap shrink-0 ${
+                  isActive
+                    ? 'border-theme-accent text-theme-accent'
+                    : 'border-transparent text-[var(--text-dim)] hover:text-white'
+                }`}
+              >
+                {appLang === 'en' ? sec.en : sec.pl}
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
       {/* 2. Compact Interactive Hero Profile Block (<= 55vh target) */}
@@ -1824,7 +2244,7 @@ export default function App() {
           </div>
 
           <div className="flex-grow w-full text-center sm:text-left min-w-0">
-            <div className="min-w-0">
+            <div data-hero-clear className="min-w-0 max-w-xl mx-auto sm:mx-0">
               <h1
                 translate="no"
                 className="text-[40px] sm:text-[52px] md:text-[60px] lg:text-[64px] font-extrabold tracking-[-0.02em] font-sans text-white leading-[1.02] [text-wrap:balance] notranslate"
@@ -1839,12 +2259,12 @@ export default function App() {
             </div>
 
             {/* Primary CTAs + Hero Social Links + Grounded Status Chip */}
-            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 mt-4 sm:mt-5">
+            <div data-hero-clear className="inline-flex flex-wrap items-center justify-center sm:justify-start gap-2.5 mt-4 sm:mt-5">
               <button
                 type="button"
                 id="hero_cta_projects"
                 onClick={() => jumpToSection('projects')}
-                className="h-11 sm:h-10 px-4 inline-flex items-center justify-center gap-2 bg-[#3b82f6] hover:bg-[#2563eb] text-white font-sans font-semibold tracking-normal text-sm transition-colors cursor-pointer shrink-0 shadow-sm"
+                className="h-11 sm:h-10 px-4 inline-flex items-center justify-center gap-2 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-sans font-semibold tracking-normal text-sm transition-colors cursor-pointer shrink-0 shadow-sm"
               >
                 <span>{appLang === 'en' ? 'View projects' : 'Zobacz projekty'}</span>
                 <ArrowRight size={15} />
@@ -1893,39 +2313,37 @@ export default function App() {
                 </a>
               </div>
 
-              {/* Clean Status Chip alongside CTAs */}
-              <div className="h-10 inline-flex items-center px-3 bg-[var(--bg-1)]/90 border border-[var(--border)] font-mono text-xs shrink-0">
-                <button
-                  type="button"
-                  id="force_sync_btn"
-                  onClick={() => !isSyncing && fetchGitHubData(true)}
-                  disabled={isSyncing}
-                  title={appLang === 'en' ? 'Data verified from GitHub API' : 'Dane zweryfikowane z GitHub API'}
-                  aria-label={appLang === 'en' ? 'Data verified from GitHub API' : 'Dane zweryfikowane z GitHub API'}
-                  className="inline-flex items-center gap-2 text-[var(--text)] hover:text-white cursor-pointer tabular-nums tracking-normal"
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      isSyncing
-                        ? 'bg-theme-accent animate-pulse'
-                        : syncFailed
-                          ? (hasCachedData ? 'bg-[#34d399]' : 'bg-amber-400')
-                          : 'bg-[#34d399]'
-                    }`}
-                  />
-                  <span>
-                    {isSyncing
-                      ? (appLang === 'en' ? 'Syncing…' : 'Synch…')
+              {/* Clean Status Chip matching sibling Hero chips */}
+              <button
+                type="button"
+                id="force_sync_btn"
+                onClick={() => !isSyncing && fetchGitHubData(true)}
+                disabled={isSyncing}
+                title={appLang === 'en' ? 'Data verified from GitHub API' : 'Dane zweryfikowane z GitHub API'}
+                aria-label={appLang === 'en' ? 'Data verified from GitHub API' : 'Dane zweryfikowane z GitHub API'}
+                className="h-11 sm:h-10 min-w-[188px] px-3 inline-flex items-center justify-center gap-2 border border-[var(--border)] hover:border-theme-accent bg-[var(--bg-1)] hover:bg-[var(--bg-2)] text-[var(--text)] hover:text-white font-mono text-xs shrink-0 whitespace-nowrap transition-colors cursor-pointer tabular-nums tracking-normal"
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    isSyncing
+                      ? 'bg-theme-accent animate-pulse'
                       : syncFailed
-                        ? (hasCachedData
-                            ? (appLang === 'en' ? 'Active · cached' : 'Aktywny · cache')
-                            : (appLang === 'en' ? 'Active · snapshot' : 'Aktywny · snapshot'))
-                        : syncStats?.lastSync
-                          ? (appLang === 'en' ? `Active · synced ${syncStats.lastSync.slice(0, 5)}` : `Aktywny · ${syncStats.lastSync.slice(0, 5)}`)
-                          : (appLang === 'en' ? 'Active · GitHub API' : 'Aktywny · GitHub API')}
-                  </span>
-                </button>
-              </div>
+                        ? (hasCachedData ? 'bg-[#34d399]' : 'bg-amber-400')
+                        : 'bg-[#34d399]'
+                  }`}
+                />
+                <span>
+                  {isSyncing
+                    ? (appLang === 'en' ? 'Syncing…' : 'Synch…')
+                    : syncFailed
+                      ? (hasCachedData
+                          ? (appLang === 'en' ? 'Active · cached' : 'Aktywny · cache')
+                          : (appLang === 'en' ? 'Active · snapshot' : 'Aktywny · snapshot'))
+                      : syncStats?.lastSync
+                        ? (appLang === 'en' ? `Active · synced ${syncStats.lastSync.slice(0, 5)}` : `Aktywny · ${syncStats.lastSync.slice(0, 5)}`)
+                        : (appLang === 'en' ? 'Active · GitHub API' : 'Aktywny · GitHub API')}
+                </span>
+              </button>
             </div>
           </div>
         </div>
@@ -1955,72 +2373,85 @@ export default function App() {
         </div>
 
         <div className="flex flex-col gap-3.5 sm:gap-4 lg:grid lg:grid-cols-4 lg:items-stretch">
-          {/* 3 Pinned Featured Project Cards (horizontal snap ~82vw on mobile, 3-col on md, direct columns of 4-col grid on lg+) */}
-          <div
-            ref={featuredCarouselRef}
-            onScroll={handleFeaturedScroll}
-            className="flex overflow-x-auto snap-x snap-mandatory gap-3 pb-1 md:pb-0 md:grid md:grid-cols-3 md:gap-4 md:overflow-visible scrollbar-none lg:contents"
-          >
-            {featuredRepos.map((repo) => {
-              const langColor = getLanguageColor(repo.lang);
-              const summary = (appLang === 'en' ? repo.desc : repo.descPl || repo.desc)?.trim();
-              const primaryCatKey = (Array.isArray(repo.cat) && repo.cat[0]) || 'other';
-              const catSpec = CATEGORIES[primaryCatKey] || CATEGORIES.other;
-              const catLabel = appLang === 'en' ? (catSpec.shortLabelEn || catSpec.labelEn) : (catSpec.shortLabelPl || catSpec.labelPl);
-              return (
-                <button
-                  key={repo.name}
-                  type="button"
-                  onClick={() => handleSelectRepo(repo)}
-                  className="w-[82vw] max-w-[320px] shrink-0 md:w-auto md:max-w-none md:min-w-0 lg:h-full snap-start snap-always border border-[var(--border)] hover:border-[#3b82f6]/60 bg-[var(--bg-1)] hover:bg-[var(--bg-2)] p-4 flex flex-col justify-between text-left transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-10px_rgba(59,130,246,0.22)] cursor-pointer group min-h-[168px] lg:min-h-0"
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="font-mono font-bold tracking-normal text-sm text-white group-hover:text-theme-accent transition-colors truncate" translate="no">
-                        {repo.name}
-                      </span>
-                      <span className="inline-flex items-center gap-1 font-mono text-xs text-amber-400 shrink-0 tabular-nums">
-                        <Star size={12} className="fill-amber-400/20" />
-                        <span>{repo.stars}</span>
-                      </span>
-                    </div>
-                    <p className={`mt-2 font-sans tracking-normal text-[13px] leading-relaxed line-clamp-2 ${summary ? 'text-[var(--text)]/90' : 'text-[var(--text-dim)]/85'}`}>
-                      {summary || (appLang === 'en' ? 'No description yet' : 'Brak opisu')}
-                    </p>
-                  </div>
-
-                  <div className="mt-4 pt-2.5 border-t border-[var(--border)] flex items-center justify-between gap-2 w-full">
-                    <div className="flex items-center gap-2 min-w-0 font-mono text-[11px] text-[var(--text-dim)]">
-                      <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: langColor }}
-                        />
-                        <span className="truncate">{repo.lang || 'Shell'}</span>
-                      </span>
-                      {repo.createdYear && (
-                        <span className="shrink-0 tabular-nums text-[var(--text-dim)]/90">
-                          {repo.createdYear}
+          {/* 3 Pinned Featured Project Cards (full-bleed mobile snap ~80vw with ~15% peek + soft right fade, 3-col equal height on md+) */}
+          <div className="relative md:contents">
+            <div
+              ref={featuredCarouselRef}
+              onScroll={handleFeaturedScroll}
+              className="flex items-stretch overflow-x-auto snap-x snap-mandatory [touch-action:pan-x_pan-y] gap-3 pt-2 pb-3.5 -mt-2 -mb-2.5 -mx-4 px-4 scroll-px-4 sm:-mx-6 sm:px-6 sm:scroll-px-6 md:pt-0 md:pb-0 md:mt-0 md:mb-0 md:mx-0 md:px-0 md:scroll-px-0 md:grid md:grid-cols-3 md:items-stretch md:gap-4 md:overflow-visible scrollbar-none lg:contents"
+            >
+              {featuredRepos.map((repo) => {
+                const langColor = getLanguageColor(repo.lang);
+                const summary = (appLang === 'en' ? repo.desc : repo.descPl || repo.desc)?.trim();
+                const primaryCatKey = (Array.isArray(repo.cat) && repo.cat[0]) || 'other';
+                const catSpec = CATEGORIES[primaryCatKey] || CATEGORIES.other;
+                const catLabel = appLang === 'en' ? (catSpec.shortLabelEn || catSpec.labelEn) : (catSpec.shortLabelPl || catSpec.labelPl);
+                return (
+                  <button
+                    key={repo.name}
+                    type="button"
+                    onClick={() => handleSelectRepo(repo)}
+                    className="w-[80vw] max-w-[304px] shrink-0 self-stretch md:w-auto md:max-w-none md:min-w-0 snap-start snap-always border border-[var(--border)] hover:border-[#3b82f6]/60 bg-[var(--bg-1)] hover:bg-[var(--bg-2)] p-4 flex flex-col justify-between text-left transition-[border-color,background-color,box-shadow] duration-150 hover:shadow-[0_12px_28px_-10px_rgba(59,130,246,0.22)] cursor-pointer group min-h-[192px] lg:min-h-0"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-mono font-bold tracking-normal text-sm text-white group-hover:text-theme-accent transition-colors truncate" translate="no">
+                          {repo.name}
                         </span>
-                      )}
-                      <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] uppercase tracking-wider bg-theme-bg2 border border-theme-border text-[var(--text-dim)] group-hover:border-theme-accent/60 group-hover:text-theme-accent transition-colors truncate">
-                        {catLabel}
-                      </span>
+                        {!repo.isPrivate && repo.stars > 0 && (
+                          <span className="inline-flex items-center gap-1 font-mono text-xs text-amber-400 shrink-0 tabular-nums">
+                            <Star size={12} className="fill-amber-400/20" />
+                            <span>{repo.stars}</span>
+                          </span>
+                        )}
+                      </div>
+                      <p className={`mt-2 font-sans tracking-normal text-[13px] leading-relaxed line-clamp-3 ${summary ? 'text-[var(--text)]/90' : 'text-[var(--text-dim)]/85'}`}>
+                        {summary || (appLang === 'en' ? 'No description yet' : 'Brak opisu')}
+                      </p>
                     </div>
-                    <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold uppercase tracking-wider text-theme-accent group-hover:text-[#7dd3fc] shrink-0">
-                      <span>{appLang === 'en' ? 'Open' : 'Otwórz'}</span>
-                      <ArrowRight size={12} className="transition-transform group-hover:translate-x-0.5" />
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
+
+                    <div className="mt-4 pt-2.5 border-t border-[var(--border)] flex flex-col gap-2 w-full">
+                      <div className="flex items-center justify-between gap-2 w-full font-mono text-[11px] text-[var(--text-dim)]">
+                        <span className="inline-flex items-center gap-1.5 min-w-0">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: langColor }}
+                          />
+                          <span className="whitespace-nowrap">{repo.lang || 'Shell'}</span>
+                        </span>
+                        {repo.createdYear && (
+                          <span className="shrink-0 tabular-nums text-[var(--text-dim)]/90">
+                            {repo.createdYear}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 w-full">
+                        <span className="inline-flex items-center px-1.5 py-0.5 text-[11px] font-mono uppercase tracking-wider bg-theme-bg2 border border-theme-border text-[var(--text-dim)] group-hover:border-theme-accent/60 group-hover:text-theme-accent transition-colors leading-tight whitespace-nowrap">
+                          {catLabel}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold uppercase tracking-wider text-theme-accent group-hover:text-[#7dd3fc] shrink-0 whitespace-nowrap">
+                          <span>{appLang === 'en' ? 'Open' : 'Otwórz'}</span>
+                          <ArrowRight size={12} className="transition-transform group-hover:translate-x-0.5" />
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {featuredRepos.length > 1 && !isFeaturedAtEnd && (
+              <div
+                aria-hidden="true"
+                className="md:hidden pointer-events-none absolute inset-y-0 -right-4 sm:-right-6 w-12 bg-gradient-to-l from-[var(--bg-0)] via-[var(--bg-0)]/75 to-transparent z-10"
+              />
+            )}
           </div>
 
-          {/* Mobile Carousel Page Dots + 1/3 Counter */}
+          {/* Mobile Carousel Page Dots (44x44 tap targets) + 1/3 Counter */}
           {featuredRepos.length > 1 && (
-            <div className="md:hidden flex items-center justify-between px-0.5">
-              <div className="flex items-center gap-1.5" role="tablist" aria-label={appLang === 'en' ? 'Featured project slides' : 'Slajdy wyróżnionych projektów'}>
+            <div className="md:hidden flex items-center justify-between min-h-[44px] -my-2">
+              <div className="flex items-center" role="tablist" aria-label={appLang === 'en' ? 'Featured project slides' : 'Slajdy wyróżnionych projektów'}>
                 {featuredRepos.map((repo, idx) => (
                   <button
                     key={repo.name}
@@ -2029,7 +2460,7 @@ export default function App() {
                     aria-selected={activeFeaturedIndex === idx}
                     aria-label={`${idx + 1} / ${featuredRepos.length}: ${repo.name}`}
                     onClick={() => scrollToFeaturedCard(idx)}
-                    className="p-1.5 flex items-center justify-center cursor-pointer"
+                    className="w-11 h-11 -mx-2 flex items-center justify-center cursor-pointer touch-manipulation"
                   >
                     <span
                       className={`block h-1.5 rounded-full transition-all duration-150 ${
@@ -2062,16 +2493,21 @@ export default function App() {
       </section>
 
       {/* 3. Core Workspace Section */}
-      <main id="workspace_section" className="flex-grow grid grid-cols-1 md:grid-cols-[310px_1fr] lg:grid-cols-[340px_1fr] divide-y md:divide-y-0 md:divide-x divide-[var(--border)] border-b border-[var(--border)] bg-[var(--bg-1)] min-h-0 transition-colors duration-1000">
-        {/* Left Sidebar block - always stretches full workspace height down to footer on all desktop sizes */}
-        <aside className="bg-[var(--bg-0)] md:self-stretch transition-colors duration-1000">
-          <div className="p-3.5 sm:p-4 md:p-5 lg:p-6 space-y-3 md:space-y-5 md:flex md:flex-col md:sticky md:top-[72px] md:max-h-[calc(100dvh-88px)] md:overflow-y-auto sidebar-scroll-safe scrollbar-thin scrollbar-thumb-neutral-800">
+      <main id="workspace_section" className="workspace-grid flex-grow divide-y md:divide-y-0 md:divide-x divide-[var(--border)] border-b border-[var(--border)] bg-[var(--bg-1)] min-h-0 transition-colors duration-1000">
+        {/* Left Sidebar block - fixed 320px width, sticky scrolling, layout containment */}
+        <aside className="sidebar bg-[var(--bg-0)] md:self-stretch transition-colors duration-1000">
+          <div className="sidebar__sticky md:relative">
+          <div
+            ref={sidebarScrollRef}
+            onScroll={updateSidebarScrollFade}
+            className="sidebar__inner p-3.5 sm:p-4 md:p-5 flex flex-col gap-3 md:gap-4 sidebar-scroll-safe"
+          >
             {/* Main Tabs Navigation */}
-            <div className="flex h-11 sm:h-10 border-b border-theme-border font-mono text-xs mb-1 sm:mb-3 box-border shrink-0">
+            <div className="flex h-11 sm:h-10 border-b border-theme-border font-mono text-xs mb-1 sm:mb-2 box-border shrink-0">
               <button
                 type="button"
                 id="tab_trigger_projects"
-                onClick={() => setActiveWorkspaceTab('projects')}
+                onClick={() => switchWorkspaceTab('projects')}
                 className={`flex-1 h-full flex items-center justify-center gap-2 transition-colors cursor-pointer font-bold uppercase tracking-wider border-b-2 -mb-px ${
                   activeWorkspaceTab === 'projects'
                     ? 'border-theme-accent text-theme-accent'
@@ -2085,7 +2521,7 @@ export default function App() {
               <button
                 type="button"
                 id="tab_trigger_blog"
-                onClick={() => setActiveWorkspaceTab('blog')}
+                onClick={() => switchWorkspaceTab('blog')}
                 className={`flex-1 h-full flex items-center justify-center gap-2 transition-colors cursor-pointer font-bold uppercase tracking-wider border-b-2 -mb-px ${
                   activeWorkspaceTab === 'blog'
                     ? 'border-theme-accent text-theme-accent'
@@ -2126,137 +2562,283 @@ export default function App() {
               <ChevronDown size={15} className="shrink-0 text-[var(--text-dim)]" />
             </button>
 
-            {/* Sidebar Content Body - Desktop always visible (mobile uses bottom sheet drawer) */}
-            <div className="hidden md:flex md:flex-col md:flex-1 md:gap-5">
+            {/* Sidebar Content Body - Always visible on tablet/desktop without stretching empty voids */}
+            <div className="sidebar__nav-stage hidden md:flex md:flex-col md:shrink-0 md:gap-4">
 
-            {activeWorkspaceTab === 'projects' ? (
-              <div className="space-y-2">
-                <h2 className="text-[11px] uppercase tracking-[0.22em] text-[var(--text-dim)] font-mono font-bold px-2">
-                  {appLang === 'en' ? 'Categories' : 'Kategorie'}
-                </h2>
-                <nav translate="no" className="flex flex-col gap-0.5 text-xs sm:text-[13px] font-bold font-mono notranslate">
-                  <button
-                    type="button"
-                    id="category_nav_all"
-                    onClick={() => setSelectedCategory('all')}
-                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-colors cursor-pointer uppercase rounded-none border-l-2 ${
-                      selectedCategory === 'all'
-                        ? 'bg-theme-accent/[0.1] border-theme-accent text-theme-accent'
-                        : 'border-transparent text-[var(--text)]/90 hover:bg-theme-bg2 hover:text-white'
-                    }`}
+            {activeWorkspaceTab === 'projects' ? (() => {
+              const activeCategories = sortedCategories.filter(
+                (catSpec) => (categoryCounts[catSpec.key] || 0) > 0 || selectedCategory === catSpec.key
+              );
+              const emptyCategories = sortedCategories.filter(
+                (catSpec) => (categoryCounts[catSpec.key] || 0) === 0 && selectedCategory !== catSpec.key
+              );
+
+              const handleCategoryNavKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+                if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+                const buttons = Array.from(
+                  e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-cat-item="1"]')
+                );
+                if (buttons.length === 0) return;
+                const currIdx = buttons.indexOf(document.activeElement as HTMLButtonElement);
+                let nextIdx = currIdx;
+                if (e.key === 'ArrowDown') {
+                  nextIdx = currIdx < 0 ? 0 : (currIdx + 1) % buttons.length;
+                } else if (e.key === 'ArrowUp') {
+                  nextIdx = currIdx <= 0 ? buttons.length - 1 : currIdx - 1;
+                } else if (e.key === 'Home') {
+                  nextIdx = 0;
+                } else if (e.key === 'End') {
+                  nextIdx = buttons.length - 1;
+                }
+                e.preventDefault();
+                buttons[nextIdx]?.focus();
+              };
+
+              return (
+                <div key="sidebar-nav-projects" className="sidebar__nav-panel space-y-2 shrink-0">
+                  <h2 className="text-[11px] uppercase tracking-[0.22em] text-[var(--text-dim)] font-mono font-bold px-2">
+                    {appLang === 'en' ? 'Categories' : 'Kategorie'}
+                  </h2>
+                  <nav
+                    translate="no"
+                    aria-label={appLang === 'en' ? 'Project categories' : 'Kategorie projektów'}
+                    onKeyDown={handleCategoryNavKeyDown}
+                    className="flex flex-col gap-0.5 text-[14px] font-sans font-medium notranslate"
                   >
-                    <span className="truncate">00. {appLang === 'en' ? 'Show All' : 'Wszystko'}</span>
-                    <span className={`ml-auto text-[11px] font-semibold tabular-nums shrink-0 ${selectedCategory === 'all' ? 'text-theme-accent' : 'text-[var(--text-dim)]'}`}>
-                      {categoryCounts.all || 0}
+                    <button
+                      type="button"
+                      id="category_nav_all"
+                      data-cat-item="1"
+                      onClick={() => setSelectedCategory('all')}
+                      className={`w-full flex items-center justify-between gap-2 pl-3 pr-2.5 py-2 text-left transition-colors cursor-pointer rounded-none border-l-2 ${
+                        selectedCategory === 'all'
+                          ? 'bg-theme-accent/[0.1] border-theme-accent text-theme-accent font-semibold'
+                          : 'border-transparent text-[var(--text)] hover:bg-theme-bg2 hover:text-white'
+                      }`}
+                    >
+                      <span className="truncate leading-snug">{appLang === 'en' ? 'All projects' : 'Wszystkie'}</span>
+                      <span className={`ml-auto text-xs font-mono font-semibold tabular-nums shrink-0 ${selectedCategory === 'all' ? 'text-theme-accent' : 'text-[var(--text-dim)]'}`}>
+                        {categoryCounts.all || 0}
+                      </span>
+                    </button>
+
+                    {activeCategories.map((catSpec) => {
+                      const label = appLang === 'en' ? catSpec.labelEn : catSpec.labelPl;
+                      const count = categoryCounts[catSpec.key] || 0;
+                      const isSelected = selectedCategory === catSpec.key;
+                      return (
+                        <button
+                          key={catSpec.key}
+                          type="button"
+                          id={`category_nav_${catSpec.key}`}
+                          data-cat-item="1"
+                          onClick={() => setSelectedCategory(catSpec.key)}
+                          className={`w-full flex items-center justify-between gap-2 pl-3 pr-2.5 py-2 text-left transition-colors cursor-pointer rounded-none border-l-2 ${
+                            isSelected
+                              ? 'bg-theme-accent/[0.1] border-theme-accent text-theme-accent font-semibold'
+                              : 'border-transparent text-[var(--text)] hover:bg-theme-bg2 hover:text-white'
+                          }`}
+                        >
+                          <span className="line-clamp-2 leading-snug break-words">{label}</span>
+                          <span className={`ml-auto text-xs font-mono font-semibold tabular-nums shrink-0 ${isSelected ? 'text-theme-accent' : 'text-[var(--text-dim)]'}`}>
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
+
+                    {emptyCategories.length > 0 && (
+                      <div className="pt-1.5 mt-1 border-t border-theme-border/60">
+                        <button
+                          type="button"
+                          onClick={() => setShowEmptyCategories((prev) => !prev)}
+                          aria-expanded={showEmptyCategories}
+                          className="w-full flex items-center justify-between gap-2 pl-3 pr-2.5 py-1.5 text-left text-xs font-sans font-medium text-[var(--text-dim)] hover:text-[var(--text)] cursor-pointer transition-colors"
+                        >
+                          <span>
+                            {showEmptyCategories
+                              ? (appLang === 'en' ? `Hide empty (${emptyCategories.length})` : `Ukryj puste (${emptyCategories.length})`)
+                              : (appLang === 'en' ? `Show empty categories (${emptyCategories.length})` : `Pokaż puste kategorie (${emptyCategories.length})`)}
+                          </span>
+                          <ChevronDown size={13} className={`shrink-0 transition-transform ${showEmptyCategories ? 'rotate-180' : ''}`} />
+                        </button>
+
+                        {showEmptyCategories && (
+                          <div className="mt-0.5 space-y-0.5">
+                            {emptyCategories.map((catSpec) => {
+                              const label = appLang === 'en' ? catSpec.labelEn : catSpec.labelPl;
+                              return (
+                                <button
+                                  key={catSpec.key}
+                                  type="button"
+                                  id={`category_nav_${catSpec.key}`}
+                                  data-cat-item="1"
+                                  aria-disabled="true"
+                                  onClick={() => setSelectedCategory(catSpec.key)}
+                                  className="w-full flex items-center justify-between gap-2 pl-3 pr-2.5 py-1.5 text-left text-[var(--text-dim)] opacity-45 hover:opacity-75 hover:bg-theme-bg2/60 cursor-pointer rounded-none border-l-2 border-transparent transition-all"
+                                >
+                                  <span className="line-clamp-2 leading-snug break-words">{label}</span>
+                                  <span className="ml-auto text-xs font-mono font-semibold tabular-nums shrink-0 text-[var(--text-dim)]">
+                                    0
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </nav>
+                </div>
+              );
+            })() : (
+              <div key="sidebar-nav-blog" className="sidebar__nav-panel space-y-2.5 shrink-0">
+                {/* Desktop (>=1100px) static heading + clear pill */}
+                <div className="hidden min-[1100px]:flex items-center justify-between gap-2 px-1">
+                  <h2 className="text-[11px] uppercase tracking-[0.22em] text-[var(--text-dim)] font-mono font-bold">
+                    {appLang === 'en' ? 'Blog Tags' : 'Tagi wpisów'}
+                  </h2>
+                  <span className="text-[11px] font-mono text-[var(--text-dim)] tabular-nums">
+                    {blogTagCounts.length}
+                  </span>
+                </div>
+
+                {/* Tablet (600..1099px) collapsible Tags toggle */}
+                <button
+                  type="button"
+                  id="blog_tags_collapse_btn"
+                  aria-expanded={!isBlogTagsCollapsed}
+                  aria-controls="blog_sidebar_tag_cloud"
+                  onClick={() => setIsBlogTagsCollapsed(v => !v)}
+                  className="flex min-[1100px]:hidden w-full min-h-[40px] items-center justify-between gap-2 px-2.5 py-2 rounded-[6px] bg-theme-bg2 border border-theme-border hover:border-theme-border-strong text-[var(--text)] font-mono text-xs cursor-pointer transition-colors"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Tag size={13} className="text-theme-accent shrink-0" aria-hidden="true" />
+                    <span className="uppercase tracking-[0.14em] font-bold text-[11px]">
+                      {appLang === 'en' ? 'Tags' : 'Tagi'}
                     </span>
-                  </button>
-                  {sortedCategories.map((catSpec, index) => {
-                    const numberStr = String(index + 1).padStart(2, '0');
-                    const label = appLang === 'en' ? catSpec.labelEn : catSpec.labelPl;
-                    const count = categoryCounts[catSpec.key] || 0;
-                    const isSelected = selectedCategory === catSpec.key;
-                    const isEmpty = count === 0 && !isSelected;
-                    return (
-                      <button
-                        key={catSpec.key}
-                        type="button"
-                        id={`category_nav_${catSpec.key}`}
-                        onClick={() => setSelectedCategory(catSpec.key)}
-                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-all cursor-pointer uppercase rounded-none border-l-2 ${
-                          isSelected
-                            ? 'bg-theme-accent/[0.1] border-theme-accent text-theme-accent'
-                            : isEmpty
-                              ? 'border-transparent text-[var(--text-dim)] opacity-40 hover:opacity-75 hover:bg-theme-bg2/60'
-                              : 'border-transparent text-[var(--text)]/90 hover:bg-theme-bg2 hover:text-white'
-                        }`}
-                      >
-                        <span className="truncate">{numberStr}. {label}</span>
-                        <span className={`ml-auto text-[11px] font-semibold tabular-nums shrink-0 ${isSelected ? 'text-theme-accent' : 'text-[var(--text-dim)]'}`}>
-                          {count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <h2 className="text-[11px] uppercase tracking-[0.22em] text-[var(--text-dim)] font-mono font-bold px-2">
-                  {appLang === 'en' ? 'Blog Tags' : 'Tagi wpisów'}
-                </h2>
-                <nav translate="no" className="flex flex-col gap-0.5 text-xs sm:text-[13px] font-bold font-mono notranslate">
-                  <button
-                    type="button"
-                    id="blog_tag_nav_all"
-                    onClick={() => setSelectedBlogTag('all')}
-                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-colors cursor-pointer uppercase rounded-none border-l-2 ${
-                      selectedBlogTag === 'all'
-                        ? 'bg-theme-accent/[0.1] border-theme-accent text-theme-accent'
-                        : 'border-transparent text-[var(--text)]/90 hover:bg-theme-bg2 hover:text-white'
-                    }`}
-                  >
-                    <span className="truncate">00. {appLang === 'en' ? 'Show All' : 'Wszystko'}</span>
-                    <span className={`ml-auto text-[11px] font-semibold tabular-nums shrink-0 ${selectedBlogTag === 'all' ? 'text-theme-accent' : 'text-[var(--text-dim)]'}`}>
-                      {BLOG_POSTS.length}
+                    <span className="text-[11px] text-[var(--text-dim)] tabular-nums">
+                      ({blogTagCounts.length})
                     </span>
-                  </button>
-                  {allBlogTags.map((tag, index) => {
-                    const numberStr = String(index + 1).padStart(2, '0');
-                    const cnt = BLOG_POSTS.filter(b => b.tags.includes(tag)).length;
-                    const isSelected = selectedBlogTag === tag;
-                    const isEmpty = cnt === 0 && !isSelected;
-                    return (
+                    {selectedBlogTag !== 'all' && (
+                      <span className="text-[11px] text-theme-accent font-semibold truncate">
+                        · #{selectedBlogTag}
+                      </span>
+                    )}
+                  </span>
+                  <ChevronDown
+                    size={14}
+                    aria-hidden="true"
+                    className={`shrink-0 text-[var(--text-dim)] transition-transform duration-150 ${isBlogTagsCollapsed ? '' : 'rotate-180'}`}
+                  />
+                </button>
+
+                <div
+                  id="blog_sidebar_tag_cloud"
+                  className={`${isBlogTagsCollapsed ? 'hidden min-[1100px]:block' : 'block'} space-y-2.5`}
+                >
+                  <div translate="no" className="tag-cloud notranslate">
+                    {(showAllBlogTags
+                      ? blogTagCounts
+                      : (() => {
+                          const top = blogTagCounts.slice(0, 8);
+                          if (selectedBlogTag !== 'all' && !top.some(t => t.tag === selectedBlogTag)) {
+                            const activeItem = blogTagCounts.find(t => t.tag === selectedBlogTag);
+                            return activeItem ? [...top, activeItem] : top;
+                          }
+                          return top;
+                        })()
+                    ).map(({ tag, count }) => {
+                      const isSelected = selectedBlogTag === tag;
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          id={`blog_tag_nav_${tag}`}
+                          aria-pressed={isSelected}
+                          onClick={() => setSelectedBlogTag(isSelected ? 'all' : tag)}
+                          className="tag-chip"
+                        >
+                          <span>#{tag}</span>
+                          <span className="tag-chip__count">{count}</span>
+                        </button>
+                      );
+                    })}
+
+                    {selectedBlogTag !== 'all' && (
                       <button
-                        key={tag}
                         type="button"
-                        id={`blog_tag_nav_${tag}`}
-                        onClick={() => setSelectedBlogTag(tag)}
-                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-all cursor-pointer uppercase rounded-none border-l-2 ${
-                          isSelected
-                            ? 'bg-theme-accent/[0.1] border-theme-accent text-theme-accent'
-                            : isEmpty
-                              ? 'border-transparent text-[var(--text-dim)] opacity-40 hover:opacity-75 hover:bg-theme-bg2/60'
-                              : 'border-transparent text-[var(--text)]/90 hover:bg-theme-bg2 hover:text-white'
-                        }`}
+                        id="blog_tag_clear_chip"
+                        onClick={() => setSelectedBlogTag('all')}
+                        className="tag-chip text-[var(--text-dim)] hover:text-[var(--text)]"
                       >
-                        <span className="truncate">{numberStr}. {tag.toUpperCase()}</span>
-                        <span className={`ml-auto text-[11px] font-semibold tabular-nums shrink-0 ${isSelected ? 'text-theme-accent' : 'text-[var(--text-dim)]'}`}>
-                          {cnt}
-                        </span>
+                        <X size={12} aria-hidden="true" />
+                        <span>{appLang === 'en' ? 'Clear' : 'Wyczyść'}</span>
                       </button>
-                    );
-                  })}
-                </nav>
+                    )}
+                  </div>
+
+                  {blogTagCounts.length > 8 && (
+                    <button
+                      type="button"
+                      id="blog_tags_show_all_btn"
+                      aria-expanded={showAllBlogTags}
+                      onClick={() => setShowAllBlogTags(v => !v)}
+                      className="text-[11px] font-mono font-semibold text-theme-accent hover:text-[var(--text)] transition-colors cursor-pointer px-1 py-0.5"
+                    >
+                      {showAllBlogTags
+                        ? (appLang === 'en' ? 'Show fewer tags' : 'Pokaż mniej tagów')
+                        : (appLang === 'en' ? `Show all (${blogTagCounts.length})` : `Pokaż wszystkie (${blogTagCounts.length})`)}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
 
-          <div className="hidden md:block md:mt-auto pt-2 shrink-0">
+          <div className="hidden md:block pt-1 shrink-0">
           {activeWorkspaceTab === 'projects' ? (
-            <div className="bg-theme-bg1 p-3 sm:p-3.5 md:p-4 border border-theme-border rounded-none space-y-2.5 sm:space-y-3 shadow-xl overflow-hidden box-border">
-              {/* Header with Title and Handle Badge */}
-              <div className="flex items-center justify-between border-b border-theme-border pb-2 gap-1.5 min-w-0">
+            <div key="sidebar-stats-projects" className="sidebar__nav-panel bg-theme-bg1 p-3 sm:p-3.5 md:p-4 border border-theme-border rounded-[8px] space-y-2.5 sm:space-y-3 shadow-xl overflow-hidden box-border">
+              {/* Header with Title and Collapsible Toggle */}
+              <button
+                type="button"
+                id="sidebar_dev_stats_toggle_btn"
+                aria-expanded={!isSidebarStatsCollapsed}
+                aria-controls="sidebar_dev_stats_body"
+                onClick={() => setIsSidebarStatsCollapsed((prev) => !prev)}
+                className={`w-full flex items-center justify-between gap-1.5 min-w-0 text-left cursor-pointer ${!isSidebarStatsCollapsed ? 'border-b border-theme-border pb-2' : ''}`}
+              >
                 <div className="flex items-center gap-2 min-w-0">
-                  <div className="p-1 bg-theme-bg2 border border-theme-border text-theme-accent shrink-0">
+                  <div className="p-1 bg-theme-bg2 border border-theme-border rounded-[6px] text-theme-accent shrink-0">
                     <Sparkles size={12} />
                   </div>
                   <h2 className="text-xs font-bold uppercase font-mono text-[var(--text)] tracking-wider whitespace-nowrap">
                     {appLang === 'en' ? 'Developer Stats' : 'Statystyki Twórcy'}
                   </h2>
                 </div>
-                <span className="text-[11px] font-mono font-semibold px-1.5 py-0.5 bg-theme-bg2 border border-theme-border text-[var(--text-dim)] shrink-0 ml-1">
-                  @tomekdot
-                </span>
-              </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-[11px] font-mono font-semibold px-1.5 py-0.5 bg-theme-bg2 border border-theme-border rounded-[6px] text-[var(--text-dim)]">
+                    @tomekdot
+                  </span>
+                  <ChevronDown
+                    size={13}
+                    aria-hidden="true"
+                    className={`text-[var(--text-dim)] transition-transform duration-150 ${isSidebarStatsCollapsed ? '' : 'rotate-180'}`}
+                  />
+                </div>
+              </button>
 
-              {/* Uniform border outline on all cards; type indicated strictly by 3px left bar + numeric color */}
+              {!isSidebarStatsCollapsed && (
+              <div id="sidebar_dev_stats_body" className="space-y-2.5 sm:space-y-3">
+
+              {/* Uniform border outline & 8px radius on all cards; 3px left bar strictly on the 4 metric tiles */}
               <div translate="no" className="grid grid-cols-2 gap-2 notranslate font-mono">
                 {/* Total Repos (neutral #e8f0ff) */}
                 <button
                   type="button"
                   id="filter_all_sidebar_tile"
                   onClick={() => setSelectedCategory('all')}
-                  className="p-3 border border-theme-border hover:border-theme-border-strong border-l-[3px] border-l-[var(--text)] bg-theme-bg2 hover:bg-theme-bg3 transition-colors text-left flex flex-col justify-between group cursor-pointer overflow-hidden min-w-0"
+                  className="p-3 rounded-[8px] border border-theme-border hover:border-theme-border-strong border-l-[3px] border-l-[var(--text)] bg-theme-bg2 hover:bg-theme-bg3 transition-colors text-left flex flex-col justify-between group cursor-pointer overflow-hidden min-w-0"
                   title={appLang === 'en' ? 'Show all repositories' : 'Pokaż wszystkie repozytoria'}
                 >
                   <div className="flex items-center justify-between w-full gap-1">
@@ -2269,7 +2851,7 @@ export default function App() {
                     <span className="text-2xl sm:text-[26px] font-bold text-[var(--text)] leading-tight block whitespace-nowrap tabular-nums">
                       <AnimatedNumber value={stats.total} />
                     </span>
-                    <span className="text-[11px] text-[var(--text-dim)] font-normal block mt-1 truncate">
+                    <span className="text-[11px] text-[var(--text-dim)] font-normal block mt-1 leading-snug">
                       {appLang === 'en' ? 'Indexed' : 'Wszystkie'}
                     </span>
                   </div>
@@ -2280,7 +2862,7 @@ export default function App() {
                   type="button"
                   id="filter_plugins_sidebar_tile"
                   onClick={() => setSelectedCategory(selectedCategory === 'plugins' ? 'all' : 'plugins')}
-                  className={`p-3 border border-theme-border hover:border-theme-border-strong border-l-[3px] border-l-theme-accent transition-colors text-left flex flex-col justify-between group cursor-pointer overflow-hidden min-w-0 ${
+                  className={`p-3 rounded-[8px] border border-theme-border hover:border-theme-border-strong border-l-[3px] border-l-theme-accent transition-colors text-left flex flex-col justify-between group cursor-pointer overflow-hidden min-w-0 ${
                     selectedCategory === 'plugins'
                       ? 'bg-theme-accent/[0.08]'
                       : 'bg-theme-bg2 hover:bg-theme-bg3'
@@ -2288,7 +2870,7 @@ export default function App() {
                   title={appLang === 'en' ? `Show all ${stats.totalPlugins} Trackmania Plugins (PyPlanet & Openplanet)` : `Pokaż wszystkie ${stats.totalPlugins} wtyczki (PyPlanet & Openplanet)`}
                 >
                   <div className="flex items-center justify-between w-full gap-1">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] flex items-center gap-1 truncate">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] flex items-center gap-1 min-w-0">
                       <Gamepad2 size={11} className="text-theme-accent shrink-0" />
                       <span className="truncate">Plugins</span>
                     </span>
@@ -2300,7 +2882,7 @@ export default function App() {
                     <span className="text-2xl sm:text-[26px] font-bold text-theme-accent leading-tight block whitespace-nowrap tabular-nums">
                       <AnimatedNumber value={stats.totalPlugins} />
                     </span>
-                    <span className="text-[11px] text-[var(--text-dim)] font-normal block mt-1 truncate">
+                    <span className="text-[11px] text-[var(--text-dim)] font-normal block mt-1 leading-snug">
                       {stats.pyplanet} PyP / {stats.openplanet} OP
                     </span>
                   </div>
@@ -2311,7 +2893,7 @@ export default function App() {
                   type="button"
                   id="filter_ai_sidebar_tile"
                   onClick={() => setSelectedCategory(selectedCategory === 'ai' ? 'all' : 'ai')}
-                  className={`p-3 border border-theme-border hover:border-theme-border-strong border-l-[3px] border-l-[#c084fc] transition-colors text-left flex flex-col justify-between group cursor-pointer overflow-hidden min-w-0 ${
+                  className={`p-3 rounded-[8px] border border-theme-border hover:border-theme-border-strong border-l-[3px] border-l-[#c084fc] transition-colors text-left flex flex-col justify-between group cursor-pointer overflow-hidden min-w-0 ${
                     selectedCategory === 'ai'
                       ? 'bg-theme-accent/[0.08]'
                       : 'bg-theme-bg2 hover:bg-theme-bg3'
@@ -2319,7 +2901,7 @@ export default function App() {
                   title={appLang === 'en' ? 'Filter AI & Autonomous Agents' : 'Pokaż Agentów AI'}
                 >
                   <div className="flex items-center justify-between w-full gap-1">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] flex items-center gap-1 truncate">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] flex items-center gap-1 min-w-0">
                       <Bot size={11} className="text-[#c084fc] shrink-0" />
                       <span className="truncate">AI Agents</span>
                     </span>
@@ -2331,7 +2913,7 @@ export default function App() {
                     <span className="text-2xl sm:text-[26px] font-bold text-[#c084fc] leading-tight block whitespace-nowrap tabular-nums">
                       <AnimatedNumber value={stats.ai} />
                     </span>
-                    <span className="text-[11px] text-[var(--text-dim)] font-normal block mt-1 truncate">
+                    <span className="text-[11px] text-[var(--text-dim)] font-normal block mt-1 leading-snug">
                       Autonomous
                     </span>
                   </div>
@@ -2342,7 +2924,7 @@ export default function App() {
                   type="button"
                   id="filter_forks_sidebar_tile"
                   onClick={() => setSelectedCategory(selectedCategory === 'forked' ? 'all' : 'forked')}
-                  className={`p-3 border border-theme-border hover:border-theme-border-strong border-l-[3px] border-l-[#93c5fd] transition-colors text-left flex flex-col justify-between group cursor-pointer overflow-hidden min-w-0 ${
+                  className={`p-3 rounded-[8px] border border-theme-border hover:border-theme-border-strong border-l-[3px] border-l-[#93c5fd] transition-colors text-left flex flex-col justify-between group cursor-pointer overflow-hidden min-w-0 ${
                     selectedCategory === 'forked'
                       ? 'bg-theme-accent/[0.08]'
                       : 'bg-theme-bg2 hover:bg-theme-bg3'
@@ -2350,7 +2932,7 @@ export default function App() {
                   title={appLang === 'en' ? `Show all ${stats.forked} Forked Repositories` : `Pokaż wszystkie ${stats.forked} sforkowane repozytoria`}
                 >
                   <div className="flex items-center justify-between w-full gap-1">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] flex items-center gap-1 truncate">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] flex items-center gap-1 min-w-0">
                       <GitFork size={11} className="text-[#93c5fd] shrink-0" />
                       <span className="truncate">{appLang === 'en' ? 'Forked' : 'Forki'}</span>
                     </span>
@@ -2362,8 +2944,8 @@ export default function App() {
                     <span className="text-2xl sm:text-[26px] font-bold text-[#93c5fd] leading-tight block whitespace-nowrap tabular-nums">
                       <AnimatedNumber value={stats.forked} />
                     </span>
-                    <span className="text-[11px] text-[var(--text-dim)] font-normal block mt-1 truncate">
-                      {appLang === 'en' ? 'Upstream Forks' : 'Sforkowane'}
+                    <span className="text-[11px] text-[var(--text-dim)] font-normal block mt-1 leading-snug">
+                      {appLang === 'en' ? 'Forks' : 'Sforkowane'}
                     </span>
                   </div>
                 </button>
@@ -2373,7 +2955,7 @@ export default function App() {
               {stats.latestUpdated && (
                 <div
                   onClick={() => stats.latestUpdated && handleSelectRepo(stats.latestUpdated)}
-                  className="p-3 bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent/60 transition-colors cursor-pointer space-y-1 group overflow-hidden"
+                  className="p-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent/60 transition-colors cursor-pointer space-y-1 group overflow-hidden"
                 >
                   <div className="flex items-center justify-between text-[11px] font-mono font-semibold uppercase gap-2">
                     <span className="flex items-center gap-2 text-[var(--text)] truncate">
@@ -2400,30 +2982,49 @@ export default function App() {
                 type="button"
                 id="open_dev_stats_modal_sidebar_btn"
                 onClick={() => setIsStatsModalOpen(true)}
-                className="w-full py-2.5 px-3 bg-theme-bg2/60 hover:bg-theme-accent/[0.1] border border-theme-border hover:border-theme-accent text-[var(--text)] hover:text-theme-accent font-mono font-bold uppercase tracking-[0.08em] text-[11px] transition-colors cursor-pointer flex items-center justify-center gap-2 group overflow-hidden"
+                className="w-full p-3 rounded-[8px] bg-theme-bg2/60 hover:bg-theme-accent/[0.1] border border-theme-border hover:border-theme-accent text-[var(--text)] hover:text-theme-accent font-mono font-bold uppercase tracking-[0.08em] text-[11px] transition-colors cursor-pointer flex items-center justify-center gap-2 group overflow-hidden"
               >
                 <Sparkles size={12} className="text-[var(--text-dim)] group-hover:text-theme-accent transition-colors shrink-0" />
                 <span className="whitespace-nowrap">{appLang === 'en' ? 'FULL STATS & LOGS' : 'PEŁNE STATYSTYKI'}</span>
                 <span className="text-[var(--text-dim)] group-hover:text-theme-accent shrink-0">→</span>
               </button>
+              </div>
+              )}
             </div>
           ) : (
-            <div className="bg-theme-bg1 p-3 sm:p-3.5 md:p-4 border border-theme-border rounded-none space-y-2.5 sm:space-y-3 shadow-xl overflow-hidden box-border flex flex-col">
-              <div className="flex items-center justify-between border-b border-theme-border pb-2 gap-1.5 min-w-0">
+            <div key="sidebar-stats-blog" className="sidebar__nav-panel bg-theme-bg1 p-3 sm:p-3.5 md:p-4 border border-theme-border rounded-[8px] space-y-2.5 sm:space-y-3 shadow-xl overflow-hidden box-border flex flex-col">
+              <button
+                type="button"
+                id="sidebar_journal_stats_toggle_btn"
+                aria-expanded={!isSidebarStatsCollapsed}
+                aria-controls="sidebar_journal_stats_body"
+                onClick={() => setIsSidebarStatsCollapsed((prev) => !prev)}
+                className={`w-full flex items-center justify-between gap-1.5 min-w-0 text-left cursor-pointer ${!isSidebarStatsCollapsed ? 'border-b border-theme-border pb-2' : ''}`}
+              >
                 <div className="flex items-center gap-2 min-w-0">
-                  <div className="p-1 bg-theme-bg2 border border-theme-border text-theme-accent shrink-0">
+                  <div className="p-1 bg-theme-bg2 border border-theme-border rounded-[6px] text-theme-accent shrink-0">
                     <Sparkles size={12} />
                   </div>
                   <h2 className="text-xs font-bold uppercase font-mono text-[var(--text)] tracking-wider whitespace-nowrap">
                     {appLang === 'en' ? 'Journal Stats' : 'Statystyki Bloga'}
                   </h2>
                 </div>
-                <span className="text-[11px] font-mono font-semibold uppercase px-1.5 py-0.5 bg-theme-bg2 border border-theme-border text-[var(--text-dim)] shrink-0 ml-1">
-                  DEV LOG
-                </span>
-              </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-[11px] font-mono font-semibold uppercase px-1.5 py-0.5 bg-theme-bg2 border border-theme-border rounded-[6px] text-[var(--text-dim)]">
+                    DEV LOG
+                  </span>
+                  <ChevronDown
+                    size={13}
+                    aria-hidden="true"
+                    className={`text-[var(--text-dim)] transition-transform duration-150 ${isSidebarStatsCollapsed ? '' : 'rotate-180'}`}
+                  />
+                </div>
+              </button>
 
-              {/* Primary CTA */}
+              {!isSidebarStatsCollapsed && (
+              <div id="sidebar_journal_stats_body" className="space-y-2.5 sm:space-y-3">
+
+              {/* Single Primary CTA to Constellation Map */}
               <button
                 type="button"
                 id="open_galaxy_map_primary_btn"
@@ -2431,60 +3032,54 @@ export default function App() {
                   setGalaxyFilterMode('all');
                   setIsGalaxyModalOpen(true);
                 }}
-                className="w-full py-3 px-3 bg-theme-accent hover:brightness-110 border-0 text-[#041428] font-mono font-bold uppercase tracking-[0.08em] text-xs transition-all cursor-pointer flex items-center justify-between shadow-md group"
-                title={appLang === 'en' ? 'Open Constellation Network Galaxy Map' : 'Otwórz mapę konstelacji sieci wiedzy'}
+                className="btn-primary w-full h-11 px-3.5 rounded-[8px] border-0 font-mono font-bold uppercase tracking-[0.06em] text-xs cursor-pointer flex items-center justify-between gap-2 shadow-md group"
+                title={appLang === 'en' ? 'Open constellation map' : 'Otwórz mapę konstelacji'}
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <Compass size={15} className="text-[#041428] group-hover:rotate-45 transition-transform shrink-0" />
-                  <span className="truncate">{appLang === 'en' ? 'CONSTELLATION MAP' : 'MAPA KONSTELACJI'}</span>
-                </div>
-                <span className="text-[11px] text-[#041428] font-extrabold group-hover:translate-x-0.5 transition-transform shrink-0">VIEW →</span>
+                <span className="flex items-center gap-2 min-w-0">
+                  <Compass size={15} className="shrink-0" aria-hidden="true" />
+                  <span className="truncate">{appLang === 'en' ? 'Open constellation map' : 'Otwórz mapę konstelacji'}</span>
+                </span>
+                <ArrowRight size={14} className="shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
               </button>
 
-              {/* Posts (#34d399) & Tags (#c084fc) Neutral Stat Cards with Semantic Accent Bar */}
+              {/* Posts (#4ade80) & Tags (#a78bfa) Filter Toggle Tiles */}
               <div className="grid grid-cols-2 gap-2 font-mono">
                 <button 
                   type="button"
-                  id="open_galaxy_graph_posts_card"
+                  id="journal_posts_filter_tile"
+                  aria-pressed={selectedBlogTag === 'all' && blogSearchQuery.trim() === ''}
                   onClick={() => {
-                    setGalaxyFilterMode('posts');
-                    setIsGalaxyModalOpen(true);
+                    setSelectedBlogTag('all');
+                    setBlogSearchQuery('');
                   }}
-                  className="p-3 bg-theme-bg2 hover:bg-[#34d399]/[0.1] border border-theme-border border-l-[3px] border-l-[#34d399] transition-colors flex flex-col justify-between text-left cursor-pointer group relative overflow-hidden"
-                  title={appLang === 'en' ? 'Open Galaxy Graph (Posts node network)' : 'Otwórz Galaxy Graph (Wpisy)'}
+                  className="stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border border-l-[3px] border-l-[#4ade80] transition-colors flex flex-col justify-between text-left cursor-pointer group overflow-hidden min-w-0"
+                  title={appLang === 'en' ? 'Show all journal posts' : 'Pokaż wszystkie wpisy'}
                 >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] transition-colors">{appLang === 'en' ? 'Posts' : 'Wpisy'}</span>
-                    <Compass size={11} className="text-[#34d399] opacity-80 group-hover:opacity-100 group-hover:rotate-45 transition-all shrink-0" />
-                  </div>
-                  <div className="flex items-baseline justify-between mt-1.5 gap-1">
-                    <span className="text-2xl sm:text-[28px] font-bold text-[#34d399] leading-tight tabular-nums">
-                      <AnimatedNumber value={BLOG_POSTS.length} />
-                    </span>
-                    <span className="text-[11px] font-mono font-semibold text-[#34d399]/85 group-hover:text-[#34d399] shrink-0">GRAPH →</span>
-                  </div>
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] transition-colors truncate">
+                    {appLang === 'en' ? 'Posts' : 'Wpisy'}
+                  </span>
+                  <span className="text-2xl sm:text-[26px] font-bold text-[#4ade80] leading-tight tabular-nums mt-1.5 block">
+                    <AnimatedNumber value={BLOG_POSTS.length} />
+                  </span>
                 </button>
 
                 <button 
                   type="button"
-                  id="open_galaxy_graph_tags_card"
+                  id="journal_tags_filter_tile"
+                  aria-pressed={showAllBlogTags || selectedBlogTag !== 'all'}
                   onClick={() => {
-                    setGalaxyFilterMode('tags');
-                    setIsGalaxyModalOpen(true);
+                    setIsBlogTagsCollapsed(false);
+                    setShowAllBlogTags((v) => !v);
                   }}
-                  className="p-3 bg-theme-bg2 hover:bg-[#c084fc]/[0.1] border border-theme-border border-l-[3px] border-l-[#c084fc] transition-colors flex flex-col justify-between text-left cursor-pointer group relative overflow-hidden"
-                  title={appLang === 'en' ? 'Open Galaxy Graph (Tags memory hubs)' : 'Otwórz Galaxy Graph (Tagi)'}
+                  className="stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border border-l-[3px] border-l-[#a78bfa] transition-colors flex flex-col justify-between text-left cursor-pointer group overflow-hidden min-w-0"
+                  title={appLang === 'en' ? 'Toggle all blog tags' : 'Rozwiń wszystkie tagi bloga'}
                 >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] transition-colors">Tags</span>
-                    <Compass size={11} className="text-[#c084fc] opacity-80 group-hover:opacity-100 group-hover:rotate-45 transition-all shrink-0" />
-                  </div>
-                  <div className="flex items-baseline justify-between mt-1.5 gap-1">
-                    <span className="text-2xl sm:text-[28px] font-bold text-[#c084fc] leading-tight tabular-nums">
-                      <AnimatedNumber value={allBlogTags.length} />
-                    </span>
-                    <span className="text-[11px] font-mono font-semibold text-[#c084fc]/85 group-hover:text-[#c084fc] shrink-0">GRAPH →</span>
-                  </div>
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] transition-colors truncate">
+                    {appLang === 'en' ? 'Tags' : 'Tagi'}
+                  </span>
+                  <span className="text-2xl sm:text-[26px] font-bold text-[#a78bfa] leading-tight tabular-nums mt-1.5 block">
+                    <AnimatedNumber value={allBlogTags.length} />
+                  </span>
                 </button>
               </div>
 
@@ -2497,48 +3092,64 @@ export default function App() {
                   setBlogStatsOpenKey(k => k + 1);
                   setIsBlogStatsModalOpen(true);
                 }}
-                className="w-full py-2.5 px-3 bg-theme-bg2/60 hover:bg-theme-accent/[0.1] border border-theme-border hover:border-theme-accent text-[var(--text)] hover:text-theme-accent font-mono font-bold uppercase tracking-[0.08em] text-[11px] transition-colors cursor-pointer flex items-center justify-center gap-2 group overflow-hidden"
+                className="w-full h-11 px-3 rounded-[8px] bg-theme-bg2/60 hover:bg-theme-accent/[0.1] border border-theme-border hover:border-theme-accent text-[var(--text)] hover:text-theme-accent font-mono font-bold uppercase tracking-[0.06em] text-[11px] transition-colors cursor-pointer flex items-center justify-center gap-2 group overflow-hidden"
               >
                 <Sparkles size={12} className="text-[var(--text-dim)] group-hover:text-theme-accent transition-colors shrink-0" />
-                <span className="whitespace-nowrap">{appLang === 'en' ? 'BLOG STATS & AI' : 'STATYSTYKI BLOGA & AI'}</span>
+                <span className="whitespace-nowrap">{appLang === 'en' ? 'Blog stats & AI' : 'Statystyki bloga i AI'}</span>
                 <span className="text-[var(--text-dim)] group-hover:text-theme-accent shrink-0">→</span>
               </button>
+              </div>
+              )}
             </div>
           )}
           </div>
+          </div>
 
+          <div
+            className="hidden md:block sidebar-scroll-fade"
+            style={{ opacity: sidebarCanScrollDown ? 1 : 0 }}
+            aria-hidden="true"
+          />
           </div>
         </aside>
 
         {/* Right workspace section block */}
-        <section className="p-3.5 sm:p-4 md:p-5 lg:p-6 pb-20 sm:pb-24 bg-editorial-bg min-w-0 w-full">
+        <section ref={mainListRef} className="main-list p-3.5 sm:p-4 md:p-5 lg:p-6 pb-20 sm:pb-24 bg-editorial-bg min-w-0 w-full">
           {activeWorkspaceTab === 'projects' ? (
-            <div className="main-content flex flex-col gap-4 sm:gap-5">
+            <div className="main-content flex flex-col gap-4">
               {/* Header controls, year filter, language spectrum, and active filters container */}
-              <div className="space-y-2 sm:space-y-2.5">
+              <div className="space-y-4">
                 {/* Main workspace control toolbar */}
-                <div className="space-y-2 sm:space-y-2.5">
-                  <div className="flex flex-col lg:flex-row gap-2 sm:gap-3 justify-between items-stretch lg:items-center">
+                <div className="space-y-2.5">
+                  <div className="flex flex-col lg:flex-row gap-2.5 justify-between items-stretch lg:items-center">
                   {/* Search Input */}
                   <div className="relative flex-1 min-w-0">
                     <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-editorial-muted shrink-0 pointer-events-none" size={14} />
                     <input
                       type="text"
                       id="repos_search_input"
-                      placeholder={appLang === 'en' ? "Search repos by key, lang, metadata..." : "Szukaj po nazwie, tagach, językach..."}
+                      placeholder={appLang === 'en' ? 'Search projects by name, language or topic' : 'Szukaj projektów po nazwie, języku lub temacie'}
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full h-10 bg-editorial-sidebar-bg border border-editorial-border focus:border-editorial-accent focus:ring-0 rounded-none pl-10 pr-9 py-2 text-xs sm:text-sm outline-none text-white placeholder:text-zinc-600 transition-all font-mono uppercase tracking-wide box-border"
+                      className="w-full h-10 bg-editorial-sidebar-bg border border-editorial-border focus:border-editorial-accent focus:ring-0 rounded-none pl-10 pr-10 py-2 text-sm outline-none text-white placeholder:text-[var(--text-dim)]/75 transition-all font-sans box-border"
                     />
-                    {searchQuery && (
+                    {searchQuery ? (
                       <button
                         type="button"
                         onClick={() => setSearchQuery('')}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-editorial-muted hover:text-white p-0.5 cursor-pointer"
-                        title="Clear search"
+                        aria-label={appLang === 'en' ? 'Clear search' : 'Wyczyść wyszukiwanie'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center text-editorial-muted hover:text-white cursor-pointer"
+                        title={appLang === 'en' ? 'Clear search' : 'Wyczyść wyszukiwanie'}
                       >
                         <X size={14} />
                       </button>
+                    ) : (
+                      <kbd
+                        aria-hidden="true"
+                        className="hidden sm:inline-flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[11px] font-mono text-[var(--text-dim)] bg-theme-bg2 border border-theme-border rounded-[4px] pointer-events-none"
+                      >
+                        /
+                      </kbd>
                     )}
                   </div>
 
@@ -2584,29 +3195,31 @@ export default function App() {
                 <div className="@container">
                   <div className="flex flex-col @2xl:flex-row @2xl:items-center @2xl:justify-between gap-2 text-xs font-mono">
                     <div className="grid grid-cols-2 @lg:flex @lg:flex-nowrap @lg:items-center gap-2 w-full @2xl:w-auto min-w-0">
-                      {/* Private Visibility Toggle Button */}
-                      <button
-                        type="button"
-                        id="toggle_hide_private_btn"
-                        onClick={() => setHidePrivate(!hidePrivate)}
-                        className={`h-10 flex items-center justify-center gap-1.5 px-2.5 @xl:px-3 border transition-all cursor-pointer text-[11px] desk:text-xs uppercase tracking-wider rounded-none shrink-0 min-w-0 group ${
-                          !hidePrivate 
-                            ? 'border-theme-accent/70 bg-theme-accent/10 text-theme-accent font-bold' 
-                            : 'border-theme-border hover:border-theme-accent/50 bg-theme-bg2 text-[var(--text-dim)] hover:text-white'
-                        }`}
-                        title={appLang === 'en' ? 'Toggle visibility of private repositories' : 'Przełącz widoczność prywatnych repozytoriów'}
-                      >
-                        {!hidePrivate ? (
-                          <Eye size={12} className="text-theme-accent shrink-0" />
-                        ) : (
-                          <EyeOff size={12} className="text-[var(--text-dim)] group-hover:text-white shrink-0" />
-                        )}
-                        <span className="truncate">
-                          {!hidePrivate 
-                            ? (appLang === 'en' ? 'PRIVATE: SHOWN' : 'PRYWATNE: JAWNE') 
-                            : (appLang === 'en' ? 'PRIVATE: HIDDEN' : 'PRYWATNE: UKRYTE')}
-                        </span>
-                      </button>
+                      {/* Private Visibility Toggle Button (ONLY visible when authenticated with GitHub PAT) */}
+                      {hasGithubToken && (
+                        <button
+                          type="button"
+                          id="toggle_hide_private_btn"
+                          onClick={() => setHidePrivate(!hidePrivate)}
+                          className={`h-10 flex items-center justify-center gap-1.5 px-2.5 @xl:px-3 border transition-all cursor-pointer text-[11px] desk:text-xs uppercase tracking-wider rounded-none shrink-0 min-w-0 group ${
+                            !hidePrivate 
+                              ? 'border-theme-accent/70 bg-theme-accent/10 text-theme-accent font-bold' 
+                              : 'border-theme-border hover:border-theme-accent/50 bg-theme-bg2 text-[var(--text-dim)] hover:text-white'
+                          }`}
+                          title={appLang === 'en' ? 'Toggle visibility of private repositories' : 'Przełącz widoczność prywatnych repozytoriów'}
+                        >
+                          {!hidePrivate ? (
+                            <Eye size={12} className="text-theme-accent shrink-0" />
+                          ) : (
+                            <EyeOff size={12} className="text-[var(--text-dim)] group-hover:text-white shrink-0" />
+                          )}
+                          <span className="truncate">
+                            {!hidePrivate 
+                              ? (appLang === 'en' ? 'PRIVATE: SHOWN' : 'PRYWATNE: JAWNE') 
+                              : (appLang === 'en' ? 'PRIVATE: HIDDEN' : 'PRYWATNE: UKRYTE')}
+                          </span>
+                        </button>
+                      )}
 
                       {/* Year Range Filter Toggle Button */}
                       <button
@@ -2624,7 +3237,7 @@ export default function App() {
                       >
                         <Calendar size={12} className={!isFullYearRange ? 'text-theme-accent shrink-0' : 'text-[var(--text-dim)] group-hover:text-white shrink-0'} />
                         <span className="truncate">
-                          {appLang === 'en' ? 'YEAR' : 'ROK'}: {selectedYearRange[0] === selectedYearRange[1] ? selectedYearRange[0] : `${selectedYearRange[0]}–${selectedYearRange[1]}`}
+                          {appLang === 'en' ? 'Year' : 'Rok'}: {selectedYearRange[0] === selectedYearRange[1] ? selectedYearRange[0] : `${selectedYearRange[0]}–${selectedYearRange[1]}`}
                         </span>
                         {!isFullYearRange && (
                           <span className="w-1.5 h-1.5 rounded-full bg-theme-accent ml-0.5 shrink-0" />
@@ -2643,14 +3256,14 @@ export default function App() {
                           onChange={(e) => setFilterLang(e.target.value)}
                           aria-label={appLang === 'en' ? 'Filter repositories by programming language' : 'Filtruj repozytoria według języka programowania'}
                           translate="no"
-                          className="w-full @lg:w-auto h-10 bg-theme-bg2 border border-theme-border text-[11px] desk:text-xs text-[var(--text)] font-mono px-2.5 @xl:px-3 pr-7 @xl:pr-8 rounded-none focus:border-theme-accent focus:outline-none transition-colors notranslate appearance-none cursor-pointer truncate"
+                          className="w-full @lg:w-auto h-10 bg-theme-bg2 border border-theme-border text-xs text-[var(--text)] font-sans px-2.5 @xl:px-3 pr-7 @xl:pr-8 rounded-none focus:border-theme-accent focus:outline-none transition-colors notranslate appearance-none cursor-pointer truncate"
                         >
-                          <option value="all">{appLang === 'en' ? 'ALL LANGS' : 'WSZYSTKIE'}</option>
+                          <option value="all">{appLang === 'en' ? 'Language: All' : 'Język: Wszystkie'}</option>
                           {allLanguages.map(l => (
                             <option key={l} value={l}>
                               {l === 'Shell/Other' 
-                                ? (appLang === 'en' ? 'SHELL / OTHER' : 'SHELL / INNE') 
-                                : l.toUpperCase()}
+                                ? (appLang === 'en' ? 'Language: Shell / Other' : 'Język: Shell / Inne') 
+                                : l}
                             </option>
                           ))}
                         </select>
@@ -2669,13 +3282,14 @@ export default function App() {
                           value={sortBy}
                           onChange={(e) => setSortBy(e.target.value as any)}
                           aria-label={appLang === 'en' ? 'Sort repositories' : 'Sortuj repozytoria'}
-                          className="w-full @lg:w-auto h-10 bg-theme-bg2 border border-theme-border text-[11px] desk:text-xs text-[var(--text)] font-mono px-2.5 @xl:px-3 pr-7 @xl:pr-8 rounded-none focus:border-theme-accent focus:outline-none transition-colors appearance-none cursor-pointer truncate"
+                          className="w-full @lg:w-auto h-10 bg-theme-bg2 border border-theme-border text-xs text-[var(--text)] font-sans px-2.5 @xl:px-3 pr-7 @xl:pr-8 rounded-none focus:border-theme-accent focus:outline-none transition-colors appearance-none cursor-pointer truncate"
                         >
-                          <option value="stars">{appLang === 'en' ? '★ STARS' : '★ GWIAZDKI'}</option>
-                          <option value="year">{appLang === 'en' ? '📅 NEWEST' : '📅 NOWSZE'}</option>
-                          <option value="year-asc">{appLang === 'en' ? '📅 OLDEST' : '📅 STARSZE'}</option>
-                          <option value="name">{appLang === 'en' ? 'A-Z NAME' : 'A-Z NAZWA'}</option>
-                          <option value="commits">{appLang === 'en' ? 'COMMITS' : 'COMMITY'}</option>
+                          <option value="stars">{appLang === 'en' ? 'Sort: Stars' : 'Sortuj: Gwiazdki'}</option>
+                          <option value="updated">{appLang === 'en' ? 'Sort: Recently updated' : 'Sortuj: Ostatnio zaktualizowane'}</option>
+                          <option value="year">{appLang === 'en' ? 'Sort: Newest' : 'Sortuj: Najnowsze'}</option>
+                          <option value="year-asc">{appLang === 'en' ? 'Sort: Oldest' : 'Sortuj: Najstarsze'}</option>
+                          <option value="name">{appLang === 'en' ? 'Sort: Name (A–Z)' : 'Sortuj: Nazwa (A–Z)'}</option>
+                          <option value="commits">{appLang === 'en' ? 'Sort: Commits' : 'Sortuj: Commity'}</option>
                         </select>
                         <div className="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none text-[var(--text-dim)]">
                           <ChevronDown size={11} />
@@ -2683,8 +3297,11 @@ export default function App() {
                       </div>
                     </div>
 
-                    <span className="text-xs text-editorial-muted font-mono hidden sm:inline shrink-0 whitespace-nowrap">
-                      {filteredAndSortedRepos.length} {appLang === 'en' ? 'repos found' : 'znalezionych'}
+                    <span className="text-xs text-[var(--text-dim)] font-mono shrink-0 whitespace-nowrap tabular-nums">
+                      {filteredAndSortedRepos.length}{' '}
+                      {appLang === 'en'
+                        ? filteredAndSortedRepos.length === 1 ? 'repo' : 'repos'
+                        : filteredAndSortedRepos.length === 1 ? 'repo' : 'repo'}
                     </span>
                   </div>
                 </div>
@@ -2762,17 +3379,33 @@ export default function App() {
               />
 
               {/* Active Filter Notification Bar */}
-              {(selectedCategory !== 'all' || !isFullYearRange || (filterLang !== 'all' && filterLang !== '')) && (
-                <div className="p-2.5 bg-theme-bg2 border border-theme-accent/50 flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-white">
-                  <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+              {(searchQuery.trim() !== '' || selectedCategory !== 'all' || !isFullYearRange || (filterLang !== 'all' && filterLang !== '')) && (
+                <div className="p-2.5 bg-theme-bg2 border border-theme-accent/50 flex flex-wrap items-center justify-between gap-2 font-sans text-xs text-white">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-theme-accent shrink-0" />
-                    <span className="text-theme-accent font-bold uppercase shrink-0">
-                      {appLang === 'en' ? 'FILTERS APPLIED:' : 'AKTYWNE FILTRY:'}
+                    <span className="text-theme-accent font-mono font-bold uppercase shrink-0 text-[11px]">
+                      {appLang === 'en' ? 'Active filters:' : 'Aktywne filtry:'}
                     </span>
+
+                    {searchQuery.trim() !== '' && (
+                      <div className="inline-flex items-center gap-1.5 bg-theme-bg1 border border-theme-accent/40 px-2 py-0.5 text-xs">
+                        <span className="text-[var(--text)] font-medium">
+                          {appLang === 'en' ? 'Search:' : 'Szukaj:'} "{searchQuery.trim()}"
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          aria-label={appLang === 'en' ? 'Remove search filter' : 'Usuń wyszukiwanie'}
+                          className="text-[var(--text-dim)] hover:text-white cursor-pointer ml-1 text-xs"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    )}
                     
                     {selectedCategory !== 'all' && (
                       <div className="inline-flex items-center gap-1.5 bg-theme-bg1 border border-theme-accent/40 px-2 py-0.5">
-                        <span className="text-[var(--text)] uppercase font-semibold text-[11px]">
+                        <span className="text-[var(--text)] font-medium text-xs">
                           {selectedCategory === 'plugins'
                             ? (appLang === 'en' ? `Trackmania Plugins (${categoryCounts.plugins || 0})` : `Pluginy Trackmania (${categoryCounts.plugins || 0})`)
                             : selectedCategory === 'forked'
@@ -2795,7 +3428,7 @@ export default function App() {
                     {filterLang !== 'all' && filterLang !== '' && (
                       <div className="inline-flex items-center gap-1.5 bg-theme-bg1 border border-theme-accent/60 px-2 py-0.5 text-theme-accent">
                         <Code size={11} className="text-theme-accent shrink-0" />
-                        <span className="uppercase font-semibold text-[11px]">
+                        <span className="font-medium text-xs">
                           {appLang === 'en' ? 'Language: ' : 'Język: '}
                           {filterLang === 'Shell/Other' || filterLang === 'Shell' || filterLang === 'Other'
                             ? (appLang === 'en' ? 'Shell / Other' : 'Shell / Inne')
@@ -2815,7 +3448,7 @@ export default function App() {
                     {!isFullYearRange && (
                       <div className="inline-flex items-center gap-1.5 bg-theme-bg1 border border-theme-accent/60 px-2 py-0.5 text-theme-accent">
                         <Calendar size={11} className="text-theme-accent" />
-                        <span className="uppercase font-semibold text-[11px]">
+                        <span className="font-medium text-xs">
                           {appLang === 'en' ? 'Year: ' : 'Rok: '}{selectedYearRange[0] === selectedYearRange[1] ? selectedYearRange[0] : `${selectedYearRange[0]}–${selectedYearRange[1]}`}
                         </span>
                         <button
@@ -2833,9 +3466,9 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleClearFilters}
-                    className="text-[11px] text-editorial-accent hover:text-white uppercase font-bold underline cursor-pointer"
+                    className="text-xs text-editorial-accent hover:text-white font-semibold underline cursor-pointer shrink-0"
                   >
-                    {appLang === 'en' ? 'Clear All Filters ✕' : 'Wyczyść Wszystkie Filtry ✕'}
+                    {appLang === 'en' ? 'Clear all' : 'Wyczyść wszystko'}
                   </button>
                 </div>
               )}
@@ -2910,7 +3543,7 @@ export default function App() {
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-1 md:grid-cols-2 min-[1600px]:grid-cols-3 gap-4 sm:gap-5 items-stretch">
+                          <div className="repo-grid">
                             {groupItems.map(repo => (
                               <RepoCard
                                 key={repo.name}
@@ -2926,7 +3559,7 @@ export default function App() {
                   </div>
                 ) : (
                   /* Flat Grid view layout */
-                  <div className="grid grid-cols-1 md:grid-cols-2 min-[1600px]:grid-cols-3 gap-4 sm:gap-5 items-stretch">
+                  <div className="repo-grid">
                     {filteredAndSortedRepos.map(repo => (
                       <RepoCard
                         key={repo.name}
@@ -3071,7 +3704,7 @@ export default function App() {
                     )}
                   </div>
 
-                  <span className="text-xs text-[var(--text-dim)] font-mono hidden sm:inline">
+                  <span className="text-xs text-[var(--text-dim)] font-mono tabular-nums">
                     {filteredBlogPosts.length} {appLang === 'en' ? 'articles found' : 'artykułów'}
                   </span>
                 </div>
@@ -3098,22 +3731,26 @@ export default function App() {
               )}
 
               {/* Blog Posts Stream layout */}
-              <div className="pt-2 sm:pt-3 space-y-6">
+              <div className="pt-2 sm:pt-3 space-y-6 min-h-[520px]">
                 {filteredBlogPosts.length === 0 ? (
-                  <div className="text-center py-20 border-2 border-dashed border-editorial-border bg-editorial-sidebar-bg">
-                    <Newspaper size={28} className="mx-auto text-editorial-muted mb-3" />
+                  <div className="text-center py-16 px-4 rounded-[8px] border border-dashed border-editorial-border bg-editorial-sidebar-bg space-y-4">
+                    <Newspaper size={28} className="mx-auto text-editorial-muted" />
                     <p className="text-editorial-muted font-mono text-xs uppercase tracking-wide">
-                      {appLang === 'en' ? 'No articles found matching active constraints.' : 'Brak artykułów spełniających podane kryteria.'}
+                      {selectedBlogTag !== 'all'
+                        ? (appLang === 'en' ? `No articles for #${selectedBlogTag}` : `Brak artykułów dla #${selectedBlogTag}`)
+                        : (appLang === 'en' ? 'No articles found matching active constraints.' : 'Brak artykułów spełniających podane kryteria.')}
                     </p>
                     <button
                       type="button"
+                      id="blog_empty_clear_btn"
                       onClick={() => {
                         setBlogSearchQuery('');
                         setSelectedBlogTag('all');
                       }}
-                      className="mt-4 text-xs font-bold text-editorial-accent hover:brightness-110 font-mono uppercase tracking-wider underline decoration-dotted cursor-pointer"
+                      className="btn--neutral inline-flex items-center gap-1.5 h-10 px-4 rounded-[8px] font-mono text-xs uppercase tracking-wider cursor-pointer"
                     >
-                      {appLang === 'en' ? 'Reset blog selection' : 'Zresetuj filtry bloga'}
+                      <X size={12} aria-hidden="true" />
+                      <span>{appLang === 'en' ? 'Clear filter' : 'Wyczyść filtr'}</span>
                     </button>
                   </div>
                 ) : blogViewLayout === 'compact' ? (
@@ -3127,14 +3764,14 @@ export default function App() {
                         lang={appLang}
                         compact={true}
                         activeTag={selectedBlogTag}
-                        onSelectTag={(tag) => setSelectedBlogTag(tag)}
+                        onSelectTag={(tag) => setSelectedBlogTag(selectedBlogTag === tag ? 'all' : tag)}
                       />
                     ))}
                   </div>
-                ) : blogViewLayout === 'grouped' ? (
+                ) : blogViewLayout === 'grouped' && selectedBlogTag === 'all' ? (
                   /* Grouped by main tag layout matching repos grouped sections */
                   <div className="space-y-8 sm:space-y-10">
-                    {allBlogTags.filter(tag => selectedBlogTag === 'all' || tag === selectedBlogTag).map(tag => {
+                    {allBlogTags.map(tag => {
                       const groupPosts = filteredBlogPosts.filter(p => p.tags.includes(tag));
                       if (groupPosts.length === 0) return null;
 
@@ -3147,12 +3784,12 @@ export default function App() {
                                 {tag.toUpperCase()}
                               </h2>
                             </div>
-                            <span className="text-[11px] font-mono border border-theme-border bg-theme-bg2 px-2 py-0.5 text-[var(--text-dim)] font-semibold shrink-0 whitespace-nowrap ml-2">
-                              {groupPosts.length} ARTICLES
+                            <span className="text-[11px] font-mono border border-theme-border bg-theme-bg2 rounded-[6px] px-2 py-0.5 text-[var(--text-dim)] font-semibold shrink-0 whitespace-nowrap ml-2">
+                              {groupPosts.length} {appLang === 'en' ? (groupPosts.length === 1 ? 'ARTICLE' : 'ARTICLES') : 'WPISY'}
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-1 lg:grid-cols-2 min-[1600px]:grid-cols-3 gap-4 sm:gap-5 items-stretch">
+                          <div className="blog-grid">
                             {groupPosts.map(post => (
                               <BlogCard
                                 key={post.id}
@@ -3160,7 +3797,7 @@ export default function App() {
                                 onSelect={handleSelectBlogPost}
                                 lang={appLang}
                                 activeTag={selectedBlogTag}
-                                onSelectTag={(t) => setSelectedBlogTag(t)}
+                                onSelectTag={(t) => setSelectedBlogTag(selectedBlogTag === t ? 'all' : t)}
                               />
                             ))}
                           </div>
@@ -3169,8 +3806,8 @@ export default function App() {
                     })}
                   </div>
                 ) : (
-                  /* Flat Grid view layout matching repos grid */
-                  <div className="grid grid-cols-1 lg:grid-cols-2 min-[1600px]:grid-cols-3 gap-4 sm:gap-5 items-stretch">
+                  /* Responsive .blog-grid layout with full-width single-article reading cap */
+                  <div className="blog-grid">
                     {filteredBlogPosts.map(post => (
                       <BlogCard
                         key={post.id}
@@ -3178,7 +3815,7 @@ export default function App() {
                         onSelect={handleSelectBlogPost}
                         lang={appLang}
                         activeTag={selectedBlogTag}
-                        onSelectTag={(t) => setSelectedBlogTag(t)}
+                        onSelectTag={(t) => setSelectedBlogTag(selectedBlogTag === t ? 'all' : t)}
                       />
                     ))}
                   </div>
@@ -3255,7 +3892,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => { setSelectedCategory(selectedCategory === 'forked' ? 'all' : 'forked'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                    className={`flex-[0_0_122px] snap-start p-3 border border-l-[3px] border-l-[#93c5fd] text-left cursor-pointer ${
+                    className={`flex-[0_0_122px] snap-start p-3 rounded-[8px] border border-l-[3px] border-l-[#93c5fd] text-left cursor-pointer ${
                       selectedCategory === 'forked' ? 'bg-theme-accent/[0.08] border-theme-accent' : 'bg-theme-bg2 border-theme-border'
                     }`}
                   >
@@ -3263,14 +3900,14 @@ export default function App() {
                     <span className="text-2xl font-bold text-[#93c5fd] leading-tight block mt-1 tabular-nums">
                       <AnimatedNumber value={stats.forked} />
                     </span>
-                    <span className="text-[11px] text-[var(--text-dim)] block mt-0.5 truncate">{appLang === 'en' ? 'Upstream' : 'Sforkowane'}</span>
+                    <span className="text-[11px] text-[var(--text-dim)] block mt-0.5 truncate">{appLang === 'en' ? 'Forks' : 'Sforkowane'}</span>
                   </button>
                 </div>
 
                 {stats.latestUpdated && (
                   <div
                     onClick={() => stats.latestUpdated && handleSelectRepo(stats.latestUpdated)}
-                    className="p-3 bg-theme-bg2 border border-theme-border hover:border-theme-accent/60 cursor-pointer space-y-1"
+                    className="p-3 rounded-[8px] bg-theme-bg2 border border-theme-border hover:border-theme-accent/60 cursor-pointer space-y-1"
                   >
                     <div className="flex items-center justify-between text-[11px] font-mono font-semibold uppercase gap-2">
                       <span className="flex items-center gap-2 text-[var(--text)] truncate">
@@ -3288,24 +3925,24 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setIsStatsModalOpen(true)}
-                  className="w-full h-11 px-3 bg-theme-bg2/60 border border-theme-border hover:border-theme-accent text-[var(--text)] hover:text-theme-accent font-mono font-bold uppercase tracking-[0.08em] text-xs transition-colors cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full h-11 px-3 rounded-[8px] bg-theme-bg2/60 border border-theme-border hover:border-theme-accent text-[var(--text)] hover:text-theme-accent font-mono font-bold uppercase tracking-[0.08em] text-xs transition-colors cursor-pointer flex items-center justify-center gap-2"
                 >
                   <Sparkles size={13} className="text-[var(--text-dim)] shrink-0" />
                   <span>{appLang === 'en' ? 'FULL STATS & LOGS →' : 'PEŁNE STATYSTYKI →'}</span>
                 </button>
               </div>
             ) : (
-              <div className="bg-theme-bg1 p-3.5 border border-theme-border space-y-3 shadow-xl overflow-hidden">
+              <div className="bg-theme-bg1 p-3.5 border border-theme-border rounded-[8px] space-y-3 shadow-xl overflow-hidden">
                 <div className="flex items-center justify-between border-b border-theme-border pb-2 gap-2">
                   <div className="flex items-center gap-2">
-                    <div className="p-1 bg-theme-bg2 border border-theme-border text-theme-accent shrink-0">
+                    <div className="p-1 bg-theme-bg2 border border-theme-border rounded-[6px] text-theme-accent shrink-0">
                       <Sparkles size={12} />
                     </div>
                     <h2 className="text-xs font-bold uppercase font-mono text-[var(--text)] tracking-wider">
                       {appLang === 'en' ? 'Journal Stats' : 'Statystyki Bloga'}
                     </h2>
                   </div>
-                  <span className="text-[11px] font-mono font-semibold uppercase px-1.5 py-0.5 bg-theme-bg2 border border-theme-border text-[var(--text-dim)]">
+                  <span className="text-[11px] font-mono font-semibold uppercase px-1.5 py-0.5 bg-theme-bg2 border border-theme-border rounded-[6px] text-[var(--text-dim)]">
                     DEV LOG
                   </span>
                 </div>
@@ -3313,33 +3950,41 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => { setGalaxyFilterMode('all'); setIsGalaxyModalOpen(true); }}
-                  className="w-full h-11 px-3 bg-theme-accent text-[#041428] font-mono font-bold uppercase tracking-[0.08em] text-xs flex items-center justify-between cursor-pointer"
+                  className="btn-primary w-full h-11 px-3.5 rounded-[8px] border-0 font-mono font-bold uppercase tracking-[0.06em] text-xs flex items-center justify-between cursor-pointer"
                 >
                   <span className="flex items-center gap-2">
-                    <Compass size={15} className="text-[#041428]" />
-                    <span>{appLang === 'en' ? 'CONSTELLATION MAP' : 'MAPA KONSTELACJI'}</span>
+                    <Compass size={15} aria-hidden="true" />
+                    <span>{appLang === 'en' ? 'Open constellation map' : 'Otwórz mapę konstelacji'}</span>
                   </span>
-                  <span className="font-extrabold">VIEW →</span>
+                  <ArrowRight size={14} aria-hidden="true" />
                 </button>
 
                 <div className="grid grid-cols-2 gap-2 font-mono">
                   <button
                     type="button"
-                    onClick={() => { setGalaxyFilterMode('posts'); setIsGalaxyModalOpen(true); }}
-                    className="p-3 bg-theme-bg2 border border-theme-border border-l-[3px] border-l-[#34d399] text-left cursor-pointer"
+                    aria-pressed={selectedBlogTag === 'all' && blogSearchQuery.trim() === ''}
+                    onClick={() => {
+                      setSelectedBlogTag('all');
+                      setBlogSearchQuery('');
+                      document.getElementById('workspace_section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className="stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 border border-theme-border border-l-[3px] border-l-[#4ade80] text-left cursor-pointer"
                   >
                     <span className="text-[11px] font-semibold uppercase text-[var(--text-dim)] block">{appLang === 'en' ? 'Posts' : 'Wpisy'}</span>
-                    <span className="text-2xl font-bold text-[#34d399] tabular-nums block mt-1">
+                    <span className="text-2xl font-bold text-[#4ade80] tabular-nums block mt-1">
                       <AnimatedNumber value={BLOG_POSTS.length} />
                     </span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => { setGalaxyFilterMode('tags'); setIsGalaxyModalOpen(true); }}
-                    className="p-3 bg-theme-bg2 border border-theme-border border-l-[3px] border-l-[#c084fc] text-left cursor-pointer"
+                    aria-pressed={selectedBlogTag !== 'all'}
+                    onClick={() => {
+                      setIsMobileSidebarOpen(true);
+                    }}
+                    className="stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 border border-theme-border border-l-[3px] border-l-[#a78bfa] text-left cursor-pointer"
                   >
-                    <span className="text-[11px] font-semibold uppercase text-[var(--text-dim)] block">Tags</span>
-                    <span className="text-2xl font-bold text-[#c084fc] tabular-nums block mt-1">
+                    <span className="text-[11px] font-semibold uppercase text-[var(--text-dim)] block">{appLang === 'en' ? 'Tags' : 'Tagi'}</span>
+                    <span className="text-2xl font-bold text-[#a78bfa] tabular-nums block mt-1">
                       <AnimatedNumber value={allBlogTags.length} />
                     </span>
                   </button>
@@ -3352,10 +3997,10 @@ export default function App() {
                     setBlogStatsOpenKey(k => k + 1);
                     setIsBlogStatsModalOpen(true);
                   }}
-                  className="w-full h-11 px-3 bg-theme-bg2/60 border border-theme-border hover:border-theme-accent text-[var(--text)] hover:text-theme-accent font-mono font-bold uppercase tracking-[0.08em] text-xs transition-colors cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full h-11 px-3 rounded-[8px] bg-theme-bg2/60 border border-theme-border hover:border-theme-accent text-[var(--text)] hover:text-theme-accent font-mono font-bold uppercase tracking-[0.06em] text-xs transition-colors cursor-pointer flex items-center justify-center gap-2"
                 >
                   <Sparkles size={13} className="text-[var(--text-dim)] shrink-0" />
-                  <span>{appLang === 'en' ? 'BLOG STATS & AI →' : 'STATYSTYKI BLOGA & AI →'}</span>
+                  <span>{appLang === 'en' ? 'Blog stats & AI →' : 'Statystyki bloga i AI →'}</span>
                 </button>
               </div>
             )}
@@ -3363,60 +4008,70 @@ export default function App() {
         </section>
       </main>
 
-      {/* 5. Editorial Footer with Firefox Android / Dock Safe Clearance */}
+      {/* 5. Responsive Editorial Footer with Fixed FAB Safe Clearance */}
       <footer
         id="app_main_footer"
-        className="bg-[var(--bg-0)] px-4 sm:px-6 md:px-8 md:pr-[88px] pt-6 sm:pt-7 app-footer-safe font-mono text-xs text-editorial-muted transition-colors duration-1000"
+        className="bg-[var(--bg-0)] app-footer-safe transition-colors duration-1000"
       >
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div className="space-y-1.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-white font-bold tracking-wider uppercase text-xs">
-              <span translate="no" className="notranslate">© 2026 tomekdot</span>
-              {stats.latestUpdated?.pushedAt && safeDateYmd(stats.latestUpdated.pushedAt) && (
-                <>
-                  <span className="text-[var(--border-strong)]">·</span>
-                  <span className="text-[11px] font-normal text-[var(--text-dim)] tabular-nums">
-                    {appLang === 'en' ? 'Updated' : 'Aktualizacja'}: {safeDateYmd(stats.latestUpdated.pushedAt)}
-                  </span>
-                </>
-              )}
+        <div className="footer__inner">
+          <div className="footer__brand">
+            <div translate="no" className="footer__title notranslate">
+              © 2026 tomekdot
             </div>
-            <p className="text-xs text-[var(--text-dim)] font-sans leading-relaxed">
+            <p className="footer__desc">
               {appLang === 'en'
-                ? 'Open-source Trackmania plugins, AI agents & developer archival index. '
-                : 'Otwarte wtyczki Trackmania, agenci AI oraz archiwum. '}
-              <span
-                title={
-                  appLang === 'en'
-                    ? `Active theme: ${resolvedThemeName.charAt(0).toUpperCase() + resolvedThemeName.slice(1)}${themeMode === 'auto' ? ' (Auto)' : ''}`
-                    : `Aktywny motyw: ${resolvedThemeName === 'morning' ? 'Poranek' : resolvedThemeName === 'day' ? 'Dzień' : resolvedThemeName === 'evening' ? 'Wieczór' : 'Noc'}${themeMode === 'auto' ? ' (Auto)' : ''}`
-                }
-                className="underline decoration-dotted underline-offset-4 decoration-theme-border-strong cursor-help"
-              >
-                {appLang === 'en' ? 'Theme follows local time' : 'Motyw podąża za lokalnym czasem'}
-              </span>
-              .
+                ? 'Open-source Trackmania plugins, AI agents & developer archival index.'
+                : 'Otwarte wtyczki Trackmania, agenci AI oraz archiwum projektów.'}
             </p>
+            <div className="footer__meta">
+              {stats.latestUpdated?.pushedAt && formatDisplayDate(stats.latestUpdated.pushedAt, appLang) && (
+                <span>
+                  {appLang === 'en' ? 'Updated' : 'Aktualizacja'} {formatDisplayDate(stats.latestUpdated.pushedAt, appLang)}
+                </span>
+              )}
+              {(() => {
+                const themeLabel = appLang === 'en'
+                  ? resolvedThemeName.charAt(0).toUpperCase() + resolvedThemeName.slice(1)
+                  : (resolvedThemeName === 'morning' ? 'Poranek' : resolvedThemeName === 'day' ? 'Dzień' : resolvedThemeName === 'evening' ? 'Wieczór' : 'Noc');
+                const tipText = appLang === 'en'
+                  ? `Active theme: ${themeLabel}${themeMode === 'auto' ? ' (Auto)' : ''}`
+                  : `Aktywny motyw: ${themeLabel}${themeMode === 'auto' ? ' (Auto)' : ''}`;
+                return (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>{appLang === 'en' ? 'Theme follows local time' : 'Motyw podąża za lokalnym czasem'}</span>
+                    <button
+                      type="button"
+                      aria-label={tipText}
+                      data-tip={tipText}
+                      title={tipText}
+                      className="inline-flex items-center justify-center w-5 h-5 rounded-full text-[var(--text-dim)] hover:text-[var(--text)] transition-colors cursor-help"
+                    >
+                      <Info size={13} aria-hidden="true" />
+                    </button>
+                  </span>
+                );
+              })()}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="footer__actions">
             <a
               href="https://github.com/tomekdot"
               target="_blank"
               rel="noreferrer"
-              className="h-11 sm:h-10 px-3.5 inline-flex items-center gap-1.5 bg-[#3b82f6] hover:bg-[#2563eb] text-white transition-colors font-sans tracking-normal text-xs font-semibold"
+              className="footer__action-btn btn-primary font-sans font-semibold border-0"
             >
               <span>{appLang === 'en' ? 'Open to collaboration' : 'Otwarty na współpracę'}</span>
-              <ArrowUpRight size={13} />
+              <ArrowUpRight size={13} aria-hidden="true" />
             </a>
             <a
               href="https://github.com/tomekdot"
               target="_blank"
               rel="noreferrer"
               aria-label="GitHub"
-              className="h-11 sm:h-10 px-3.5 inline-flex items-center gap-1.5 bg-[var(--bg-1)] border border-[var(--border)] hover:border-theme-accent text-[var(--text-dim)] hover:text-white transition-colors uppercase text-[11px] font-bold tracking-wider"
+              className="footer__action-btn bg-[var(--bg-1)] border border-[var(--border)] hover:border-theme-accent text-[var(--text-dim)] hover:text-white transition-colors font-mono uppercase font-bold tracking-wider"
             >
-              <Github size={13} />
+              <Github size={13} aria-hidden="true" />
               <span>GitHub</span>
             </a>
             <a
@@ -3424,9 +4079,9 @@ export default function App() {
               target="_blank"
               rel="noreferrer"
               aria-label="YouTube"
-              className="h-11 sm:h-10 px-3.5 inline-flex items-center gap-1.5 bg-[var(--bg-1)] border border-[var(--border)] hover:border-theme-accent text-[var(--text-dim)] hover:text-white transition-colors uppercase text-[11px] font-bold tracking-wider"
+              className="footer__action-btn bg-[var(--bg-1)] border border-[var(--border)] hover:border-theme-accent text-[var(--text-dim)] hover:text-white transition-colors font-mono uppercase font-bold tracking-wider"
             >
-              <Youtube size={13} />
+              <Youtube size={13} aria-hidden="true" />
               <span>YouTube</span>
             </a>
             <a
@@ -3434,20 +4089,32 @@ export default function App() {
               target="_blank"
               rel="noreferrer"
               aria-label="PayPal"
-              className="h-11 sm:h-10 px-3.5 inline-flex items-center gap-1.5 bg-[var(--bg-1)] border border-[var(--border)] hover:border-theme-accent text-[var(--text-dim)] hover:text-white transition-colors uppercase text-[11px] font-bold tracking-wider"
+              className="footer__action-btn bg-[var(--bg-1)] border border-[var(--border)] hover:border-theme-accent text-[var(--text-dim)] hover:text-white transition-colors font-mono uppercase font-bold tracking-wider"
             >
-              <Heart size={13} />
+              <Heart size={13} aria-hidden="true" />
               <span>{appLang === 'en' ? 'PayPal' : 'Wesprzyj'}</span>
             </a>
             <button
               type="button"
+              id="footer_local_env_btn"
+              onClick={() => setIsLocalEnvModalOpen(true)}
+              aria-label={appLang === 'en' ? 'Connect AI key' : 'Połącz klucz AI'}
+              title={appLang === 'en' ? 'Connect your AI key' : 'Połącz swój klucz AI'}
+              className="footer__action-btn bg-[var(--bg-1)] border border-[var(--border)] hover:border-theme-accent text-[var(--text-dim)] hover:text-white transition-colors font-mono uppercase font-bold tracking-wider cursor-pointer"
+            >
+              <KeyRound size={13} className="text-[#34d399]" aria-hidden="true" />
+              <span>{appLang === 'en' ? 'AI Keys' : 'Klucze AI'}</span>
+            </button>
+            <button
+              type="button"
               id="footer_back_to_top_btn"
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-              className="h-11 sm:h-10 px-3.5 inline-flex items-center gap-1.5 bg-[var(--bg-1)] border border-[var(--border)] hover:border-theme-accent text-theme-accent hover:text-white transition-colors uppercase text-[11px] font-bold tracking-wider cursor-pointer"
-              title={appLang === 'en' ? 'Scroll back to top' : 'Wróć na górę strony'}
+              aria-label={appLang === 'en' ? 'Back to top' : 'Wróć na górę'}
+              data-tip={appLang === 'en' ? 'Back to top' : 'Wróć na górę'}
+              title={appLang === 'en' ? 'Back to top' : 'Wróć na górę'}
+              className="w-11 h-11 rounded-[6px] inline-flex items-center justify-center bg-[var(--bg-1)] border border-[var(--border)] hover:border-theme-accent text-theme-accent hover:text-white transition-colors cursor-pointer ml-auto min-[1100px]:ml-0 shrink-0"
             >
-              <ArrowUp size={13} />
-              <span>{appLang === 'en' ? 'Top' : 'Góra'}</span>
+              <ArrowUp size={16} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -3470,6 +4137,7 @@ export default function App() {
                 }
                 setSelectedRepo(null);
                 setIsRepoMinimized(false);
+                setRepoChatRestore(null);
               }}
               lang={appLang}
               isMinimized={isRepoMinimized}
@@ -3489,6 +4157,11 @@ export default function App() {
                 setIsRepoMinimized(false);
               }}
               onUpdateRepo={handleUpdateRepo}
+              initialTab={repoChatRestore ? 'ai' : undefined}
+              initialChatMessages={repoChatRestore?.messages || null}
+              initialChatSessionId={repoChatRestore?.sessionId || null}
+              openChatRequestKey={repoChatRestore?.requestKey || 0}
+              onOpenSavedChatSession={handleOpenSavedChatSession}
             />
           </Suspense>
         </ErrorBoundary>
@@ -3545,6 +4218,7 @@ export default function App() {
             repos={reposList} 
             isModalOpen={isAnyModalOpen} 
             onOpenRepo={handleSelectRepo}
+            onOpenLocalEnv={() => setIsLocalEnvModalOpen(true)}
             isOpen={isTerminalOpen}
             onToggle={(next) => setIsTerminalOpen((prev) => (next !== undefined ? next : !prev))}
           />
@@ -3579,6 +4253,8 @@ export default function App() {
               onClose={() => {
                 setIsBlogStatsModalOpen(false);
                 setBlogStatsInitialPrompt(null);
+                setBlogStatsInitialChatMessages(null);
+                setBlogStatsInitialChatSessionId(null);
               }}
               blogPosts={BLOG_POSTS}
               lang={appLang}
@@ -3586,7 +4262,10 @@ export default function App() {
               initialTab={blogStatsInitialTab}
               initialVersionMode={blogStatsInitialVersionMode}
               initialPrompt={blogStatsInitialPrompt}
+              initialChatMessages={blogStatsInitialChatMessages}
+              initialChatSessionId={blogStatsInitialChatSessionId}
               openRequestKey={blogStatsOpenKey}
+              onOpenSavedChatSession={handleOpenSavedChatSession}
               onSelectBlogPost={(post) => {
                 setIsBlogStatsModalOpen(false);
                 handleSelectBlogPost(post);
@@ -3677,78 +4356,120 @@ export default function App() {
                 </button>
               </div>
 
-              <div className="overflow-y-auto modal-scroll-safe p-3 space-y-1 font-mono text-xs">
-                {activeWorkspaceTab === 'projects' ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => { setSelectedCategory('all'); setIsMobileSidebarOpen(false); }}
-                      className={`w-full min-h-[44px] flex items-center justify-between px-3 border-l-2 uppercase font-bold ${
-                        selectedCategory === 'all'
-                          ? 'bg-theme-accent/[0.1] border-theme-accent text-theme-accent'
-                          : 'border-transparent text-[var(--text)]/90 hover:bg-[var(--bg-2)]'
-                      }`}
-                    >
-                      <span>00. {appLang === 'en' ? 'Show All' : 'Wszystko'}</span>
-                      <span className="tabular-nums text-[11px]">{categoryCounts.all || 0}</span>
-                    </button>
-                    {sortedCategories.map((catSpec, idx) => {
-                      const count = categoryCounts[catSpec.key] || 0;
-                      const isSelected = selectedCategory === catSpec.key;
-                      const label = appLang === 'en' ? catSpec.labelEn : catSpec.labelPl;
-                      return (
-                        <button
-                          key={catSpec.key}
-                          type="button"
-                          onClick={() => { setSelectedCategory(catSpec.key); setIsMobileSidebarOpen(false); }}
-                          className={`w-full min-h-[44px] flex items-center justify-between px-3 border-l-2 uppercase font-bold ${
-                            isSelected
-                              ? 'bg-theme-accent/[0.1] border-theme-accent text-theme-accent'
-                              : count === 0
-                                ? 'border-transparent text-[var(--text-dim)] opacity-40'
-                                : 'border-transparent text-[var(--text)]/90 hover:bg-[var(--bg-2)]'
-                          }`}
-                        >
-                          <span>{String(idx + 1).padStart(2, '0')}. {label}</span>
-                          <span className="tabular-nums text-[11px]">{count}</span>
-                        </button>
-                      );
-                    })}
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => { setSelectedBlogTag('all'); setIsMobileSidebarOpen(false); }}
-                      className={`w-full min-h-[44px] flex items-center justify-between px-3 border-l-2 uppercase font-bold ${
-                        selectedBlogTag === 'all'
-                          ? 'bg-theme-accent/[0.1] border-theme-accent text-theme-accent'
-                          : 'border-transparent text-[var(--text)]/90 hover:bg-[var(--bg-2)]'
-                      }`}
-                    >
-                      <span>00. {appLang === 'en' ? 'Show All' : 'Wszystko'}</span>
-                      <span className="tabular-nums text-[11px]">{BLOG_POSTS.length}</span>
-                    </button>
-                    {allBlogTags.map((tag, idx) => {
-                      const cnt = BLOG_POSTS.filter(b => b.tags.includes(tag)).length;
+              <div className="overflow-y-auto modal-scroll-safe p-3 space-y-1 font-sans text-sm">
+                {activeWorkspaceTab === 'projects' ? (() => {
+                  const activeMobileCats = sortedCategories.filter(
+                    (catSpec) => (categoryCounts[catSpec.key] || 0) > 0 || selectedCategory === catSpec.key
+                  );
+                  const emptyMobileCats = sortedCategories.filter(
+                    (catSpec) => (categoryCounts[catSpec.key] || 0) === 0 && selectedCategory !== catSpec.key
+                  );
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => { setSelectedCategory('all'); setIsMobileSidebarOpen(false); }}
+                        className={`w-full min-h-[44px] flex items-center justify-between pl-3 pr-3 border-l-2 font-medium ${
+                          selectedCategory === 'all'
+                            ? 'bg-theme-accent/[0.1] border-theme-accent text-theme-accent font-semibold'
+                            : 'border-transparent text-[var(--text)]/90 hover:bg-[var(--bg-2)]'
+                        }`}
+                      >
+                        <span>{appLang === 'en' ? 'All projects' : 'Wszystkie'}</span>
+                        <span className="font-mono tabular-nums text-xs">{categoryCounts.all || 0}</span>
+                      </button>
+
+                      {activeMobileCats.map((catSpec) => {
+                        const count = categoryCounts[catSpec.key] || 0;
+                        const isSelected = selectedCategory === catSpec.key;
+                        const label = appLang === 'en' ? catSpec.labelEn : catSpec.labelPl;
+                        return (
+                          <button
+                            key={catSpec.key}
+                            type="button"
+                            onClick={() => { setSelectedCategory(catSpec.key); setIsMobileSidebarOpen(false); }}
+                            className={`w-full min-h-[44px] flex items-center justify-between pl-3 pr-3 border-l-2 font-medium ${
+                              isSelected
+                                ? 'bg-theme-accent/[0.1] border-theme-accent text-theme-accent font-semibold'
+                                : 'border-transparent text-[var(--text)] hover:bg-[var(--bg-2)]'
+                            }`}
+                          >
+                            <span>{label}</span>
+                            <span className="font-mono tabular-nums text-xs">{count}</span>
+                          </button>
+                        );
+                      })}
+
+                      {emptyMobileCats.length > 0 && (
+                        <div className="pt-1.5 mt-1 border-t border-[var(--border)]">
+                          <button
+                            type="button"
+                            onClick={() => setShowEmptyCategories((prev) => !prev)}
+                            aria-expanded={showEmptyCategories}
+                            className="w-full min-h-[40px] flex items-center justify-between px-3 text-xs font-sans font-medium text-[var(--text-dim)] hover:text-[var(--text)] cursor-pointer"
+                          >
+                            <span>
+                              {showEmptyCategories
+                                ? (appLang === 'en' ? `Hide empty (${emptyMobileCats.length})` : `Ukryj puste (${emptyMobileCats.length})`)
+                                : (appLang === 'en' ? `Show empty categories (${emptyMobileCats.length})` : `Pokaż puste kategorie (${emptyMobileCats.length})`)}
+                            </span>
+                            <ChevronDown size={14} className={`transition-transform ${showEmptyCategories ? 'rotate-180' : ''}`} />
+                          </button>
+
+                          {showEmptyCategories &&
+                            emptyMobileCats.map((catSpec) => {
+                              const label = appLang === 'en' ? catSpec.labelEn : catSpec.labelPl;
+                              return (
+                                <button
+                                  key={catSpec.key}
+                                  type="button"
+                                  aria-disabled="true"
+                                  onClick={() => { setSelectedCategory(catSpec.key); setIsMobileSidebarOpen(false); }}
+                                  className="w-full min-h-[44px] flex items-center justify-between pl-3 pr-3 border-l-2 border-transparent text-[var(--text-dim)] opacity-45"
+                                >
+                                  <span>{label}</span>
+                                  <span className="font-mono tabular-nums text-xs">0</span>
+                                </button>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </>
+                  );
+                })() : (
+                  <div className="tag-cloud p-1">
+                    {blogTagCounts.map(({ tag, count }) => {
                       const isSelected = selectedBlogTag === tag;
                       return (
                         <button
                           key={tag}
                           type="button"
-                          onClick={() => { setSelectedBlogTag(tag); setIsMobileSidebarOpen(false); }}
-                          className={`w-full min-h-[44px] flex items-center justify-between px-3 border-l-2 uppercase font-bold ${
-                            isSelected
-                              ? 'bg-theme-accent/[0.1] border-theme-accent text-theme-accent'
-                              : 'border-transparent text-[var(--text)]/90 hover:bg-[var(--bg-2)]'
-                          }`}
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            setSelectedBlogTag(isSelected ? 'all' : tag);
+                            setIsMobileSidebarOpen(false);
+                          }}
+                          className="tag-chip min-h-[38px]"
                         >
-                          <span>{String(idx + 1).padStart(2, '0')}. {tag.toUpperCase()}</span>
-                          <span className="tabular-nums text-[11px]">{cnt}</span>
+                          <span>#{tag}</span>
+                          <span className="tag-chip__count">{count}</span>
                         </button>
                       );
                     })}
-                  </>
+                    {selectedBlogTag !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedBlogTag('all');
+                          setIsMobileSidebarOpen(false);
+                        }}
+                        className="tag-chip min-h-[38px] text-[var(--text-dim)] hover:text-[var(--text)]"
+                      >
+                        <X size={12} aria-hidden="true" />
+                        <span>{appLang === 'en' ? 'Clear' : 'Wyczyść'}</span>
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -3756,7 +4477,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setIsMobileSidebarOpen(false)}
-                  className="w-full h-11 bg-[#3b82f6] hover:bg-[#2563eb] text-white font-sans font-semibold text-sm cursor-pointer"
+                  className="w-full h-11 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-sans font-semibold text-sm cursor-pointer"
                 >
                   {appLang === 'en' ? 'Done' : 'Gotowe'}
                 </button>
@@ -3796,6 +4517,30 @@ export default function App() {
               onOpenTerminal={() => setIsTerminalOpen(true)}
               onToggleLang={() => setAppLang((l) => (l === 'en' ? 'pl' : 'en'))}
               onOpenTokenAdmin={() => setIsTokenModalOpen(true)}
+              onOpenLocalEnv={() => setIsLocalEnvModalOpen(true)}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+
+      {/* 9.95 Connect AI Key Modal */}
+      {localEnvMounted && (
+        <ErrorBoundary compact lang={appLang} onReset={() => { setIsLocalEnvModalOpen(false); setLocalEnvMounted(false); }}>
+          <Suspense fallback={isLocalEnvModalOpen ? <ModalLoadingFallback lang={appLang} /> : null}>
+            <LocalEnvModal
+              isOpen={isLocalEnvModalOpen}
+              onClose={() => setIsLocalEnvModalOpen(false)}
+              lang={appLang}
+              onConfigChanged={({ githubTokenChanged } = {}) => {
+                setAiConfigVersion((v) => v + 1);
+                if (githubTokenChanged) {
+                  const tok = getStoredGithubToken();
+                  setTempTokenValue(tok);
+                  setHasGithubToken(Boolean(tok));
+                  if (tok) setHidePrivate(false);
+                  fetchGitHubData(true);
+                }
+              }}
             />
           </Suspense>
         </ErrorBoundary>
@@ -3809,9 +4554,12 @@ export default function App() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             id="token_modal_backdrop"
-            className="modal-portal-viewport bg-[#050a19]/75 backdrop-blur-[4px] z-50 flex items-center justify-center p-3 sm:p-4 overscroll-contain"
-            onClick={() => setIsTokenModalOpen(false)}
+            className="modal-overlay z-50"
           >
+            <div
+              onClick={() => setIsTokenModalOpen(false)}
+              className="fixed inset-0 bg-[#050a19]/75 backdrop-blur-[4px] touch-none overscroll-none"
+            />
             <motion.div
               ref={tokenModalRef}
               role="dialog"
@@ -3822,25 +4570,25 @@ export default function App() {
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               id="token_modal_window"
-              className="bg-theme-bg1 border border-theme-border max-w-md w-[92%] sm:w-full max-h-[82dvh] sm:max-h-[85dvh] overflow-y-auto modal-scroll-safe p-3.5 sm:p-5 relative shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)] flex flex-col scrollbar-thin scrollbar-thumb-neutral-800 my-auto"
+              className="modal-window modal-window--sm bg-theme-bg1 border border-theme-border relative shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)]"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
-              <div className="flex items-start justify-between gap-2.5 mb-3 border-b border-theme-border pb-2.5">
+              <div className="modal__header flex items-center justify-between gap-2.5 border-b border-theme-border px-4 sm:px-5 pt-3.5 sm:pt-4 pb-3 bg-theme-bg1">
                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                  <div className="p-1.5 bg-amber-950/60 border border-amber-700/60 text-amber-400 shrink-0 mt-0.5">
+                  <div className="p-1.5 bg-amber-950/60 border border-amber-700/60 text-amber-400 shrink-0 mt-0.5 rounded-[6px]">
                     <Lock size={13} />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <h3 id="token_modal_title" className="text-xs sm:text-[13px] font-bold font-mono text-white tracking-wider uppercase leading-snug">
+                      <h3 id="token_modal_title" className="text-xs sm:text-[13px] font-bold font-mono text-white tracking-wider uppercase leading-snug truncate">
                         {appLang === 'en' ? 'ADMIN ACCESS CONSOLE' : 'KONSOLA ADMINISTRATORA'}
                       </h3>
-                      <span className="text-[11px] uppercase px-1.5 py-0.5 bg-amber-500/20 border border-amber-500/50 text-amber-300 font-bold font-mono whitespace-nowrap shrink-0 leading-none">
+                      <span className="text-[11px] uppercase px-1.5 py-0.5 rounded-[6px] bg-amber-500/20 border border-amber-500/50 text-amber-300 font-bold font-mono whitespace-nowrap shrink-0 leading-none">
                         {appLang === 'en' ? 'ADMIN ONLY' : 'DLA ADMINA'}
                       </span>
                     </div>
-                    <p className="text-[11px] font-mono text-amber-400/90 uppercase tracking-tight mt-0.5 leading-snug">
+                    <p className="modal__subtitle text-[11px] font-mono text-amber-400/90 uppercase tracking-tight mt-0.5 leading-snug truncate">
                       {appLang === 'en' ? 'Private Repositories Synchronization' : 'Synchronizacja Prywatnych Repozytoriów'}
                     </p>
                   </div>
@@ -3849,12 +4597,14 @@ export default function App() {
                   type="button"
                   id="close_token_modal_btn"
                   onClick={() => setIsTokenModalOpen(false)}
-                  className="text-[var(--text-dim)] hover:text-white transition-colors cursor-pointer font-mono text-[11px] uppercase shrink-0 whitespace-nowrap pt-0.5"
+                  aria-label={appLang === 'en' ? 'Close (Esc)' : 'Zamknij (Esc)'}
+                  className="w-10 h-10 flex items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--bg-2)] text-[var(--text-dim)] hover:text-[#f87171] hover:border-[#f87171] hover:bg-[#f87171]/[0.08] focus-visible:text-[#f87171] focus-visible:border-[#f87171] transition-colors cursor-pointer shrink-0"
                 >
-                  [{appLang === 'en' ? 'Close' : 'Zamknij'}]
+                  <X size={16} />
                 </button>
               </div>
 
+              <div className="modal__body modal-scroll-safe p-3.5 sm:p-5 scrollbar-thin scrollbar-thumb-neutral-800">
               {/* Admin Notice */}
               <div className="mb-3 p-2.5 bg-amber-950/20 border border-amber-800/40 text-[11px] font-sans leading-relaxed text-amber-200/90 flex items-start gap-2">
                 <ShieldCheck size={14} className="text-amber-400 shrink-0 mt-0.5" />
@@ -4008,16 +4758,17 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      const trimmed = tempTokenValue.trim();
-                      if (trimmed) {
-                        localStorage.setItem('github_personal_token', trimmed);
+                      const normalized = saveStoredGithubToken(tempTokenValue);
+                      setTempTokenValue(normalized);
+                      if (normalized) {
                         setHasGithubToken(true);
                         setHidePrivate(false);
                       } else {
-                        localStorage.removeItem('github_personal_token');
+                        clearStoredGithubToken();
                         localStorage.removeItem('github_sync_stats');
                         setSyncStats({ lastSync: null, publicCount: 0, privateCount: 0 });
                         setHasGithubToken(false);
+                        setApiUser(null);
                       }
                       setIsTokenModalOpen(false);
                       fetchGitHubData(true);
@@ -4032,11 +4783,12 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => {
-                        localStorage.removeItem('github_personal_token');
+                        clearStoredGithubToken();
                         localStorage.removeItem('github_sync_stats');
                         setSyncStats({ lastSync: null, publicCount: 0, privateCount: 0 });
                         setTempTokenValue('');
                         setHasGithubToken(false);
+                        setApiUser(null);
                         setIsTokenModalOpen(false);
                         fetchGitHubData(true);
                       }}
@@ -4048,12 +4800,30 @@ export default function App() {
                     </button>
                   )}
                 </div>
+
+                <div className="pt-2 border-t border-theme-border flex items-center justify-between gap-2 text-[11px] font-sans">
+                  <span className="text-[var(--text-dim)]">
+                    {appLang === 'en' ? 'Looking to connect your own AI key?' : 'Chcesz podłączyć własny klucz AI?'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsTokenModalOpen(false);
+                      setIsLocalEnvModalOpen(true);
+                    }}
+                    className="font-mono font-bold text-theme-accent hover:underline cursor-pointer shrink-0"
+                  >
+                    {appLang === 'en' ? 'Connect AI key →' : 'Połącz klucz AI →'}
+                  </button>
+                </div>
+              </div>
               </div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
 
+      <GlobalTooltip />
     </div>
   );
 }

@@ -6,7 +6,7 @@
 import React, { useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Copy, Check, Bot, User, Terminal, Sparkles, Layers } from 'lucide-react';
+import { Copy, Check, Bot, User, Terminal } from 'lucide-react';
 
 export interface ChatMessageItem {
   id?: string;
@@ -43,7 +43,7 @@ function CodeBlockWithCopy({ children, className }: { children: React.ReactNode;
   };
 
   return (
-    <div className="my-2.5 border border-theme-border bg-theme-bg0 overflow-hidden rounded-none shadow-sm">
+    <div className="my-2.5 border border-theme-border bg-theme-bg0 overflow-hidden rounded-[6px] shadow-sm">
       <div className="flex items-center justify-between px-3 py-1.5 bg-theme-bg2 border-b border-theme-border text-[11px] font-mono text-[var(--text-dim)] select-none">
         <span className="font-semibold text-[var(--text-dim)] uppercase tracking-wider text-[11px]">
           {langTag}
@@ -51,8 +51,7 @@ function CodeBlockWithCopy({ children, className }: { children: React.ReactNode;
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--text-dim)] hover:text-white transition-colors cursor-pointer px-1.5 py-0.5 hover:bg-theme-bg3"
-          title="Copy code snippet"
+          className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--text-dim)] hover:text-[var(--text)] transition-colors cursor-pointer px-1.5 py-0.5 rounded-[4px] hover:bg-theme-bg3"
         >
           {copied ? (
             <>
@@ -90,44 +89,44 @@ export default function ChatMessageView({ message, lang }: ChatMessageViewProps)
 
   return (
     <div
-      className={`border transition-all min-w-0 ${
+      className={`border rounded-[8px] transition-all min-w-0 ${
         isUser
-          ? 'bg-[#3b82f6]/[0.14] border-[#3b82f6] p-3 sm:p-3.5 text-[var(--text)] shadow-sm ml-auto max-w-[94%] sm:max-w-[88%]'
+          ? 'bg-theme-accent/[0.12] border-theme-accent/60 p-3 sm:p-3.5 text-[var(--text)] shadow-sm ml-auto max-w-[92%] sm:max-w-[85%]'
           : isSystem
-          ? 'bg-theme-bg2 border-theme-border border-l-[3px] border-l-[#60a5fa] p-2.5 sm:p-3 text-[var(--text)] text-xs'
-          : 'bg-theme-bg2/80 border-theme-border p-3 sm:p-4 text-[var(--text)] shadow-sm w-full'
+          ? 'bg-theme-bg2 border-theme-border border-l-[3px] border-l-theme-accent p-2.5 sm:p-3 text-[var(--text)] text-xs'
+          : 'bg-theme-bg2 border-theme-border p-3 sm:p-4 text-[var(--text)] shadow-sm w-full'
       }`}
     >
       {/* Header bar: Sender, Badges, Time, Copy Button */}
       <div className="flex items-center justify-between text-[11px] text-[var(--text-dim)] border-b border-theme-border pb-1.5 mb-2 gap-2 flex-wrap min-w-0">
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-          <span className="inline-flex items-center gap-1 font-mono font-bold uppercase tracking-wider text-[11px]">
+          <span className="inline-flex items-center gap-1.5 font-mono font-bold uppercase tracking-wider text-[11px]">
             {isUser ? (
               <>
-                <User size={12} className="text-[#93c5fd] shrink-0" />
-                <span className="text-[#93c5fd]">{lang === 'en' ? 'YOU' : 'TY'}</span>
+                <User size={12} className="text-theme-accent shrink-0" />
+                <span className="text-[var(--text)]">{lang === 'en' ? 'YOU' : 'TY'}</span>
               </>
             ) : isSystem ? (
               <>
-                <Terminal size={12} className="text-[#60a5fa] shrink-0" />
-                <span className="text-[#60a5fa]">{lang === 'en' ? 'SYSTEM' : 'SYSTEM'}</span>
+                <Terminal size={12} className="text-theme-accent shrink-0" />
+                <span className="text-theme-accent">SYSTEM</span>
               </>
             ) : (
               <>
-                <Bot size={12} className="text-[#a78bfa] shrink-0" />
-                <span className="text-[#ddd6fe]">{lang === 'en' ? 'AI ASSISTANT' : 'ASYSTENT AI'}</span>
+                <Bot size={13} className="text-[#c084fc] shrink-0" />
+                <span className="text-[var(--text)]">{lang === 'en' ? 'AI ASSISTANT' : 'ASYSTENT AI'}</span>
               </>
             )}
           </span>
 
           {message.provider && (
-            <span className="px-1.5 py-0.5 bg-theme-bg1 border border-theme-border text-[var(--text-dim)] text-[11px] font-mono tracking-tight shrink-0">
+            <span className="px-1.5 py-0.5 rounded-[4px] bg-theme-bg1 border border-theme-border text-[var(--text-dim)] text-[11px] font-mono tracking-tight shrink-0">
               {message.provider}
             </span>
           )}
 
           {message.usage && message.usage.totalTokens > 0 && (
-            <span className="px-1.5 py-0.5 bg-theme-bg1 border border-theme-border text-[var(--text)] text-[11px] font-mono tracking-tight shrink-0 tabular-nums">
+            <span className="px-1.5 py-0.5 rounded-[4px] bg-theme-bg1 border border-theme-border text-[var(--text)] text-[11px] font-mono tracking-tight shrink-0 tabular-nums">
               {message.usage.totalTokens.toLocaleString()} tok
             </span>
           )}
@@ -139,8 +138,9 @@ export default function ChatMessageView({ message, lang }: ChatMessageViewProps)
             <button
               type="button"
               onClick={handleCopyMessage}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-theme-bg1 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text-dim)] hover:text-white transition-colors cursor-pointer text-[11px]"
-              title={lang === 'en' ? 'Copy response text' : 'Kopiuj treść odpowiedzi'}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-theme-bg1 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text-dim)] hover:text-[var(--text)] transition-colors cursor-pointer text-[11px]"
+              data-tip={lang === 'en' ? 'Copy response text' : 'Kopiuj treść odpowiedzi'}
+              aria-label={lang === 'en' ? 'Copy response text' : 'Kopiuj treść odpowiedzi'}
             >
               {copiedMsg ? <Check size={10} className="text-[#4ade80]" /> : <Copy size={10} />}
               <span>{copiedMsg ? (lang === 'en' ? 'Copied' : 'Skopiowano') : (lang === 'en' ? 'Copy' : 'Kopiuj')}</span>
@@ -158,34 +158,34 @@ export default function ChatMessageView({ message, lang }: ChatMessageViewProps)
               <h1 className="text-base sm:text-lg font-bold font-sans text-[var(--text)] border-b border-theme-border pb-1.5 mt-3 mb-2 break-words [text-wrap:balance]" {...props} />
             ),
             h2: ({ node, ...props }) => (
-              <h2 className="text-[15px] sm:text-base font-semibold font-sans text-[#7dd3fc] border-b border-theme-border pb-1 mt-3 mb-1.5 break-words [text-wrap:balance]" {...props} />
+              <h2 className="text-[15px] sm:text-base font-semibold font-sans text-[var(--text)] border-b border-theme-border pb-1 mt-3 mb-1.5 break-words [text-wrap:balance]" {...props} />
             ),
             h3: ({ node, ...props }) => (
-              <h3 className="text-sm font-semibold font-sans text-[#93c5fd] mt-2.5 mb-1 break-words" {...props} />
+              <h3 className="text-sm font-semibold font-sans text-theme-accent mt-2.5 mb-1 break-words" {...props} />
             ),
             h4: ({ node, ...props }) => (
               <h4 className="text-sm font-semibold text-[var(--text)] mt-2 mb-1 break-words" {...props} />
             ),
             p: ({ node, ...props }) => (
-              <p className="mb-2.5 leading-[1.65] text-[var(--text)]/95 font-sans break-words last:mb-0" {...props} />
+              <p className="mb-2.5 leading-[1.65] text-[var(--text)] font-sans break-words last:mb-0" {...props} />
             ),
             ul: ({ node, ...props }) => (
-              <ul className="my-2 space-y-1.5 list-disc pl-5 text-[var(--text)]/95 text-[14px] leading-[1.65] marker:text-theme-accent font-sans" {...props} />
+              <ul className="my-2 space-y-1.5 list-disc list-outside pl-6 text-[var(--text)] text-[14px] leading-[1.65] marker:text-theme-accent font-sans" {...props} />
             ),
             ol: ({ node, ...props }) => (
-              <ol className="my-2 space-y-1.5 list-decimal pl-5 text-[var(--text)]/95 text-[14px] leading-[1.65] marker:text-theme-accent font-mono" {...props} />
+              <ol className="my-2 space-y-1.5 list-decimal list-outside pl-7 text-[var(--text)] text-[14px] leading-[1.65] marker:text-theme-accent font-mono" {...props} />
             ),
             li: ({ node, ...props }) => (
               <li className="pl-0.5 font-sans break-words leading-[1.65]" {...props} />
             ),
             strong: ({ node, ...props }) => (
-              <strong className="text-white font-semibold" {...props} />
+              <strong className="text-[var(--text)] font-semibold" {...props} />
             ),
             em: ({ node, ...props }) => (
               <em className="text-[var(--text-dim)] italic" {...props} />
             ),
             blockquote: ({ node, ...props }) => (
-              <blockquote className="border-l-2 border-theme-accent/60 bg-theme-bg1/80 pl-3 pr-2 py-1.5 my-2 italic text-[var(--text)]/90 text-xs font-sans rounded-none" {...props} />
+              <blockquote className="border-l-2 border-theme-accent/60 bg-theme-bg1/80 pl-3 pr-2 py-1.5 my-2 italic text-[var(--text)] text-xs font-sans rounded-none" {...props} />
             ),
             code: ({ node, inline, className, children, ...props }: any) => {
               const isInline = inline || (!className && typeof children === 'string' && !children.includes('\n'));
@@ -193,7 +193,7 @@ export default function ChatMessageView({ message, lang }: ChatMessageViewProps)
                 return (
                   <code
                     translate="no"
-                    className="px-1.5 py-0.5 bg-theme-bg1 text-[#7dd3fc] border border-theme-border font-mono text-[11px] rounded-none break-words notranslate"
+                    className="px-1.5 py-0.5 bg-theme-bg1 text-[#7dd3fc] border border-theme-border font-mono text-[11px] rounded-[4px] break-words notranslate"
                     {...props}
                   >
                     {children}
@@ -210,12 +210,12 @@ export default function ChatMessageView({ message, lang }: ChatMessageViewProps)
               return <div {...props}>{children}</div>;
             },
             table: ({ node, ...props }) => (
-              <div className="overflow-x-auto my-3 border border-theme-border bg-theme-bg0 rounded-none max-w-full">
+              <div className="overflow-x-auto my-3 border border-theme-border bg-theme-bg0 rounded-[6px] max-w-full">
                 <table className="w-full text-left border-collapse text-xs font-sans" {...props} />
               </div>
             ),
             thead: ({ node, ...props }) => (
-              <thead className="bg-theme-bg2 border-b border-theme-border text-[#93c5fd] font-mono text-[11px] uppercase" {...props} />
+              <thead className="bg-theme-bg2 border-b border-theme-border text-[var(--text)] font-mono text-[11px] uppercase" {...props} />
             ),
             tbody: ({ node, ...props }) => (
               <tbody className="divide-y divide-theme-border" {...props} />
@@ -236,7 +236,7 @@ export default function ChatMessageView({ message, lang }: ChatMessageViewProps)
                   href={safeHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-theme-accent hover:text-white underline decoration-dotted font-mono text-xs break-words"
+                  className="text-theme-accent hover:text-[var(--text)] underline decoration-dotted font-mono text-xs break-words"
                   {...props}
                 >
                   {children}

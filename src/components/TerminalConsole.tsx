@@ -22,6 +22,7 @@ interface TerminalConsoleProps {
   repos?: Repository[];
   isModalOpen?: boolean;
   onOpenRepo?: (repo: Repository) => void;
+  onOpenLocalEnv?: () => void;
   isOpen?: boolean;
   onToggle?: (open?: boolean) => void;
 }
@@ -32,6 +33,7 @@ export default function TerminalConsole({
   repos = REPOS, 
   isModalOpen,
   onOpenRepo,
+  onOpenLocalEnv,
   isOpen: propIsOpen,
   onToggle
 }: TerminalConsoleProps) {
@@ -69,35 +71,18 @@ export default function TerminalConsole({
   const wasOpenRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  // Virtual keyboard offset detection for mobile landscape & footer avoidance on desktop
+  // Virtual keyboard offset detection for mobile landscape
   const [keyboardOffset, setKeyboardOffset] = useState(0);
   const [isMobileScrollHidden, setIsMobileScrollHidden] = useState(false);
-  const [footerLiftPx, setFooterLiftPx] = useState(0);
+  const [footerLift, setFooterLift] = useState(0);
   const lastScrollYRef = useRef(0);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     lastScrollYRef.current = window.scrollY;
 
-    const updateFooterAvoidance = () => {
-      if (window.innerWidth < 768) {
-        setFooterLiftPx(0);
-        return;
-      }
-      const footerEl = document.getElementById('app_main_footer');
-      if (!footerEl) {
-        setFooterLiftPx(0);
-        return;
-      }
-      const rect = footerEl.getBoundingClientRect();
-      const visibleFooterPx = Math.max(0, window.innerHeight - rect.top);
-      setFooterLiftPx(visibleFooterPx > 12 ? Math.round(visibleFooterPx) + 12 : 0);
-    };
-
     const handleScroll = () => {
-      updateFooterAvoidance();
-
-      if (isOpen || window.innerWidth >= 768) {
+      if (isOpen || window.innerWidth >= 600) {
         setIsMobileScrollHidden(false);
         lastScrollYRef.current = window.scrollY;
         return;
@@ -105,8 +90,12 @@ export default function TerminalConsole({
 
       const y = window.scrollY;
       const delta = y - lastScrollYRef.current;
+      const docHeight = Math.max(
+        document.body.scrollHeight,
+        document.documentElement.scrollHeight
+      );
       const nearTop = y <= 24;
-      const nearBottom = y + window.innerHeight >= document.documentElement.scrollHeight - 80;
+      const nearBottom = y + window.innerHeight >= docHeight - 120;
 
       if (nearTop || nearBottom || delta < -4) {
         setIsMobileScrollHidden(false);
@@ -118,13 +107,11 @@ export default function TerminalConsole({
     };
 
     const handleResize = () => {
-      updateFooterAvoidance();
-      if (window.innerWidth >= 768) {
+      if (window.innerWidth >= 600) {
         setIsMobileScrollHidden(false);
       }
     };
 
-    updateFooterAvoidance();
     window.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('resize', handleResize, { passive: true });
     return () => {
@@ -132,6 +119,82 @@ export default function TerminalConsole({
       window.removeEventListener('resize', handleResize);
     };
   }, [isOpen]);
+
+  // Lift terminal FAB smoothly when #app_main_footer enters the viewport
+  useEffect(() => {
+    if (typeof window === 'undefined' || isOpen || isModalOpen) {
+      setFooterLift(0);
+      return;
+    }
+
+    const footerEl = document.getElementById('app_main_footer');
+    if (!footerEl) return;
+
+    let isIntersectingFooter = false;
+    let rafId: number | null = null;
+
+    const computeLift = () => {
+      rafId = null;
+      if (!isIntersectingFooter) {
+        setFooterLift(0);
+        return;
+      }
+      const rect = footerEl.getBoundingClientRect();
+      const visibleHeight = Math.max(0, Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0));
+      if (visibleHeight <= 0 || rect.top >= window.innerHeight) {
+        setFooterLift(0);
+        return;
+      }
+      const dockExtra = document.body.classList.contains('has-dock') && window.innerWidth < 768 ? 44 : 0;
+      const nextLift = Math.max(0, Math.round(visibleHeight + 16 - dockExtra));
+      setFooterLift(nextLift);
+    };
+
+    const scheduleCompute = () => {
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(computeLift);
+      }
+    };
+
+    let io: IntersectionObserver | undefined;
+    if (typeof IntersectionObserver !== 'undefined') {
+      io = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          isIntersectingFooter = entry.isIntersecting;
+          if (!entry.isIntersecting) {
+            setFooterLift(0);
+          } else {
+            scheduleCompute();
+          }
+        },
+        { threshold: Array.from({ length: 21 }, (_, i) => i / 20) }
+      );
+      io.observe(footerEl);
+    }
+
+    const onViewportChange = () => {
+      const rect = footerEl.getBoundingClientRect();
+      isIntersectingFooter = rect.top < window.innerHeight && rect.bottom > 0;
+      if (!isIntersectingFooter) {
+        setFooterLift(0);
+      } else {
+        scheduleCompute();
+      }
+    };
+
+    window.addEventListener('scroll', onViewportChange, { passive: true });
+    window.addEventListener('resize', onViewportChange, { passive: true });
+    onViewportChange();
+
+    return () => {
+      io?.disconnect();
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onViewportChange);
+      window.removeEventListener('resize', onViewportChange);
+    };
+  }, [isOpen, isModalOpen]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.visualViewport) return;
@@ -254,7 +317,9 @@ export default function TerminalConsole({
     setDraftInput('');
 
     // Mask sensitive API keys in visible terminal history
-    const shownText = /^ai\s+key\s+set\b/i.test(rawCmd) ? '> ai key set ••••••' : `> ${rawCmd}`;
+    const shownText = /^(ai\s+key\s+set|env\s+set)\b/i.test(rawCmd)
+      ? '> [redacted secret entry]'
+      : `> ${rawCmd}`;
     const inputEntry: CommandOutput = { text: shownText, type: 'input' };
     setHistory(prev => [...prev, inputEntry].slice(-500));
     setInputVal('');
@@ -264,6 +329,7 @@ export default function TerminalConsole({
       lang,
       onSelectCategory,
       onOpenRepo,
+      onOpenLocalEnv,
       setHistory: (updater) => {
         setHistory(prev => {
           const next = typeof updater === 'function' ? updater(prev) : updater;
@@ -407,13 +473,15 @@ export default function TerminalConsole({
 
       {/* 2. Terminal Toggle & Console — Hidden when modal is actively open */}
       <div className={isModalOpen ? 'hidden' : ''}>
-        {/* Toggle button: compact 44px × 44px >_ button positioned above safe-area-inset-bottom, auto-hiding on mobile scroll down */}
+        {/* Toggle button: compact 44px x 44px >_ FAB pinned in viewport bottom-right corner */}
         <div 
           id="terminal_toggle_wrapper"
-          style={footerLiftPx > 0 ? { bottom: `${24 + footerLiftPx}px` } : undefined}
-          className={`fixed z-40 floating-terminal-corner group/term flex flex-col items-end gap-1.5 shrink-0 transition-[transform,opacity,bottom] duration-200 ${
+          style={footerLift > 0 && !isOpen ? ({ '--lift': `${footerLift}px` } as React.CSSProperties) : undefined}
+          className={`terminal-fab floating-terminal-corner group/term flex flex-col items-end gap-1.5 shrink-0 transition-[transform,opacity] duration-200 ${
+            footerLift > 0 && !isOpen ? 'is-lifted' : ''
+          } ${
             isMobileScrollHidden && !isOpen
-              ? 'translate-y-[calc(100%+2rem)] opacity-0 pointer-events-none md:translate-y-0 md:opacity-100 md:pointer-events-auto'
+              ? 'translate-y-[calc(100%+2rem)] opacity-0 pointer-events-none min-[600px]:translate-y-0 min-[600px]:opacity-100 min-[600px]:pointer-events-auto'
               : 'translate-y-0 opacity-100 pointer-events-auto'
           }`}
         >
@@ -430,7 +498,7 @@ export default function TerminalConsole({
               : (lang === 'en' ? 'Open developer terminal' : 'Otwórz terminal dewelopera')}
             aria-expanded={isOpen}
             aria-controls="terminal_console"
-            className={`flex items-center justify-center w-11 h-11 rounded-none border transition-all duration-150 font-mono text-xs font-bold cursor-pointer select-none shadow-2xl shrink-0 touch-manipulation
+            className={`flex items-center justify-center w-11 h-11 rounded-[8px] border transition-all duration-150 font-mono text-xs font-bold cursor-pointer select-none shadow-2xl shrink-0 touch-manipulation
               ${isOpen 
                 ? 'bg-theme-bg2 text-[var(--text)] border-theme-accent shadow-[0_10px_24px_-8px_hsl(var(--ac-h)_var(--ac-s)_var(--ac-l)/0.35)]' 
                 : 'bg-theme-bg1 text-theme-accent border-theme-border-strong hover:border-theme-accent hover:bg-theme-bg2 hover:text-white'}`}
@@ -451,14 +519,12 @@ export default function TerminalConsole({
             role="region"
             aria-label={lang === 'en' ? 'Developer Terminal Console' : 'Konsola Terminala Deweloperskiego'}
             translate="no" 
-            style={{
-              bottom: keyboardOffset > 0
-                ? `${keyboardOffset + 54}px`
-                : footerLiftPx > 0
-                  ? `${80 + footerLiftPx}px`
-                  : undefined,
-            }}
-            className="fixed left-2 right-2 sm:left-auto sm:right-6 sm:w-[500px] bottom-16 sm:bottom-20 h-[min(22rem,calc(100dvh-7rem))] z-50 max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-4.5rem)] sm:max-h-96 short:top-auto short:bottom-[3.75rem] sm:short:bottom-16 short:right-2 sm:short:right-4 short:h-[min(55dvh,calc(100dvh-4.5rem))] short:max-h-[calc(100dvh-4rem)] bg-theme-bg1 border border-theme-border-strong rounded-none shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)] overflow-hidden flex flex-col font-mono text-xs select-text notranslate overscroll-contain box-border"
+            style={
+              keyboardOffset > 0
+                ? { bottom: `calc(${keyboardOffset + 54}px + env(safe-area-inset-bottom, 0px))` }
+                : undefined
+            }
+            className="fixed left-2 right-2 sm:left-auto sm:right-4 sm:w-[500px] bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] h-[min(22rem,calc(100dvh-7rem))] z-50 max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-4.75rem-env(safe-area-inset-bottom,0px))] sm:max-h-96 short:top-auto short:bottom-[calc(3.75rem+env(safe-area-inset-bottom,0px))] sm:short:bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] short:right-2 sm:short:right-4 short:h-[min(55dvh,calc(100dvh-4.75rem))] short:max-h-[calc(100dvh-4.5rem)] bg-theme-bg1 border border-theme-border-strong rounded-[8px] shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)] overflow-hidden flex flex-col font-mono text-xs select-text notranslate overscroll-contain box-border"
           >
             {/* Header */}
             <div className="bg-theme-bg2 px-3 sm:px-4 py-2 short:py-1.5 border-b border-theme-border flex items-center justify-between text-[var(--text-dim)] shrink-0">

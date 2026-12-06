@@ -50,6 +50,120 @@ export function safeRepoYear(repo: Pick<Repository, 'createdYear' | 'pushedAt'>,
 }
 
 /**
+ * Formats an ISO date string into a human-friendly relative string (e.g. "4 hr. ago" / "2 dni temu").
+ */
+export function formatRelativeDate(input?: string | null, lang: 'en' | 'pl' = 'en'): string {
+  const iso = safeIsoDate(input);
+  if (!iso) return '';
+  const date = new Date(iso);
+  const diffSec = Math.round((date.getTime() - Date.now()) / 1000);
+  const absSec = Math.abs(diffSec);
+
+  const locale =
+    lang === 'pl'
+      ? 'pl-PL'
+      : typeof navigator !== 'undefined' && navigator.language
+        ? navigator.language
+        : 'en-US';
+
+  try {
+    const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'short' });
+    if (absSec < 60) return rtf.format(diffSec, 'second');
+    const diffMin = Math.round(diffSec / 60);
+    if (Math.abs(diffMin) < 60) return rtf.format(diffMin, 'minute');
+    const diffHour = Math.round(diffSec / 3600);
+    if (Math.abs(diffHour) < 24) return rtf.format(diffHour, 'hour');
+    const diffDay = Math.round(diffSec / 86400);
+    if (Math.abs(diffDay) < 30) return rtf.format(diffDay, 'day');
+    const diffMonth = Math.round(diffDay / 30.4375);
+    if (Math.abs(diffMonth) < 12) return rtf.format(diffMonth, 'month');
+    const diffYear = Math.round(diffDay / 365.25);
+    return rtf.format(diffYear, 'year');
+  } catch {
+    return iso.split('T')[0];
+  }
+}
+
+/**
+ * Compact relative timestamp for tight mobile header meta rows (e.g. "6d ago" / "6 dni temu").
+ */
+export function formatCompactRelativeDate(input?: string | null, lang: 'en' | 'pl' = 'en'): string {
+  const iso = safeIsoDate(input);
+  if (!iso) return '';
+  const date = new Date(iso);
+  const absSec = Math.max(0, Math.round((Date.now() - date.getTime()) / 1000));
+  if (absSec < 60) return lang === 'en' ? 'now' : 'teraz';
+  const mins = Math.round(absSec / 60);
+  if (mins < 60) return lang === 'en' ? `${mins}m ago` : `${mins} min`;
+  const hours = Math.round(absSec / 3600);
+  if (hours < 24) return lang === 'en' ? `${hours}h ago` : `${hours} godz.`;
+  const days = Math.round(absSec / 86400);
+  if (days < 30) return lang === 'en' ? `${days}d ago` : `${days} dni`;
+  const months = Math.max(1, Math.round(days / 30.4375));
+  if (months < 12) return lang === 'en' ? `${months}mo ago` : `${months} mies.`;
+  const years = Math.max(1, Math.round(days / 365.25));
+  return lang === 'en' ? `${years}y ago` : `${years} l.`;
+}
+
+/**
+ * Formats an ISO date string into the user's local date and time (never raw UTC).
+ */
+export function formatExactLocalDate(input?: string | null, lang: 'en' | 'pl' = 'en'): string {
+  const iso = safeIsoDate(input);
+  if (!iso) return '';
+  const date = new Date(iso);
+  const locale =
+    lang === 'pl'
+      ? 'pl-PL'
+      : typeof navigator !== 'undefined' && navigator.language
+        ? navigator.language
+        : 'en-US';
+
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(date);
+  } catch {
+    return date.toLocaleString();
+  }
+}
+
+/**
+ * Formats an ISO or YYYY-MM-DD date string into a clean medium date (e.g. "3 Dec 2026").
+ */
+export function formatDisplayDate(input?: string | null, lang: 'en' | 'pl' = 'en'): string {
+  const iso = safeIsoDate(input);
+  if (!iso) return '';
+  const date = new Date(iso);
+  const locale = lang === 'pl' ? 'pl-PL' : 'en-GB';
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(date);
+  } catch {
+    return iso.split('T')[0];
+  }
+}
+
+/**
+ * Converts heading text into a clean URL-safe anchor slug.
+ */
+export function slugifyHeading(text: string): string {
+  const normalized = text
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-');
+  return normalized || 'section';
+}
+
+/**
  * Normalizes a potentially malformed cached Repository object from localStorage or GitHub API.
  */
 export function sanitizeRepo(raw: Partial<Repository> & { name?: string }): Repository {

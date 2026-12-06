@@ -54,6 +54,18 @@ export function useFocusTrap(
     }, 20);
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      const container = containerRef.current;
+      if (!container) return;
+
+      const active = document.activeElement as HTMLElement | null;
+      const targetEl = e.target as HTMLElement | null;
+      const activeDialog =
+        active?.closest('[role="dialog"][aria-modal="true"]') ||
+        targetEl?.closest('[role="dialog"][aria-modal="true"]');
+      if (activeDialog && activeDialog !== container && !container.contains(activeDialog)) {
+        return;
+      }
+
       if (e.key === 'Escape' && !options?.escapeDisabled && onClose) {
         e.stopPropagation();
         onClose();
@@ -61,8 +73,6 @@ export function useFocusTrap(
       }
 
       if (e.key !== 'Tab') return;
-      const container = containerRef.current;
-      if (!container) return;
 
       const focusables = Array.from(
         container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
@@ -76,7 +86,6 @@ export function useFocusTrap(
 
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
-      const active = document.activeElement as HTMLElement | null;
 
       if (e.shiftKey) {
         if (!active || active === first || !container.contains(active)) {

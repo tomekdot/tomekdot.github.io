@@ -19,6 +19,18 @@ import {
   QuotaCheckStatus,
   PROVIDERS_CONFIG 
 } from './apiKeyStorage';
+import {
+  GEMINI_DEFAULT_MODEL,
+  CLAUDE_DEFAULT_MODEL,
+  normalizeGeminiModel as normalizeGeminiModelBase,
+} from './ai-models';
+import {
+  isClaudeKey,
+  isClaudeRequest,
+  callClaude,
+  streamClaude,
+  listClaudeModels,
+} from './claude';
 
 /**
  * Flag indicating whether a backend proxy server is available.
@@ -70,16 +82,9 @@ export interface ClientBlogAiQueryOptions {
   signal?: AbortSignal;
 }
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.1-flash-lite';
+export const DEFAULT_GEMINI_MODEL = GEMINI_DEFAULT_MODEL;
 
-export function normalizeGeminiModel(model?: string | null): string {
-  const m = (model || '').trim().replace(/^models\//, '');
-  if (!m || m === 'latest' || m === 'gemini-flash-latest' || m === 'gemini-1.5-flash' || m === 'gemini-2.5-flash' || m === 'gemini-2.5-flash-lite') {
-    return 'gemini-3.1-flash-lite';
-  }
-  if (m === 'gemini-pro-latest') return 'gemini-4-argon';
-  return m;
-}
+export const normalizeGeminiModel = normalizeGeminiModelBase;
 
 export interface StreamAiChatOptions {
   messages: Array<{ role: 'user' | 'assistant' | 'model'; content: string }>;
@@ -92,13 +97,18 @@ export interface StreamAiChatOptions {
   siteLang?: 'en' | 'pl';
   signal?: AbortSignal;
   timeoutMs?: number;
-  onChunk: (fullText: string, delta: string, meta?: { model?: string; endpointMode?: string }) => void;
+  onChunk: (
+    fullText: string,
+    delta: string,
+    meta?: { model?: string; endpointMode?: string; providerId?: string }
+  ) => void;
 }
 
 export interface StreamAiChatResult {
   text: string;
   model?: string;
   provider?: string;
+  providerId?: string;
   endpointMode?: string;
   usage?: TokenUsage;
 }
@@ -169,6 +179,60 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
 
   resetTimeout();
 
+  // Direct browser Anthropic Claude streaming when hosted statically without backend proxy
+  if (!HAS_BACKEND && isClaudeRequest(customProvider, customApiKey, rawModel)) {
+    try {
+      if (!customApiKey || !isClaudeKey(customApiKey)) {
+        throw new StreamAiError({
+          message:
+            siteLang === 'en'
+              ? 'Missing Anthropic Claude API key (sk-ant-...). Add your key in AI Settings.'
+              : 'Brak klucza Anthropic Claude API (sk-ant-...). Dodaj swój klucz w Ustawieniach AI.',
+          code: 401,
+          missingKey: true,
+        });
+      }
+      let accumulated = '';
+      const claudeRes = await streamClaude({
+        apiKey: customApiKey,
+        model: rawModel,
+        messages,
+        systemInstruction,
+        maxOutputTokens: effectiveMaxOut,
+        browser: true,
+        signal: localController.signal,
+        onChunk: (delta, usedModel) => {
+          resetTimeout();
+          accumulated += delta;
+          onChunk(accumulated, delta, { model: usedModel, providerId: 'claude' });
+        },
+      });
+      if (claudeRes.usage?.totalTokens) {
+        addSessionTokensUsed(claudeRes.usage.totalTokens);
+      }
+      return {
+        text: claudeRes.text || accumulated,
+        model: claudeRes.model,
+        provider: `Anthropic Claude (${claudeRes.model})`,
+        providerId: 'claude',
+        usage: claudeRes.usage,
+      };
+    } catch (err: any) {
+      if (err instanceof StreamAiError) throw err;
+      const code = Number(err?.status || err?.code || 500);
+      const msg = String(err?.message || 'Anthropic Claude stream failed.');
+      throw new StreamAiError({
+        message: msg,
+        code,
+        quotaExhausted: code === 429 || /rate_limit|credit balance/i.test(msg),
+        invalidKey: code === 401 || code === 403 || /authentication|x-api-key/i.test(msg),
+      });
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      if (signal) signal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+
   try {
     const response = await fetch('/api/chat/stream', {
       method: 'POST',
@@ -238,11 +302,16 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
 
       if (eventType === 'chunk' && data?.text) {
         accumulated += data.text;
-        onChunk(accumulated, data.text, { model: data.model, endpointMode: data.endpointMode });
+        onChunk(accumulated, data.text, {
+          model: data.model,
+          endpointMode: data.endpointMode,
+          providerId: data.providerId,
+        });
       } else if (eventType === 'done') {
         finalMeta = {
           model: data?.usedModel,
           provider: data?.provider,
+          providerId: data?.providerId,
           endpointMode: data?.endpointMode,
           usage: data?.usage,
         };
@@ -294,6 +363,7 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
 }
 
 export function isGeminiApiKey(key?: string | null, provider?: string | null): boolean {
+  if (isClaudeRequest(provider, key)) return false;
   if (!key || key === 'local') return false;
   if (provider === 'gemini') return true;
   const trimmed = key.trim();
@@ -1181,11 +1251,11 @@ export function generateIntelligentOfflineReply(params: {
       ? `### 🧠 **Silnik AI w Portfolio (Kontekst: \`${activeName}\`)**\n\n` +
         `Ten terminal może działać w dwóch trybach:\n` +
         `• **Tryb Offline (aktywny teraz):** Odpowiada deterministycznie na podstawie metadanych repozytorium **\`${activeName}\`** oraz jego zsynchronizowanego pliku \`README.md\` ($0 kosztów).\n` +
-        `• **Tryb Generatywny (Google Gemini / Ollama / LM Studio):** Kliknij ikonę klucza (🔑) u góry, aby podpiąć klucz Google AI Studio (\`gemini-3.1-flash-lite\`) lub lokalny serwer Ollama / LM Studio.`
+        `• **Tryb Generatywny (Google Gemini / Anthropic Claude / Ollama / LM Studio):** Kliknij ikonę klucza (🔑) u góry, aby podpiąć klucz Google AI Studio (\`gemini-3.1-flash-lite\`), klucz Claude (\`sk-ant-...\`) lub lokalny serwer Ollama / LM Studio.`
       : `### 🧠 **Portfolio AI Engine (Context: \`${activeName}\`)**\n\n` +
         `This terminal supports two modes:\n` +
         `• **Offline Knowledge Mode (active now):** Answers deterministically using **\`${activeName}\`** metadata and its synced \`README.md\` ($0 cost).\n` +
-        `• **Generative LLM Mode (Google Gemini / Ollama / LM Studio):** Click the key button (🔑) above to connect Google AI Studio (\`gemini-3.1-flash-lite\`) or a local Ollama / LM Studio instance.`;
+        `• **Generative LLM Mode (Google Gemini / Anthropic Claude / Ollama / LM Studio):** Click the key button (🔑) above to connect Google AI Studio (\`gemini-3.1-flash-lite\`), Anthropic Claude (\`sk-ant-...\`), or a local Ollama / LM Studio instance.`;
 
     return {
       reply,
@@ -1275,7 +1345,7 @@ export function generateIntelligentOfflineReply(params: {
       missingReadmeNote +
       `\n\n**Przykładowe pytania o \`${activeName}\`:**\n` +
       suggestedQuestionsPl.join('\n') +
-      `\n\n💡 *Aby użyć pełnego modelu konwersacyjnego (Google Gemini / Ollama / LM Studio), kliknij przycisk klucza (🔑) u góry.*`
+      `\n\n💡 *Aby użyć pełnego modelu konwersacyjnego (Google Gemini / Anthropic Claude / Ollama / LM Studio), kliknij przycisk klucza (🔑) u góry.*`
     : `### 💡 **Project Assistant: \`${activeName}\`**\n\n` +
       `Answering offline in the context of **\`${activeName}\`** (${activeLang} • ${activeCat}):\n\n` +
       (bestOverview
@@ -1284,7 +1354,7 @@ export function generateIntelligentOfflineReply(params: {
       missingReadmeNote +
       `\n\n**Suggested Questions for \`${activeName}\`:**\n` +
       suggestedQuestionsEn.join('\n') +
-      `\n\n💡 *To query a live generative LLM (Google Gemini / Ollama / LM Studio), click the key button (🔑) above.*`;
+      `\n\n💡 *To query a live generative LLM (Google Gemini / Anthropic Claude / Ollama / LM Studio), click the key button (🔑) above.*`;
 
   return {
     reply: defaultReply,
@@ -1305,6 +1375,7 @@ export function localizeQuotaCheckStatus(
 
   const isEn = lang === 'en';
   const isVertex = status.endpointMode ? status.endpointMode === 'vertex' : status.keyType === 'vertex_express';
+  const isAnthropic = status.keyType === 'anthropic' || (status.providerLabel || '').toLowerCase().includes('claude');
   const isLocal = status.keyType === 'local';
 
   let nextQuotaInfo = status.quotaInfo ? { ...status.quotaInfo } : undefined;
@@ -1325,6 +1396,18 @@ export function localizeQuotaCheckStatus(
         nextMessage = isEn
           ? `Connected successfully! Detected ${count} model(s).`
           : `Połączono pomyślnie! Wykryto ${count} modeli.`;
+      }
+    } else if (isAnthropic) {
+      nextQuotaInfo = {
+        tier: 'Anthropic Claude API',
+        rpm: isEn ? 'Tier-based RPM / ITPM / OTPM' : 'Wg planu konta Anthropic (RPM / ITPM / OTPM)',
+        tpm: isEn ? 'Configured per Anthropic organization tier' : 'Wg planu organizacji w Anthropic Console',
+        rpd: isEn ? 'Credit balance & monthly spend limits' : 'Wg kredytów i limitu wydatków Anthropic',
+      };
+      if (status.resolvedModel) {
+        nextMessage = isEn
+          ? `Key active! Connected via Anthropic Claude (model: ${status.resolvedModel}).`
+          : `Klucz aktywny! Połączono przez Anthropic Claude (model: ${status.resolvedModel}).`;
       }
     } else {
       nextQuotaInfo = {
@@ -1363,9 +1446,13 @@ export function localizeQuotaCheckStatus(
       tpm: isEn ? '0 tokens available' : '0 dostępnych tokenów',
       rpd: isEn ? 'Daily/minute token quota exhausted' : 'Wyczerpano dzienną/minutową pulę tokenów',
     };
-    nextMessage = isEn
-      ? 'Gemini API request or token quota exhausted (429 Quota Exceeded).'
-      : 'Wyczerpano limit zapytań lub tokenów Gemini API (429 Quota Exceeded).';
+    nextMessage = isAnthropic
+      ? (isEn
+          ? 'Anthropic Claude API rate limit or credit quota reached (429).'
+          : 'Wyczerpano limit zapytań lub kredytów Anthropic Claude API (429).')
+      : (isEn
+          ? 'Gemini API request or token quota exhausted (429 Quota Exceeded).'
+          : 'Wyczerpano limit zapytań lub tokenów Gemini API (429 Quota Exceeded).');
     nextHint = isEn
       ? 'Token/request quota for this key is exhausted. Offline Mode (Autonomous Knowledge) will take over automatically, or use another key.'
       : 'Limit tokenów/zapytań dla tego klucza został wyczerpany. Tryb Offline (Autonomous Knowledge) przejmie obsługę lub użyj innego klucza.';
@@ -1377,8 +1464,8 @@ export function localizeQuotaCheckStatus(
       rpd: isEn ? '0 (Offline Mode)' : '0 (Tryb Offline)',
     };
     nextMessage = isEn
-      ? 'Missing Gemini API key. Paste a key (AIza... or AQ....) or use Offline Mode.'
-      : 'Brak klucza Gemini API. Wklej klucz (AIza... lub AQ....) lub użyj trybu offline.';
+      ? 'Missing API key. Paste Gemini (AIza... / AQ....) or Claude (sk-ant-...) key, or use Offline Mode.'
+      : 'Brak klucza API. Wklej klucz Gemini (AIza... / AQ....) lub Claude (sk-ant-...), albo użyj trybu offline.';
   }
 
   return {
@@ -1408,6 +1495,64 @@ export async function validateAiKeyLive(params?: {
   const isEn = siteLang === 'en';
 
   if (!HAS_BACKEND) {
+    if (isClaudeRequest(provider, apiKey, model)) {
+      if (!apiKey) {
+        const missingStatus: QuotaCheckStatus = {
+          valid: false,
+          status: 'missing_key',
+          lang: siteLang,
+          keyType: 'anthropic',
+          providerLabel: 'Anthropic Claude',
+          message: isEn
+            ? 'Missing Anthropic Claude API key (sk-ant-...).'
+            : 'Brak klucza Anthropic Claude API (sk-ant-...).',
+          checkedAt: new Date().toISOString(),
+        };
+        setSavedQuotaStatus(missingStatus);
+        return missingStatus;
+      }
+      try {
+        const models = await listClaudeModels(apiKey, { browser: true });
+        const resolved = model || models[0] || CLAUDE_DEFAULT_MODEL;
+        const okStatus: QuotaCheckStatus = {
+          valid: true,
+          status: 'ok',
+          lang: siteLang,
+          keyType: 'anthropic',
+          providerLabel: 'Anthropic Claude',
+          resolvedModel: resolved,
+          quotaInfo: {
+            tier: 'Anthropic Claude API',
+            rpm: isEn ? 'Tier-based RPM / ITPM / OTPM' : 'Wg planu konta Anthropic (RPM / ITPM / OTPM)',
+            tpm: isEn ? 'Configured per Anthropic organization tier' : 'Wg planu organizacji w Anthropic Console',
+            rpd: isEn ? 'Credit balance & monthly spend limits' : 'Wg kredytów i limitu wydatków Anthropic',
+          },
+          message: isEn
+            ? `Key active! Connected via Anthropic Claude (model: ${resolved}).`
+            : `Klucz aktywny! Połączono przez Anthropic Claude (model: ${resolved}).`,
+          checkedAt: new Date().toISOString(),
+        };
+        setSavedQuotaStatus(okStatus);
+        return okStatus;
+      } catch (err: any) {
+        const code = Number(err?.status || 0);
+        const msg = String(err?.message || 'Anthropic Claude API error.');
+        const isInvalid = code === 401 || code === 403 || /authentication|x-api-key/i.test(msg);
+        const isQuota = code === 429 || /rate_limit|credit balance/i.test(msg);
+        const errStatus: QuotaCheckStatus = {
+          valid: false,
+          status: isQuota ? 'quota_exhausted' : isInvalid ? 'invalid_key' : 'error',
+          lang: siteLang,
+          keyType: 'anthropic',
+          providerLabel: 'Anthropic Claude',
+          message: msg,
+          checkedAt: new Date().toISOString(),
+        };
+        setSavedQuotaStatus(errStatus);
+        return errStatus;
+      }
+    }
+
     const status: QuotaCheckStatus = {
       valid: Boolean(apiKey),
       status: apiKey ? 'ok' : 'missing_key',
@@ -1450,6 +1595,8 @@ export async function validateAiKeyLive(params?: {
       endpointMode: data.endpointMode,
       providerLabel: data.providerLabel,
       resolvedModel: data.resolvedModel,
+      availableModels: Array.isArray(data.availableModels) ? data.availableModels : undefined,
+      usingServerKey: typeof data.usingServerKey === 'boolean' ? data.usingServerKey : undefined,
       testTokensUsed: typeof data.testTokensUsed === 'number' ? data.testTokensUsed : undefined,
       quotaInfo: data.quotaInfo,
       message: data.message || (res.ok ? 'OK' : `HTTP ${res.status}`),
@@ -1670,8 +1817,10 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
     };
   }
 
-  // 1. Server-side proxy call (handles Gemini AIza/AQ., Server Key, and OpenAI-compatible)
-  if (HAS_BACKEND && (isGeminiApiKey(customApiKey, customProvider) || !customApiKey || customApiKey === 'local')) {
+  const isClaude = isClaudeRequest(customProvider, customApiKey, rawModel);
+
+  // 1. Server-side proxy call (handles Gemini AIza/AQ., Anthropic Claude, Server Keys, and OpenAI-compatible)
+  if (HAS_BACKEND && (isGeminiApiKey(customApiKey, customProvider) || isClaude || !customApiKey || customApiKey === 'local')) {
     try {
       const res = await fetch('/api/ai/chat-repo', {
         method: 'POST',
@@ -1756,7 +1905,7 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
           reply: lang === 'en'
             ? `⚠️ **API Key Error (${res.status}):** ${data.error || 'Invalid API key or permissions.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`
             : `⚠️ **Błąd Klucza API (${res.status}):** ${data.error || 'Nieprawidłowy klucz API lub brak uprawnień.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`,
-          provider: `GEMINI ERROR (${res.status})`,
+          provider: `${isClaude ? 'CLAUDE' : 'GEMINI'} ERROR (${res.status})`,
           sourcesUsed: ['🔑 API Key Diagnostics'],
           invalidKey: true,
         };
@@ -1766,8 +1915,8 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
       if (!res.ok) {
         return {
           reply: lang === 'en'
-            ? `⚠️ **Gemini API Error (${res.status}):** ${data.error || 'Upstream API error.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`
-            : `⚠️ **Błąd Gemini API (${res.status}):** ${data.error || 'Problem z połączeniem z modelem.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`,
+            ? `⚠️ **${isClaude ? 'Claude' : 'Gemini'} API Error (${res.status}):** ${data.error || 'Upstream API error.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`
+            : `⚠️ **Błąd ${isClaude ? 'Claude' : 'Gemini'} API (${res.status}):** ${data.error || 'Problem z połączeniem z modelem.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`,
           provider: `API ERROR (${res.status})`,
           sourcesUsed: ['⚙️ Server Diagnostics'],
         };
@@ -1778,8 +1927,63 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
     }
   }
 
-  // 2. Direct client-side OpenAI / OpenRouter / Groq API call (when no backend or non-Gemini key)
-  if (customApiKey && !isGeminiApiKey(customApiKey, customProvider) && customApiKey !== 'local') {
+  // 1b. Direct browser Anthropic Claude call (when running on static GitHub Pages without backend)
+  if (!HAS_BACKEND && isClaude && customApiKey && customApiKey !== 'local') {
+    try {
+      const systemInstruction = `You are tomekdot AI Assistant on tomekdot developer portfolio (tomekdot.github.io). Repository "${repoName || 'tomekdot'}" (${repoLang || 'Code'}, category: ${category || 'Software'}). Description: ${repoDesc || ''}.${readme ? `\nREADME:\n${readme.slice(0, 3000)}` : ''}\nRespond in ${lang === 'en' ? 'English' : 'Polish'}.`;
+      const claudeRes = await callClaude({
+        apiKey: customApiKey,
+        model: rawModel || CLAUDE_DEFAULT_MODEL,
+        messages: [{ role: 'user', content: query }],
+        systemInstruction,
+        maxOutputTokens,
+        browser: true,
+        signal,
+      });
+      if (claudeRes.usage?.totalTokens) {
+        addSessionTokensUsed(claudeRes.usage.totalTokens);
+      }
+      return {
+        reply: claudeRes.text.trim(),
+        provider: `ANTHROPIC CLAUDE (${claudeRes.model})`,
+        sourcesUsed: [repoName || 'Repository', readme ? 'README.md' : 'Metadata', 'Anthropic Claude API'],
+        usage: claudeRes.usage,
+      };
+    } catch (claudeErr: any) {
+      if (claudeErr?.name === 'AbortError') throw claudeErr;
+      const code = Number(claudeErr?.status || 500);
+      const msg = String(claudeErr?.message || 'Anthropic Claude request failed.');
+      if (code === 429) {
+        const offline = generateIntelligentOfflineReply({ query, repo, repoName, repoDesc, repoLang, readme, category, repos, lang });
+        return {
+          ...offline,
+          reply: (lang === 'en' ? '> ⚠️ **Claude Rate / Quota Limit (429)** — Switched to Offline Mode.\n\n' : '> ⚠️ **Limit Anthropic Claude (429)** — Przełączono na Tryb Offline.\n\n') + offline.reply,
+          provider: 'AUTONOMOUS KNOWLEDGE (OFFLINE • QUOTA EXHAUSTED)',
+          quotaExhausted: true,
+        };
+      }
+      if (code === 401 || code === 403 || /authentication|x-api-key/i.test(msg)) {
+        return {
+          reply: lang === 'en'
+            ? `⚠️ **Anthropic API Key Error (${code}):** ${msg}`
+            : `⚠️ **Błąd Klucza Anthropic API (${code}):** ${msg}`,
+          provider: `CLAUDE ERROR (${code})`,
+          sourcesUsed: ['🔑 API Key Diagnostics'],
+          invalidKey: true,
+        };
+      }
+      return {
+        reply: lang === 'en'
+          ? `⚠️ **Claude API Error (${code}):** ${msg}`
+          : `⚠️ **Błąd Claude API (${code}):** ${msg}`,
+        provider: `CLAUDE ERROR (${code})`,
+        sourcesUsed: ['⚙️ Anthropic API Diagnostics'],
+      };
+    }
+  }
+
+  // 2. Direct client-side OpenAI / OpenRouter / Groq API call (when no backend or non-Gemini/non-Claude key)
+  if (customApiKey && !isGeminiApiKey(customApiKey, customProvider) && !isClaude && customApiKey !== 'local') {
     let endpoint = 'https://api.openai.com/v1/chat/completions';
     let defaultModel = 'gpt-4o-mini';
     let provLabel = 'OpenAI';
@@ -1854,7 +2058,7 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
   }
 
   // 3. Direct client-side Local PC AI Engine call (Ollama / LM Studio / Custom)
-  const isLocalEngine = customProvider === 'ollama' || customProvider === 'lmstudio' || customProvider === 'custom' || (Boolean(customBaseUrl) && !isGeminiApiKey(customApiKey, customProvider));
+  const isLocalEngine = customProvider === 'ollama' || customProvider === 'lmstudio' || customProvider === 'custom' || (Boolean(customBaseUrl) && !isGeminiApiKey(customApiKey, customProvider) && !isClaude);
   if (isLocalEngine) {
     const isHttpsPage = typeof window !== 'undefined' && window.location.protocol === 'https:';
     const targetBaseUrl = customBaseUrl || (customProvider === 'lmstudio' ? 'http://localhost:1234/v1' : 'http://localhost:11434/v1');
@@ -2032,6 +2236,41 @@ export async function generateClientSideSummary(params: {
     }
   }
 
+  // Direct browser Anthropic Claude summary generation when running on static hosting
+  if (!HAS_BACKEND && !isSessionQuotaExhausted() && isClaudeRequest(customProvider, customApiKey, rawModel) && customApiKey && isClaudeKey(customApiKey)) {
+    try {
+      const promptText = `Analyze GitHub repository "${repo.name}" (${repo.lang || 'Unknown'}, categories: ${repo.cat?.join(', ') || 'None'}).
+Description: ${repo.desc || repo.descPl || ''}
+README excerpt: ${(readme || '').slice(0, 4000)}
+Respond ONLY with valid JSON:
+{
+  "summary": "2 concise technical paragraphs in ${lang === 'en' ? 'English' : 'Polish'}",
+  "keyFeatures": ["feature 1", "feature 2", "feature 3"],
+  "technicalHighlights": "1 concise sentence in ${lang === 'en' ? 'English' : 'Polish'}"
+}`;
+      const claudeRes = await callClaude({
+        apiKey: customApiKey,
+        model: rawModel || CLAUDE_DEFAULT_MODEL,
+        messages: [{ role: 'user', content: promptText }],
+        maxOutputTokens: maxOutputTokens || 1024,
+        browser: true,
+        signal,
+      });
+      if (claudeRes.usage?.totalTokens) addSessionTokensUsed(claudeRes.usage.totalTokens);
+      const parsed = JSON.parse(claudeRes.text.replace(/```json\n?|```/g, '').trim());
+      return {
+        summary: parsed.summary || repo.desc || '',
+        keyFeatures: Array.isArray(parsed.keyFeatures) ? parsed.keyFeatures : [],
+        technicalHighlights: parsed.technicalHighlights || '',
+        provider: `Anthropic Claude (${claudeRes.model})`,
+        usage: claudeRes.usage,
+      };
+    } catch (e: any) {
+      if (e?.name === 'AbortError') throw e;
+      console.warn('Direct browser Claude summary generation failed:', e);
+    }
+  }
+
   // Fallback to local structured data & README extraction (only when offline/quota exhausted)
   const parsedReadme = parseReadmeKnowledge(readme || repo.readme || '');
   const curatedSummary = lang === 'en'
@@ -2161,6 +2400,8 @@ export async function handleClientSideBlogAiFallback(options: ClientBlogAiQueryO
     return buildOfflineBlogReply(notice);
   }
 
+  const isClaude = isClaudeRequest(customProvider, customApiKey, rawModel);
+
   if (HAS_BACKEND) {
     try {
       const res = await fetch('/api/ai/chat-blog', {
@@ -2228,7 +2469,7 @@ export async function handleClientSideBlogAiFallback(options: ClientBlogAiQueryO
           reply: lang === 'en'
             ? `⚠️ **API Key Error (${res.status}):** ${data.error || 'Invalid API key.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`
             : `⚠️ **Błąd Klucza API (${res.status}):** ${data.error || 'Nieprawidłowy klucz API.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`,
-          provider: `GEMINI ERROR (${res.status})`,
+          provider: `${isClaude ? 'CLAUDE' : 'GEMINI'} ERROR (${res.status})`,
           invalidKey: true,
         };
       }
@@ -2236,8 +2477,8 @@ export async function handleClientSideBlogAiFallback(options: ClientBlogAiQueryO
       if (!res.ok) {
         return {
           reply: lang === 'en'
-            ? `⚠️ **Gemini API Error (${res.status}):** ${data.error || 'Upstream API error.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`
-            : `⚠️ **Błąd Gemini API (${res.status}):** ${data.error || 'Problem z połączeniem z modelem.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`,
+            ? `⚠️ **${isClaude ? 'Claude' : 'Gemini'} API Error (${res.status}):** ${data.error || 'Upstream API error.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`
+            : `⚠️ **Błąd ${isClaude ? 'Claude' : 'Gemini'} API (${res.status}):** ${data.error || 'Problem z połączeniem z modelem.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`,
           provider: `API ERROR (${res.status})`,
           sourcesUsed: ['⚙️ Server Diagnostics'],
         };
@@ -2248,8 +2489,47 @@ export async function handleClientSideBlogAiFallback(options: ClientBlogAiQueryO
     }
   }
 
+  // Direct browser Anthropic Claude call on static hosting
+  if (!HAS_BACKEND && isClaude && customApiKey && isClaudeKey(customApiKey)) {
+    try {
+      const systemInstruction = `You are tomekdot Journal AI Assistant analyzing "${postTitle}". Excerpt: ${postExcerpt}.\nFull article:\n${postContent.slice(0, 6000)}\n${draftContent ? `Raw v1.0 draft:\n${draftContent.slice(0, 2000)}\n` : ''}${aiRevisionNote ? `Revision note: ${aiRevisionNote}\n` : ''}Respond in ${lang === 'en' ? 'English' : 'Polish'}.`;
+      const claudeRes = await callClaude({
+        apiKey: customApiKey,
+        model: rawModel || CLAUDE_DEFAULT_MODEL,
+        messages: [{ role: 'user', content: query }],
+        systemInstruction,
+        maxOutputTokens,
+        browser: true,
+        signal,
+      });
+      if (claudeRes.usage?.totalTokens) addSessionTokensUsed(claudeRes.usage.totalTokens);
+      return {
+        reply: claudeRes.text.trim(),
+        provider: `ANTHROPIC CLAUDE (${claudeRes.model})`,
+        sourcesUsed: [postTitle, 'Anthropic Claude API'],
+        usage: claudeRes.usage,
+      };
+    } catch (claudeErr: any) {
+      if (claudeErr?.name === 'AbortError') throw claudeErr;
+      const code = Number(claudeErr?.status || 500);
+      const msg = String(claudeErr?.message || 'Anthropic Claude request failed.');
+      if (code === 429) {
+        return buildOfflineBlogReply(
+          lang === 'en'
+            ? `> ⚠️ **Claude Rate / Quota Limit (429)** — Switched to Offline Mode.\n\n`
+            : `> ⚠️ **Limit Anthropic Claude (429)** — Włączono Tryb Offline.\n\n`
+        );
+      }
+      return {
+        reply: lang === 'en' ? `⚠️ **Claude API Error (${code}):** ${msg}` : `⚠️ **Błąd Claude API (${code}):** ${msg}`,
+        provider: `CLAUDE ERROR (${code})`,
+        invalidKey: code === 401 || code === 403,
+      };
+    }
+  }
+
   // Local engine handling for blog
-  const isLocalEngine = customProvider === 'ollama' || customProvider === 'lmstudio' || customProvider === 'custom' || (Boolean(customBaseUrl) && !isGeminiApiKey(customApiKey, customProvider));
+  const isLocalEngine = customProvider === 'ollama' || customProvider === 'lmstudio' || customProvider === 'custom' || (Boolean(customBaseUrl) && !isGeminiApiKey(customApiKey, customProvider) && !isClaude);
   if (isLocalEngine) {
     const isHttpsPage = typeof window !== 'undefined' && window.location.protocol === 'https:';
     const targetBaseUrl = customBaseUrl || (customProvider === 'lmstudio' ? 'http://localhost:1234/v1' : 'http://localhost:11434/v1');

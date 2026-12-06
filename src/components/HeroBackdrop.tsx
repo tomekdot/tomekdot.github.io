@@ -123,12 +123,55 @@ export default function HeroBackdrop() {
       };
     };
 
+    let textClearBox: { x: number; y: number; w: number; h: number } | null = null;
+
+    const measureTextClearBox = () => {
+      const headerEl = container.parentElement;
+      const canvasRect = canvas.getBoundingClientRect();
+      if (!headerEl || canvasRect.width <= 0 || canvasRect.height <= 0) {
+        textClearBox = null;
+        return;
+      }
+
+      const targets = headerEl.querySelectorAll<HTMLElement>('[data-hero-clear], h1, #app_profile_hero p, #hero_cta_projects');
+      if (targets.length === 0) {
+        textClearBox = null;
+        return;
+      }
+
+      let minL = Infinity;
+      let minT = Infinity;
+      let maxR = -Infinity;
+      let maxB = -Infinity;
+      targets.forEach((el) => {
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        minL = Math.min(minL, rect.left - canvasRect.left);
+        minT = Math.min(minT, rect.top - canvasRect.top);
+        maxR = Math.max(maxR, rect.right - canvasRect.left);
+        maxB = Math.max(maxB, rect.bottom - canvasRect.top);
+      });
+
+      if (!Number.isFinite(minL) || !Number.isFinite(maxR)) {
+        textClearBox = null;
+        return;
+      }
+
+      textClearBox = {
+        x: minL,
+        y: minT,
+        w: Math.max(1, maxR - minL),
+        h: Math.max(1, maxB - minT),
+      };
+    };
+
     const draw = (timeSec: number) => {
       if (w <= 0 || h <= 0) return;
       ctx.clearRect(0, 0, w, h);
 
-      const cx = w * 0.78;
-      const cy = h * 0.5;
+      const isTabletOrSmaller = w < 1024;
+      const cx = isTabletOrSmaller ? w * 0.85 : w * 0.81;
+      const cy = isTabletOrSmaller ? h * 0.38 : h * 0.5;
       const rotCW = reduce ? 0 : (timeSec / 75) * Math.PI * 2;
       const rotCCW = reduce ? 0 : -(timeSec / 92) * Math.PI * 2;
 
@@ -140,7 +183,7 @@ export default function HeroBackdrop() {
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 6]);
       ctx.beginPath();
-      ctx.ellipse(0, 0, w * 0.14, h * 0.34, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, w * 0.12, h * 0.32, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
 
@@ -151,14 +194,15 @@ export default function HeroBackdrop() {
       ctx.lineWidth = 1;
       ctx.setLineDash([5, 7]);
       ctx.beginPath();
-      ctx.ellipse(0, 0, w * 0.22, h * 0.52, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, w * 0.19, h * 0.48, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
 
       const coords = HERO_STARS.map((st, idx) => {
         const dx = reduce ? 0 : Math.cos((timeSec * 2 * Math.PI) / (16 + idx) + st.ph) * 2.5;
         const dy = reduce ? 0 : Math.sin((timeSec * 2 * Math.PI) / (19 + idx) + st.ph) * 2.5;
-        return [st.x * w + dx, st.y * h + dy] as const;
+        const shiftedX = 0.56 + st.x * 0.42;
+        return [shiftedX * w + dx, st.y * h + dy] as const;
       });
 
       // Edges
@@ -196,6 +240,30 @@ export default function HeroBackdrop() {
         ctx.arc(x, y, st.r, 0, Math.PI * 2);
         ctx.fill();
       });
+
+      // Strictly fade out stars and orbital lines behind hero title, tagline ("tooling."), and CTAs
+      if (textClearBox) {
+        const padX = 36;
+        const padY = 24;
+        const ex = textClearBox.x + textClearBox.w * 0.5;
+        const ey = textClearBox.y + textClearBox.h * 0.5;
+        const rx = textClearBox.w * 0.5 + padX;
+        const ry = textClearBox.h * 0.5 + padY;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.translate(ex, ey);
+        ctx.scale(rx, ry);
+        const clearGrad = ctx.createRadialGradient(0, 0, 0.45, 0, 0, 1.05);
+        clearGrad.addColorStop(0, 'rgba(0, 0, 0, 1)');
+        clearGrad.addColorStop(0.75, 'rgba(0, 0, 0, 0.92)');
+        clearGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = clearGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, 1.06, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     };
 
     const resize = () => {
@@ -210,6 +278,7 @@ export default function HeroBackdrop() {
         canvas.height = th;
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      measureTextClearBox();
       draw(tSec);
     };
 
@@ -256,6 +325,9 @@ export default function HeroBackdrop() {
 
     const ro = new ResizeObserver(resize);
     ro.observe(container);
+    if (container.parentElement) {
+      ro.observe(container.parentElement);
+    }
 
     const io =
       typeof IntersectionObserver !== 'undefined'
@@ -319,9 +391,9 @@ export default function HeroBackdrop() {
         className="absolute inset-0 w-full h-full block opacity-75 md:opacity-85"
         style={{
           maskImage:
-            'radial-gradient(ellipse 64% 78% at 32% 50%, rgba(0, 0, 0, 0.06) 0%, rgba(0, 0, 0, 0.24) 52%, rgba(0, 0, 0, 1) 88%)',
+            'linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.08) 46%, rgba(0, 0, 0, 0.65) 72%, rgba(0, 0, 0, 1) 88%)',
           WebkitMaskImage:
-            'radial-gradient(ellipse 64% 78% at 32% 50%, rgba(0, 0, 0, 0.06) 0%, rgba(0, 0, 0, 0.24) 52%, rgba(0, 0, 0, 1) 88%)',
+            'linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.08) 46%, rgba(0, 0, 0, 0.65) 72%, rgba(0, 0, 0, 1) 88%)',
         }}
       />
 

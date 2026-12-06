@@ -182,7 +182,7 @@ export default function BlogModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
-          className="modal-portal-viewport z-50 flex items-center justify-center p-2 short:p-1 desk:p-4 md:desk:p-6 overflow-hidden pointer-events-auto"
+          className="modal-overlay z-50 pointer-events-auto"
         >
           {/* Backdrop overlay */}
           <div
@@ -203,75 +203,99 @@ export default function BlogModal({
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.97 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 bg-theme-bg1 border border-theme-border w-[95vw] sm:w-[90vw] md:w-[85vw] max-w-3xl lg:max-w-4xl land:w-[92vw] land:max-w-4xl short:w-[92vw] short:max-w-4xl h-[86dvh] max-h-[min(780px,calc(100dvh-1rem))] land:h-[calc(100dvh-1rem)] land:max-h-[calc(100dvh-1rem)] short:h-[calc(100dvh-1rem)] short:max-h-[calc(100dvh-1rem)] rounded-[12px] shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)] flex flex-col overflow-hidden min-w-0 my-auto"
+            className="modal-window modal-window--md bg-theme-bg1 border border-theme-border shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)]"
           >
-            {/* Header Block */}
-            <div 
-              className="shrink-0 border-b border-theme-border bg-theme-bg1 modal-header-glow shadow-[0_12px_24px_-12px_rgba(2,6,23,0.8)] relative z-20 px-4 sm:px-6 pt-4 sm:pt-5 pb-3.5 land:py-2 short:py-2 flex items-start justify-between gap-3"
-            >
-              <div className="min-w-0 flex-1 pr-1 flex flex-col justify-center items-start gap-1.5 land:gap-0 short:gap-0">
-                {/* Metadata badge row */}
-                <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--text-dim)] tracking-wider land:hidden short:hidden desk:flex">
-                  <span className="hidden desk:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] bg-theme-bg2 border border-theme-border text-[var(--text)] font-medium whitespace-nowrap shrink-0 tabular-nums">
-                    <Calendar size={11} className="text-[var(--text-dim)] shrink-0" />
-                    {post.date}
-                  </span>
-                  <span className="shrink-0 whitespace-nowrap inline-flex land:hidden short:hidden desk:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] bg-theme-bg2 border border-theme-border text-[var(--text-dim)] font-medium">
-                    <Clock size={11} className="text-theme-accent shrink-0" />
-                    {readingTime}
-                  </span>
-                </div>
-
-                {/* Primary Article Headline */}
-                <div className="w-full min-w-0">
-                  <div
+            {/* Unified 2-row Header Block */}
+            <div className="modal__header border-b border-theme-border bg-theme-bg1 modal-header-glow shadow-[0_12px_24px_-12px_rgba(2,6,23,0.8)] relative z-20 px-4 sm:px-6 pt-3.5 sm:pt-4 pb-3 sm:pb-3.5 flex flex-col gap-2">
+              {/* Row 1: Single-line title + compact header actions + minimize + close */}
+              <div className="flex items-center justify-between gap-2.5 min-w-0">
+                <div className="min-w-0 flex-1">
+                  <h1
                     onClick={(e) => {
-                      if (window.matchMedia('(max-height: 520px)').matches) {
+                      if (window.matchMedia('(max-height: 520px), (max-width: 640px)').matches) {
                         e.stopPropagation();
                         setIsShortTitleExpanded(prev => !prev);
                       }
                     }}
-                    className="text-left w-full short:cursor-pointer cursor-text select-text"
+                    title={title}
+                    className={`font-bold font-sans text-[var(--text)] tracking-normal text-base sm:text-xl desk:text-[24px] leading-snug normal-case select-text ${
+                      isShortTitleExpanded
+                        ? 'whitespace-normal break-words max-[640px]:cursor-pointer short:cursor-pointer'
+                        : 'truncate max-[640px]:cursor-pointer short:cursor-pointer'
+                    }`}
                   >
-                    <h1 className={`font-bold font-sans text-[var(--text)] tracking-normal text-lg sm:text-2xl desk:text-[26px] land:text-sm leading-[1.25] normal-case [text-wrap:balance] break-words ${
-                      !isShortTitleExpanded ? 'land:line-clamp-2 short:line-clamp-2 desk:line-clamp-none' : ''
-                    }`}>
-                      {title}
-                    </h1>
-                  </div>
+                    {title}
+                  </h1>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
-                <div className="tooltip-trigger">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onOpenAiTools && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onOpenAiTools(post, 'diff')}
+                        aria-label="v1.0 vs v2.0"
+                        title="v1.0 vs v2.0"
+                        className="hidden max-[640px]:inline-flex short:inline-flex w-8 h-8 short:w-7 short:h-7 text-[var(--text-dim)] hover:text-theme-accent hover:border-theme-accent hover:bg-theme-bg3 rounded-[6px] transition-all border border-theme-border bg-theme-bg2 items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <GitCompare size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenAiTools(post, 'chat')}
+                        aria-label={lang === 'en' ? 'AI Assistant' : 'Asystent AI'}
+                        title={lang === 'en' ? 'AI Assistant' : 'Asystent AI'}
+                        className="hidden max-[640px]:inline-flex short:inline-flex w-8 h-8 short:w-7 short:h-7 text-[#c084fc] hover:text-white hover:border-[#c084fc] hover:bg-[#c084fc]/[0.18] rounded-[6px] transition-all border border-[#c084fc]/60 bg-[#c084fc]/[0.12] items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <Bot size={14} />
+                      </button>
+                    </>
+                  )}
+
                   <button
                     type="button"
                     id="minimize_blog_modal_btn"
                     onClick={onMinimize}
-                    className="w-8 h-8 sm:w-9 sm:h-9 land:w-7 land:h-7 short:w-7 short:h-7 text-[var(--text-dim)] hover:text-white hover:border-theme-accent hover:bg-theme-bg3 rounded-[6px] transition-all border border-theme-border bg-theme-bg2 cursor-pointer flex items-center justify-center shrink-0"
+                    className="w-10 h-10 short:w-8 short:h-8 text-[var(--text-dim)] hover:text-[var(--text)] hover:border-theme-accent hover:bg-[var(--bg-3)] rounded-[6px] transition-all border border-[var(--border)] bg-[var(--bg-2)] cursor-pointer flex items-center justify-center shrink-0"
                     aria-label={lang === 'en' ? 'Minimize' : 'Zminimalizuj'}
                   >
-                    <Minimize2 size={15} />
+                    <Minimize2 size={16} />
                   </button>
-                  <span className="tooltip" role="tooltip">
-                    {lang === 'en' ? 'Minimize window' : 'Zminimalizuj okno'}
-                  </span>
-                </div>
 
-                <div className="tooltip-trigger">
                   <button
                     type="button"
                     id="close_blog_modal_btn"
                     onClick={onClose}
-                    className="w-8 h-8 sm:w-9 sm:h-9 land:w-7 land:h-7 short:w-7 short:h-7 text-[var(--text-dim)] hover:text-[#f87171] hover:border-[#f87171] hover:bg-[#f87171]/[0.1] rounded-[6px] transition-all border border-theme-border bg-theme-bg2 cursor-pointer flex items-center justify-center shrink-0"
+                    className="w-10 h-10 short:w-8 short:h-8 text-[var(--text-dim)] hover:text-[#f87171] hover:border-[#f87171] hover:bg-[#f87171]/[0.08] focus-visible:text-[#f87171] focus-visible:border-[#f87171] rounded-[6px] transition-all border border-[var(--border)] bg-[var(--bg-2)] cursor-pointer flex items-center justify-center shrink-0"
                     aria-label={lang === 'en' ? 'Close (Esc)' : 'Zamknij (Esc)'}
                   >
-                    <X size={15} />
+                    <X size={16} />
                   </button>
-                  <span className="tooltip" role="tooltip">
-                    {lang === 'en' ? 'Close (Esc)' : 'Zamknij (Esc)'}
-                  </span>
                 </div>
+              </div>
+
+              {/* Row 2: Date, reading time, and clickable tags (hidden in compact mode) */}
+              <div className="modal__meta flex flex-wrap items-center gap-1.5 sm:gap-2 font-mono text-[11px] text-[var(--text-dim)]">
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] bg-theme-bg2 border border-theme-border text-[var(--text)] font-medium whitespace-nowrap shrink-0 tabular-nums">
+                  <Calendar size={11} className="text-[var(--text-dim)] shrink-0" />
+                  {post.date}
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] bg-theme-bg2 border border-theme-border text-[var(--text-dim)] font-medium whitespace-nowrap shrink-0">
+                  <Clock size={11} className="text-theme-accent shrink-0" />
+                  {readingTime}
+                </span>
+                {post.tags.map(tag => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => onSelectTag?.(tag)}
+                    className="inline-flex items-center gap-1 h-[22px] px-2 rounded-[6px] border border-theme-border bg-theme-bg2 hover:border-theme-accent font-mono text-[11px] font-medium text-[var(--text-dim)] hover:text-[var(--text)] transition-colors cursor-pointer"
+                    title={lang === 'en' ? `Filter blog posts by #${tag}` : `Filtruj wpisy po #${tag}`}
+                  >
+                    <Tag size={10} className="text-theme-accent shrink-0" />
+                    <span>#{tag.toLowerCase()}</span>
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -289,26 +313,10 @@ export default function BlogModal({
               <div 
                 ref={modalBodyRef}
                 onScroll={updateScrollIndicators}
-                className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden modal-scroll-safe px-4 py-4 sm:px-7 sm:py-6 pb-12 sm:pb-16 land:px-4 land:py-2.5 short:px-3.5 short:py-2 bg-theme-bg1 select-text scrollbar-thin scrollbar-thumb-theme-border min-w-0 w-full"
+                className="modal__body modal-scroll-safe px-4 py-4 sm:px-7 sm:py-6 pb-12 sm:pb-16 bg-theme-bg1 select-text scrollbar-thin scrollbar-thumb-theme-border min-w-0 w-full"
               >
-              {/* Clickable Tag Filter Buttons */}
-              <div className="flex flex-wrap gap-1.5 mb-4 sm:mb-5 short:hidden land:hidden desk:flex">
-                {post.tags.map(tag => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => onSelectTag?.(tag)}
-                    className="inline-flex items-center gap-1 h-[24px] px-2 rounded-[6px] border border-theme-border bg-theme-bg2 hover:border-theme-accent font-mono text-[11px] font-medium text-[var(--text-dim)] hover:text-[var(--text)] transition-colors cursor-pointer"
-                    title={lang === 'en' ? `Filter blog posts by #${tag}` : `Filtruj wpisy po #${tag}`}
-                  >
-                    <Tag size={10} className="text-theme-accent shrink-0" />
-                    <span>#{tag.toLowerCase()}</span>
-                  </button>
-                ))}
-              </div>
-
               {/* Main Article Body */}
-              <div className="markdown-body text-[var(--text)]/90 font-sans text-[15px] sm:text-[16px] land:text-[14px] leading-[1.7] max-w-[70ch] space-y-3 sm:space-y-4 land:space-y-2.5 min-w-0 overflow-x-hidden [&>*:first-child]:!mt-0">
+              <div className="markdown-body text-[var(--text)]/90 font-sans text-[15px] sm:text-[16px] land:text-[14px] leading-[1.7] max-w-[70ch] space-y-3 sm:space-y-4 land:space-y-2.5 min-w-0 [&>*:first-child]:!mt-0">
                 <Markdown
                   remarkPlugins={[remarkGfm]}
                   components={{
@@ -328,10 +336,10 @@ export default function BlogModal({
                       <p className="font-sans text-[var(--text)]/90 leading-[1.7] text-[15px] sm:text-[16px] land:text-[14px] max-w-[70ch] mb-4 land:mb-2.5 break-words" {...props} />
                     ),
                     ul: ({ node, ...props }) => (
-                      <ul className="my-3 space-y-1.5 list-disc list-outside pl-5 marker:text-theme-accent text-[15px] sm:text-[16px] land:text-[14px] text-[var(--text)]/90 font-sans leading-[1.7] max-w-[70ch]" {...props} />
+                      <ul className="my-3 space-y-1.5 list-disc list-outside pl-6 marker:text-theme-accent text-[15px] sm:text-[16px] land:text-[14px] text-[var(--text)]/90 font-sans leading-[1.7] max-w-[70ch]" {...props} />
                     ),
                     ol: ({ node, ...props }) => (
-                      <ol className="my-3 space-y-1.5 list-decimal list-outside pl-5 marker:font-mono marker:text-theme-accent text-[15px] sm:text-[16px] land:text-[14px] text-[var(--text)]/90 font-sans leading-[1.7] max-w-[70ch]" {...props} />
+                      <ol className="my-3 space-y-1.5 list-decimal list-outside pl-7 sm:pl-8 marker:font-mono marker:font-semibold marker:text-theme-accent text-[15px] sm:text-[16px] land:text-[14px] text-[var(--text)]/90 font-sans leading-[1.7] max-w-[70ch]" {...props} />
                     ),
                     li: ({ node, ...props }) => (
                       <li className="pl-1 font-sans text-[15px] sm:text-[16px] land:text-[14px] leading-[1.7] break-words text-[var(--text)]/90" {...props} />
@@ -391,11 +399,10 @@ export default function BlogModal({
             </div>
 
             {/* Footer */}
-            <div className="shrink-0 bg-theme-bg1 border-t border-theme-border shadow-[0_-12px_24px_-12px_rgba(2,6,23,0.8)] px-4 sm:px-6 py-2.5 flex land:hidden short:hidden desk:flex items-center justify-between gap-2 text-xs font-mono text-[var(--text-dim)]">
+            <div className="modal__footer modal__footer--hide-compact bg-theme-bg1 border-t border-theme-border shadow-[0_-12px_24px_-12px_rgba(2,6,23,0.8)] px-4 sm:px-6 py-2.5 flex items-center justify-between gap-2 text-xs font-mono text-[var(--text-dim)]">
               <span className="flex items-center gap-1.5 text-[var(--text-dim)] font-semibold shrink-0 truncate">
                 <BookOpen size={13} className="text-theme-accent shrink-0" />
-                <span className="desk:hidden">{post.date}</span>
-                <span className="hidden desk:inline">{lang === 'en' ? 'Tomekdot Journal' : 'Dziennik Tomekdot'}</span>
+                <span>{lang === 'en' ? 'tomekdot Journal' : 'Dziennik Tomekdot'}</span>
               </span>
 
               {onOpenAiTools ? (
@@ -404,7 +411,7 @@ export default function BlogModal({
                     type="button"
                     id="blog_modal_open_ai_diff_btn"
                     onClick={() => onOpenAiTools(post, 'diff')}
-                    className="hidden desk:flex h-8 px-3 bg-transparent hover:border-theme-accent border border-theme-border rounded-[6px] text-[var(--text)] hover:text-theme-accent items-center gap-1.5 text-xs font-mono font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                    className="h-8 px-3 bg-transparent hover:border-theme-accent border border-theme-border rounded-[6px] text-[var(--text)] hover:text-theme-accent flex items-center gap-1.5 text-xs font-mono font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     <GitCompare size={13} className="text-[var(--text-dim)] shrink-0" />
                     <span>v1.0 vs v2.0</span>

@@ -15,8 +15,8 @@ interface ConstellationPreviewProps {
 
 interface GraphNode {
   id: string;
-  x: number; // normalized 0..1 after bounding-box auto-fit
-  y: number; // normalized 0..1 after bounding-box auto-fit
+  lx: number; // fixed logical coordinate X centered near 0
+  ly: number; // fixed logical coordinate Y centered near 0
   type: 'center' | 'post' | 'tag';
   title: string;
   date?: string;
@@ -112,8 +112,8 @@ export default function ConstellationPreview({
     // Build initial radial coordinates centered at (0, 0)
     const rawNodes: Array<{
       id: string;
-      rx: number;
-      ry: number;
+      lx: number;
+      ly: number;
       type: 'center' | 'post' | 'tag';
       title: string;
       date?: string;
@@ -122,22 +122,22 @@ export default function ConstellationPreview({
     // Index 0: Core Center Node
     rawNodes.push({
       id: 'core:constellation',
-      rx: 0,
-      ry: 0,
+      lx: 0,
+      ly: 0,
       type: 'center',
       title: lang === 'en' ? 'Constellation Core' : 'Rdzeń Constellation',
     });
 
-    // Indices 1..posts.length: Posts on balanced inner ellipse
+    // Indices 1..posts.length: Posts on balanced inner circle (fixed logical coordinates)
     const postAngles: number[] = [];
     posts.forEach((post, pIdx) => {
       const angle = (pIdx / Math.max(1, posts.length)) * Math.PI * 2 - Math.PI * 0.35;
       postAngles.push(angle);
-      const radius = 0.44 + (pIdx % 2 === 0 ? 0.04 : -0.04);
+      const radius = 0.46 + (pIdx % 2 === 0 ? 0.04 : -0.04);
       rawNodes.push({
         id: `post:${post.id}`,
-        rx: Math.cos(angle) * radius * 1.15,
-        ry: Math.sin(angle) * radius * 0.9,
+        lx: Math.cos(angle) * radius,
+        ly: Math.sin(angle) * radius,
         type: 'post',
         title: lang === 'en' ? post.titleEn : post.titlePl,
         date: post.date,
@@ -163,13 +163,13 @@ export default function ConstellationPreview({
     indexedTags.forEach((item, sortedIdx) => {
       const uniformAngle = (sortedIdx / Math.max(1, indexedTags.length)) * Math.PI * 2 - Math.PI * 0.85;
       const blendedAngle = uniformAngle + Math.sin(item.preferredAngle - uniformAngle) * 0.16;
-      const radialJitter = 0.84 + (sortedIdx % 3 - 1) * 0.11;
+      const radialJitter = 0.9 + ((sortedIdx % 3) - 1) * 0.1;
       const nodeIdx = rawNodes.length;
       tagNodeIndexMap.set(item.tag, nodeIdx);
       rawNodes.push({
         id: `tag:${item.tag}`,
-        rx: Math.cos(blendedAngle) * radialJitter * 1.24,
-        ry: Math.sin(blendedAngle) * radialJitter * 0.96,
+        lx: Math.cos(blendedAngle) * radialJitter,
+        ly: Math.sin(blendedAngle) * radialJitter,
         type: 'tag',
         title: `#${item.tag}`,
       });
@@ -188,24 +188,26 @@ export default function ConstellationPreview({
       });
     });
 
-    // Compute exact bounding box and auto-fit cleanly into normalized [0, 1] x [0, 1]
+    // Compute exact logical bounding box (symmetric enough to keep core centered)
     let minX = Infinity;
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
     rawNodes.forEach((n) => {
-      if (n.rx < minX) minX = n.rx;
-      if (n.rx > maxX) maxX = n.rx;
-      if (n.ry < minY) minY = n.ry;
-      if (n.ry > maxY) maxY = n.ry;
+      if (n.lx < minX) minX = n.lx;
+      if (n.lx > maxX) maxX = n.lx;
+      if (n.ly < minY) minY = n.ly;
+      if (n.ly > maxY) maxY = n.ly;
     });
-    const spanX = Math.max(0.01, maxX - minX);
-    const spanY = Math.max(0.01, maxY - minY);
+    const bw = Math.max(0.2, maxX - minX);
+    const bh = Math.max(0.2, maxY - minY);
+    const cxLog = (minX + maxX) / 2;
+    const cyLog = (minY + maxY) / 2;
 
     const nodes: GraphNode[] = rawNodes.map((n, i) => ({
       id: n.id,
-      x: (n.rx - minX) / spanX,
-      y: (n.ry - minY) / spanY,
+      lx: n.lx,
+      ly: n.ly,
       type: n.type,
       title: n.title,
       date: n.date,
@@ -218,6 +220,10 @@ export default function ConstellationPreview({
     return {
       nodes,
       links,
+      bw,
+      bh,
+      cxLog,
+      cyLog,
       postsCount: posts.length,
       tagsCount: uniqueTags.length,
     };
@@ -276,21 +282,31 @@ export default function ConstellationPreview({
       };
     };
 
-    const computePos = (n: GraphNode, tSec: number): [number, number] => {
-      const pad = 15;
-      const usableW = Math.max(40, w - pad * 2);
-      const usableH = Math.max(40, h - pad * 2);
+    const getUniformScale = () => {
+      const pad = 22;
+      const availW = Math.max(40, w - pad * 2);
+      const availH = Math.max(40, h - pad * 2);
+      const fitScale = Math.min(availW / graph.bw, availH / graph.bh);
+      const cap = 1.3 * (Math.min(w, h) / 2);
+      return Math.max(12, Math.min(fitScale, cap));
+    };
+
+    const computePos = (n: GraphNode, tSec: number, uniformScale: number): [number, number] => {
       const a = tSec * ((Math.PI * 2) / n.per) + n.ph;
       const dx = reduce ? 0 : Math.cos(a) * n.amp;
       const dy = reduce ? 0 : Math.sin(a * 0.83) * n.amp;
-      return [pad + n.x * usableW + dx, pad + n.y * usableH + dy];
+      return [
+        w / 2 + (n.lx - graph.cxLog) * uniformScale + dx,
+        h / 2 + (n.ly - graph.cyLog) * uniformScale + dy,
+      ];
     };
 
     const draw = (nowMs: number, tSec: number) => {
       if (w <= 0 || h <= 0) return;
       ctx.clearRect(0, 0, w, h);
 
-      const positions = graph.nodes.map((n) => computePos(n, tSec));
+      const s = getUniformScale();
+      const positions = graph.nodes.map((n) => computePos(n, tSec, s));
       const [cx, cy] = positions[0] || [w / 2, h / 2];
 
       const linkedSet = new Set<number>();
@@ -301,11 +317,10 @@ export default function ConstellationPreview({
         });
       }
 
-      // Faint rotating orbital rings around core center (60-90s rotation)
-      const innerRx = Math.max(24, (w - 30) * 0.24);
-      const innerRy = Math.max(20, (h - 30) * 0.25);
-      const outerRx = Math.max(44, (w - 30) * 0.43);
-      const outerRy = Math.max(36, (h - 30) * 0.43);
+      // Faint rotating circular orbital rings around core center (uniform radius, zero axis distortion)
+      const maxRingR = Math.max(24, Math.min(w, h) / 2 - 14);
+      const innerR = Math.min(0.46 * s, maxRingR * 0.56);
+      const outerR = Math.min(0.92 * s, maxRingR);
 
       const rotCW = reduce ? 0 : (tSec / 68) * Math.PI * 2;
       const rotCCW = reduce ? 0 : -(tSec / 86) * Math.PI * 2;
@@ -317,7 +332,7 @@ export default function ConstellationPreview({
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 5]);
       ctx.beginPath();
-      ctx.ellipse(0, 0, innerRx, innerRy, 0, 0, Math.PI * 2);
+      ctx.arc(0, 0, innerR, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
 
@@ -328,7 +343,7 @@ export default function ConstellationPreview({
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 6]);
       ctx.beginPath();
-      ctx.ellipse(0, 0, outerRx, outerRy, 0, 0, Math.PI * 2);
+      ctx.arc(0, 0, outerR, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
 
@@ -476,11 +491,12 @@ export default function ConstellationPreview({
       const rect = canvas.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
+      const s = getUniformScale();
 
       let bestIdx = -1;
       let bestDist = 14;
       graph.nodes.forEach((n, i) => {
-        const [nx, ny] = computePos(n, animSeconds);
+        const [nx, ny] = computePos(n, animSeconds, s);
         const d = Math.hypot(nx - mx, ny - my);
         if (d < bestDist) {
           bestDist = d;
@@ -492,9 +508,8 @@ export default function ConstellationPreview({
         hoverIdx = bestIdx;
         if (bestIdx >= 0) {
           const hit = graph.nodes[bestIdx];
-          const [hx, hy] = computePos(hit, animSeconds);
+          const [hx, hy] = computePos(hit, animSeconds, s);
           canvas.style.cursor = 'pointer';
-          canvas.title = hit.date ? `${hit.title} (${hit.date})` : hit.title;
           setHoveredInfo({
             idx: bestIdx,
             title: hit.title,
@@ -505,7 +520,6 @@ export default function ConstellationPreview({
           });
         } else {
           canvas.style.cursor = 'pointer';
-          canvas.title = '';
           setHoveredInfo(null);
         }
         if (reduce) draw(performance.now(), animSeconds);
@@ -515,7 +529,6 @@ export default function ConstellationPreview({
     const handlePointerLeave = () => {
       if (hoverIdx !== -1) {
         hoverIdx = -1;
-        canvas.title = '';
         setHoveredInfo(null);
         if (reduce) draw(performance.now(), animSeconds);
       }
@@ -614,6 +627,7 @@ export default function ConstellationPreview({
       role="button"
       tabIndex={0}
       id="constellation_live_preview"
+      data-no-tip="true"
       onClick={onOpenGalaxy}
       onKeyDown={handleCardKeyDown}
       onMouseEnter={() => {
@@ -630,7 +644,7 @@ export default function ConstellationPreview({
           ? `Open interactive Constellation Knowledge Graph (${graph.postsCount} posts and ${graph.tagsCount} tags)`
           : `Otwórz interaktywny graf wiedzy Constellation (${graph.postsCount} wpisy i ${graph.tagsCount} tagów)`
       }
-      className="card group relative w-full h-full flex flex-col justify-between text-left border border-theme-border hover:border-[#3b82f6]/60 bg-theme-bg1 hover:bg-theme-bg2/80 p-3.5 sm:p-4 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-10px_rgba(59,130,246,0.22)] cursor-pointer overflow-hidden focus-visible:outline-2 focus-visible:outline-theme-accent focus-visible:outline-offset-2"
+      className="card group relative w-full h-full flex flex-col justify-between text-left border border-theme-border hover:border-[#3b82f6]/60 bg-theme-bg1 hover:bg-theme-bg2/80 p-3.5 sm:p-4 transition-[border-color,background-color,box-shadow] duration-150 hover:shadow-[0_12px_28px_-10px_rgba(59,130,246,0.22)] cursor-pointer overflow-hidden [contain:layout_style] focus-visible:outline-2 focus-visible:outline-theme-accent focus-visible:outline-offset-2"
     >
       {/* Top label row */}
       <div className="flex items-center justify-between gap-2 z-10 w-full shrink-0">
@@ -641,12 +655,12 @@ export default function ConstellationPreview({
           </span>
         </div>
         <span className="text-[11px] font-mono text-[var(--text-dim)] tabular-nums shrink-0">
-          {graph.postsCount}P · {graph.tagsCount}T
+          {graph.postsCount} {lang === 'en' ? (graph.postsCount === 1 ? 'post' : 'posts') : 'wpisów'} · {graph.tagsCount} {lang === 'en' ? (graph.tagsCount === 1 ? 'tag' : 'tags') : 'tagów'}
         </span>
       </div>
 
       {/* Crisp HiDPI Canvas Graph Plot Area */}
-      <div ref={plotRef} className="graph-card__plot flex-1 my-1 flex items-center justify-center">
+      <div ref={plotRef} className="graph-card__plot my-auto flex items-center justify-center overflow-hidden">
         <canvas
           ref={canvasRef}
           role="img"
@@ -659,8 +673,11 @@ export default function ConstellationPreview({
           <div
             role="tooltip"
             style={{
-              left: `${Math.min(82, Math.max(18, (hoveredInfo.x / Math.max(1, plotRef.current?.clientWidth || 240)) * 100))}%`,
-              top: hoveredInfo.y < 60 ? `${hoveredInfo.y + 16}px` : `${Math.max(8, hoveredInfo.y - 38)}px`,
+              left: `${Math.min(80, Math.max(20, (hoveredInfo.x / Math.max(1, plotRef.current?.clientWidth || 240)) * 100))}%`,
+              top: `${Math.min(
+                Math.max(8, (plotRef.current?.clientHeight || 200) - 34),
+                hoveredInfo.y < 60 ? hoveredInfo.y + 16 : Math.max(8, hoveredInfo.y - 38)
+              )}px`,
             }}
             className="pointer-events-none absolute -translate-x-1/2 z-20 max-w-[90%] px-2 py-1 bg-theme-bg0/95 border border-theme-border-strong shadow-lg font-mono text-[11px] text-[var(--text)] whitespace-nowrap truncate"
           >

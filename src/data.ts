@@ -4,6 +4,7 @@
  */
 
 import { CategoryKey, CategorySpec, Repository, BlogPost } from './types';
+import { needsPolishTranslation, resolveRepoPolishDesc } from './lib/repoTranslate';
 
 export const CATEGORIES: Record<CategoryKey, CategorySpec> = {
   ai: {
@@ -988,7 +989,8 @@ export function autoEnrichRepo(repo: Repository): Repository {
   const primaryCat = cat[0] || 'other';
 
   const desc = staticMatch?.desc || repo.desc || '';
-  const descPl = staticMatch?.descPl || repo.descPl || desc;
+  const candidateDescPl = staticMatch?.descPl || repo.descPl || '';
+  const descPl = resolveRepoPolishDesc({ name: repo.name, desc, descPl: candidateDescPl });
 
   // Known generic feature strings that should be purged if present in cache or legacy entries
   const GENERIC_FEATURE_PATTERNS = [
@@ -1052,7 +1054,11 @@ export function autoEnrichRepo(repo: Repository): Repository {
   };
 
   const longDescEn = sanitizeOverview(staticMatch?.longDescEn) || sanitizeOverview(repo.longDescEn) || desc;
-  const longDescPl = sanitizeOverview(staticMatch?.longDescPl) || sanitizeOverview(repo.longDescPl) || descPl || desc;
+  const sanitizedRawLongPl = sanitizeOverview(staticMatch?.longDescPl) || sanitizeOverview(repo.longDescPl);
+  const longDescPl =
+    sanitizedRawLongPl && !needsPolishTranslation(desc, sanitizedRawLongPl)
+      ? sanitizedRawLongPl
+      : (descPl || desc);
 
   const codeSnippet = staticMatch?.codeSnippet || repo.codeSnippet || generateRepoSnippet(repo.name, cat, repo.lang);
 
@@ -2434,7 +2440,7 @@ print(f"Total system failures: {errors.count()}")`
   {
     name: "tomekdot",
     desc: "README.md page",
-    descPl: "README.md page",
+    descPl: "Strona profilowa README.md na GitHub.",
     lang: "",
     cat: [
       "other"
@@ -2451,7 +2457,7 @@ print(f"Total system failures: {errors.count()}")`
   {
     name: "KUL-2024-PP-II",
     desc: "Gradle/Java project for Programming Project II at KUL, 2024.",
-    descPl: "Gradle/Java project for Programming Project II at KUL, 2024.",
+    descPl: "Projekt Gradle/Java na przedmiot Projekt Programistyczny II na KUL (2024).",
     lang: "",
     cat: [
       "kul"
@@ -2467,7 +2473,7 @@ print(f"Total system failures: {errors.count()}")`
   {
     name: "KUL-2024-AWSJ-Fizz",
     desc: "Gradle Kotlin DSL project for AWSJ course at KUL, 2024. FizzBuzz exercise.",
-    descPl: "Gradle Kotlin DSL project for AWSJ course at KUL, 2024. FizzBuzz exercise.",
+    descPl: "Projekt Gradle Kotlin DSL na przedmiot AWSJ na KUL (2024) — zadanie FizzBuzz.",
     lang: "Java",
     cat: [
       "kul"
@@ -2483,7 +2489,7 @@ print(f"Total system failures: {errors.count()}")`
   {
     name: "KUL-2024-AWSJ-Project",
     desc: "Gradle/Java project for AWSJ course at KUL, 2024.",
-    descPl: "Gradle/Java project for AWSJ course at KUL, 2024.",
+    descPl: "Projekt Gradle/Java na przedmiot AWSJ na KUL (2024).",
     lang: "Java",
     cat: [
       "kul"
@@ -2499,7 +2505,7 @@ print(f"Total system failures: {errors.count()}")`
   {
     name: "KUL-2025-Python",
     desc: "Python programming course exercises at KUL, 2025.",
-    descPl: "Python programming course exercises at KUL, 2025.",
+    descPl: "Ćwiczenia z kursu programowania w Pythonie na KUL (2025).",
     lang: "Python",
     cat: [
       "kul"
@@ -2515,7 +2521,7 @@ print(f"Total system failures: {errors.count()}")`
   {
     name: "KUL-2024-AWSJ-Maven",
     desc: "Java/Maven project for AWSJ course at KUL, 2024.",
-    descPl: "Java/Maven project for AWSJ course at KUL, 2024.",
+    descPl: "Projekt Java/Maven na przedmiot AWSJ na KUL (2024).",
     lang: "Java",
     cat: [
       "kul"
@@ -2531,7 +2537,7 @@ print(f"Total system failures: {errors.count()}")`
   {
     name: "KUL-2025-R",
     desc: "Data Analysis in R — KUL 2025 course labs and projects. R scripts, data processing, visualization, and Python vs R ML comparison.",
-    descPl: "Data Analysis in R — KUL 2025 course labs and projects. R scripts, data processing, visualization, and Python vs R ML comparison.",
+    descPl: "Analiza danych w R — laboratoria i projekty na KUL (2025). Skrypty R, przetwarzanie danych, wizualizacja oraz porównanie ML w Pythonie i R.",
     lang: "HTML",
     cat: [
       "kul"
@@ -2583,7 +2589,7 @@ print(f"Total system failures: {errors.count()}")`
   {
     name: "DjangoMusicTracker",
     desc: "Django-based music tracker web application — Python, HTML, CSS.",
-    descPl: "Django-based music tracker web application — Python, HTML, CSS.",
+    descPl: "Aplikacja webowa do śledzenia muzyki stworzona w Django — Python, HTML, CSS.",
     lang: "Python",
     cat: [
       "other"
@@ -2599,7 +2605,7 @@ print(f"Total system failures: {errors.count()}")`
   {
     name: "TMMapGen",
     desc: "Personal TrackMania map generator. Generates playable .Map.gbx files.",
-    descPl: "Personal TrackMania map generator. Generates playable .Map.gbx files.",
+    descPl: "Osobisty generator map do TrackManii. Generuje grywalne pliki .Map.gbx.",
     lang: "Python",
     cat: [
       "trackmania"
@@ -2615,7 +2621,7 @@ print(f"Total system failures: {errors.count()}")`
   {
     name: "ContextAwareMusicRecommendationSystem",
     desc: "Context-Aware Music Recommendation System — RYM dataset, Apriori algorithm, weighted engine.",
-    descPl: "Context-Aware Music Recommendation System — RYM dataset, Apriori algorithm, weighted engine.",
+    descPl: "Kontekstowy system rekomendacji muzycznych — zbiór danych RYM, algorytm Apriori, silnik ważony.",
     lang: "TeX",
     cat: [
       "ai"

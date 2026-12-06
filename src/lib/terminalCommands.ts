@@ -42,6 +42,7 @@ export interface TerminalContext {
   lang: 'en' | 'pl';
   onSelectCategory: (cat: string) => void;
   onOpenRepo?: (repo: Repository) => void;
+  onOpenLocalEnv?: () => void;
   setHistory: React.Dispatch<React.SetStateAction<CommandOutput[]>>;
   addOutput: (text: string, type?: CommandType) => void;
   pomodoroState: PomodoroState | null;
@@ -76,7 +77,8 @@ export const TERMINAL_I18N = {
     helpPyplanet: "  pyplanet-simulate     - Compiles and runs a simulated PyPlanet plugin log",
     helpGit: "  git <cmd> [args]      - Git tools: status, remote, log, clone <repo>, search <query>, open <repo>",
     helpAi: "  ai <prompt|explain>   - Ask AI about repositories, architecture or plugins (Esc / Ctrl+C to cancel)",
-    helpAiKey: "  ai key <set|clear|status> - Configure private Gemini API key or local LLM engine",
+    helpAiKey: "  ai key <set|clear|status> - Configure Gemini, Claude, or local LLM engine",
+    helpEnv: "  env / keys            - View or open AI key & model configurator",
     helpDecide: "  decide <query>        - Calibrated zero-token routing & scoring (Gemini Decision 1)",
     helpClear: "  clear                 - Clears terminal output logs",
     
@@ -139,12 +141,12 @@ export const TERMINAL_I18N = {
     
     aiUsage: "Usage: ai <question | explain <repo-name> | key <set <key> | clear | status>>",
     aiUsageExample: "Example: ai explain pyplanet-clan-spirits  OR  ai What technologies does tomekdot use?",
-    aiUsageKey: "API Key: ai key set AIzaSy... (Google Gemini) or local PC endpoint",
+    aiUsageKey: "API Key: ai key set AIzaSy... (Gemini), sk-ant-... (Claude), or local PC endpoint",
     aiKeySaved: (provider: string) => `✅ ${provider} API key detected and saved strictly to your browser's local storage. Never stored on server.`,
     aiKeyCleared: "🗑️ Custom AI API key cleared from browser storage.",
     aiKeyStatusActive: (provider: string, model: string) => `[AI KEY STATUS]: 🟢 Custom key active: ${provider} (${model})`,
-    aiKeyStatusDefault: "[AI KEY STATUS]: 🔵 Using Google Gemini / local engine mode",
-    aiKeyCommands: "Commands: 'ai key set <API_KEY>' or 'ai key clear' (Google Gemini AI Studio & Local PC Engines)",
+    aiKeyStatusDefault: "[AI KEY STATUS]: 🔵 Using Google Gemini / Anthropic Claude / local engine mode",
+    aiKeyCommands: "Commands: 'ai key set <API_KEY>' or 'ai key clear' (Gemini, Claude sk-ant-..., & Local PC Engines)",
     aiInit: (provider: string, contextName: string) => `[AI-AGENT] >> Initializing AI query (${provider}) with context: ${contextName}... (Press Esc or Ctrl+C to cancel)`,
     aiThinking: "⏳ [AI-AGENT] Analyzing architecture and generating reply...",
     aiCancelled: "⚡ [AI-AGENT] Query cancelled by user.",
@@ -169,7 +171,8 @@ export const TERMINAL_I18N = {
     helpPyplanet: "  pyplanet-simulate     - Symuluje kompilację i start modułu PyPlanet",
     helpGit: "  git <cmd> [args]      - Narzędzia Git: status, remote, log, clone <repo>, search <fraza>, open <repo>",
     helpAi: "  ai <pytanie|explain>  - Zapytaj AI o repozytorium, architekturę lub wtyczki (Esc / Ctrl+C aby anulować)",
-    helpAiKey: "  ai key <set|clear|status> - Konfiguracja prywatnego klucza Gemini lub silnika lokalnego",
+    helpAiKey: "  ai key <set|clear|status> - Konfiguracja klucza Gemini, Claude lub silnika lokalnego",
+    helpEnv: "  env / keys            - Podgląd i konfigurator klucza AI oraz modelu",
     helpDecide: "  decide <pytanie>      - Kalibrowany routing i ocena bez tokenów wyj. (Gemini Decision 1)",
     helpClear: "  clear                 - Czyści logi konsoli",
     
@@ -232,12 +235,12 @@ export const TERMINAL_I18N = {
     
     aiUsage: "Sposób użycia: ai <pytanie | explain <nazwa-repo> | key <set <klucz> | clear | status>>",
     aiUsageExample: "Przykład: ai explain pyplanet-clan-spirits  LUB  ai Jakie technologie stosuje tomekdot?",
-    aiUsageKey: "Klucz API: ai key set AIzaSy... (Google Gemini) lub silnik lokalny PC",
+    aiUsageKey: "Klucz API: ai key set AIzaSy... (Gemini), sk-ant-... (Claude) lub silnik lokalny PC",
     aiKeySaved: (provider: string) => `✅ Wykryto dostawcę: ${provider}. Klucz API zapisany wyłącznie w pamięci Twojej przeglądarki.`,
     aiKeyCleared: "🗑️ Twój klucz API został usunięty z pamięci przeglądarki.",
     aiKeyStatusActive: (provider: string, model: string) => `[STATUS KLUCZA AI]: 🟢 Własny klucz aktywny: ${provider} (${model})`,
-    aiKeyStatusDefault: "[STATUS KLUCZA AI]: 🔵 Używasz Google Gemini / trybu lokalnego",
-    aiKeyCommands: "Komendy: 'ai key set <TWÓJ_KLUCZ>' lub 'ai key clear' (Google Gemini AI Studio i Silniki Lokalne PC)",
+    aiKeyStatusDefault: "[STATUS KLUCZA AI]: 🔵 Używasz trybu Google Gemini / Anthropic Claude / lokalnego",
+    aiKeyCommands: "Komendy: 'ai key set <TWÓJ_KLUCZ>' lub 'ai key clear' (Gemini, Claude sk-ant-... i Silniki Lokalne)",
     aiInit: (provider: string, contextName: string) => `[AI-AGENT] >> Inicjowanie zapytania AI (${provider}) z kontekstem: ${contextName}... (Wciśnij Esc lub Ctrl+C, aby przerwać)`,
     aiThinking: "⏳ [AI-AGENT] Analiza architektury i generowanie odpowiedzi...",
     aiCancelled: "⚡ [AI-AGENT] Zapytanie zostało anulowane przez użytkownika.",
@@ -358,7 +361,7 @@ export function getTabCompletion(currentVal: string, repos: Repository[]): strin
   if (rawParts.length === 1) {
     const commands = [
       'help', 'about', 'bio', 'cat', 'ls', 'list', 'filter', 
-      'pomodoro', 'pyplanet-simulate', 'git', 'ai', 'decide', 'route', 'open', 'clear'
+      'pomodoro', 'pyplanet-simulate', 'git', 'ai', 'env', 'keys', 'decide', 'route', 'open', 'clear'
     ];
     const match = commands.find(c => c.startsWith(currentWordLower) && c !== currentWordLower);
     if (match) return match + ' ';
@@ -440,6 +443,7 @@ export async function executeTerminalCommand(rawInput: string, ctx: TerminalCont
       ctx.addOutput(t.helpGit);
       ctx.addOutput(t.helpAi);
       ctx.addOutput(t.helpAiKey);
+      ctx.addOutput(t.helpEnv);
       ctx.addOutput(t.helpDecide);
       ctx.addOutput(t.helpClear);
       break;
@@ -652,6 +656,47 @@ export async function executeTerminalCommand(rawInput: string, ctx: TerminalCont
       return;
     }
 
+    case 'env':
+    case 'keys': {
+      if (subAction === 'open' || subAction === 'edit' || subAction === 'add' || (primary === 'keys' && !subAction)) {
+        if (ctx.onOpenLocalEnv) {
+          ctx.onOpenLocalEnv();
+          ctx.addOutput(
+            ctx.lang === 'en'
+              ? 'Opening Connect AI key configurator...'
+              : 'Otwieranie konfiguratora klucza AI...',
+            'success'
+          );
+          break;
+        }
+      }
+
+      const key = getLocalAIKey();
+      const prov = getLocalAIProvider();
+      const model = getLocalAIModel();
+      const baseUrl = getLocalAIBaseUrl();
+      const masked = key ? `•••${key.slice(-4)}` : (ctx.lang === 'en' ? '(not set)' : '(brak)');
+      const providerLabel = prov === 'claude' ? 'Anthropic Claude' : prov === 'ollama' ? 'Ollama' : prov === 'lmstudio' ? 'LM Studio' : prov === 'custom' ? 'Local / Custom' : 'Google Gemini';
+      const gh = typeof window !== 'undefined' ? window.localStorage.getItem('github_personal_token') || '' : '';
+
+      ctx.addOutput(
+        ctx.lang === 'en' ? '[AI KEY & CONNECTION STATUS (Local only)]:' : '[KLUCZ AI I KONFIGURACJA (Tylko lokalnie)]:',
+        'comment'
+      );
+      ctx.addOutput(`  Provider : ${providerLabel}`, 'comment');
+      ctx.addOutput(`  Key      : ${masked}`, key ? 'success' : 'comment');
+      ctx.addOutput(`  Model    : ${model || '-'}`, model ? 'success' : 'comment');
+      if (baseUrl) ctx.addOutput(`  Endpoint : ${baseUrl}`, 'success');
+      ctx.addOutput(`  GitHub   : ${gh ? `•••${gh.slice(-4)}` : '-'}`, gh ? 'success' : 'comment');
+      ctx.addOutput(
+        ctx.lang === 'en'
+          ? 'Keys stay in session RAM by default unless "Remember on this device" is enabled. Run "env open" to edit.'
+          : 'Klucze pozostają domyślnie w pamięci sesji, chyba że włączysz zapamiętywanie na urządzeniu. Wpisz "env open", aby edytować.',
+        'comment'
+      );
+      break;
+    }
+
     case 'ai': {
       const query = rawParts.slice(1).join(' ').trim();
       if (!query) {
@@ -668,27 +713,41 @@ export async function executeTerminalCommand(rawInput: string, ctx: TerminalCont
           const newKey = rawParts.slice(3).join(' ').trim();
           const detected = detectAIProvider(newKey);
           
-          // PRESERVE existing model and base URL without clobbering!
           const existingModel = getLocalAIModel();
           const existingBaseUrl = getLocalAIBaseUrl();
           const existingProvider = getLocalAIProvider();
 
+          const targetProvider =
+            detected.id !== 'unknown' && detected.id !== existingProvider
+              ? detected.id
+              : existingProvider && existingProvider !== 'unknown'
+                ? existingProvider
+                : detected.id;
+          const provInfo = PROVIDERS_CONFIG[targetProvider] || detected;
+          const keepExistingModel =
+            existingModel &&
+            (provInfo.id === 'custom' || provInfo.availableModels.some((m) => m.id === existingModel));
+
           setLocalAIKey(
-            newKey, 
-            false, 
-            existingModel || detected.defaultModel, 
-            (existingProvider && existingProvider !== 'unknown') ? existingProvider : detected.id,
-            existingBaseUrl
+            newKey,
+            false,
+            keepExistingModel ? existingModel : provInfo.defaultModel,
+            targetProvider,
+            detected.id !== existingProvider && !detected.isLocal ? '' : existingBaseUrl
           );
 
-          ctx.addOutput(t.aiKeySaved(ctx.lang === 'en' ? detected.nameEn : detected.namePl), 'success');
+          ctx.addOutput(t.aiKeySaved(ctx.lang === 'en' ? provInfo.nameEn : provInfo.namePl), 'success');
         } else if (keySub === 'clear' || keySub === 'remove' || keySub === 'delete') {
           clearLocalAIKey();
           ctx.addOutput(t.aiKeyCleared, 'comment');
         } else {
           const localKey = getLocalAIKey();
-          if (localKey) {
-            const provider = detectAIProvider(localKey);
+          const savedProvId = getLocalAIProvider();
+          if (localKey || (savedProvId && savedProvId !== 'unknown')) {
+            const provider =
+              savedProvId && savedProvId !== 'unknown' && PROVIDERS_CONFIG[savedProvId]
+                ? PROVIDERS_CONFIG[savedProvId]
+                : detectAIProvider(localKey);
             const model = getLocalAIModel() || provider.defaultModel;
             ctx.addOutput(t.aiKeyStatusActive(ctx.lang === 'en' ? provider.nameEn : provider.namePl, model), 'success');
           } else {

@@ -16,6 +16,7 @@ import {
   BarChart3,
   Globe,
   CornerDownLeft,
+  KeyRound,
   X,
 } from 'lucide-react';
 import { Repository, BlogPost } from '../types';
@@ -38,6 +39,7 @@ interface CommandPaletteProps {
   onOpenTerminal: () => void;
   onToggleLang: () => void;
   onOpenTokenAdmin?: () => void;
+  onOpenLocalEnv?: () => void;
 }
 
 interface PaletteItem {
@@ -67,6 +69,7 @@ export default function CommandPalette({
   onOpenTerminal,
   onToggleLang,
   onOpenTokenAdmin,
+  onOpenLocalEnv,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -172,6 +175,27 @@ export default function CommandPalette({
           onClose();
         },
       },
+      ...(onOpenLocalEnv
+        ? [
+            {
+              id: 'act:local-env',
+              group: 'action' as const,
+              title:
+                lang === 'en'
+                  ? 'Connect your AI key & model'
+                  : 'Połącz swój klucz AI i model',
+              subtitle:
+                lang === 'en'
+                  ? 'Google Gemini, Anthropic Claude or Local · Local only'
+                  : 'Google Gemini, Anthropic Claude lub lokalny · Tylko lokalnie',
+              keywords: 'api key gemini claude ollama local model connect config',
+              onSelect: () => {
+                onClose();
+                onOpenLocalEnv();
+              },
+            },
+          ]
+        : []),
       ...(onOpenTokenAdmin
         ? [
             {
@@ -245,6 +269,8 @@ export default function CommandPalette({
     onSelectRepo,
     onSelectPost,
     onSelectBlogTag,
+    onOpenTokenAdmin,
+    onOpenLocalEnv,
   ]);
 
   const filteredItems = useMemo(() => {
@@ -291,7 +317,7 @@ export default function CommandPalette({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
           onClick={onClose}
-          className="fixed inset-0 z-[1000] bg-[rgba(5,10,25,0.75)] backdrop-blur-sm flex items-start justify-center pt-[10vh] px-3 sm:px-6"
+          className="fixed inset-0 z-[1000] bg-[rgba(5,10,25,0.75)] backdrop-blur-sm flex items-start justify-center pt-[clamp(12px,10dvh,88px)] pb-[max(12px,env(safe-area-inset-bottom,0px))] px-[max(12px,env(safe-area-inset-left,0px))] overscroll-contain"
         >
           <motion.div
             ref={dialogRef}
@@ -305,7 +331,7 @@ export default function CommandPalette({
             transition={{ duration: 0.18 }}
             onClick={(e) => e.stopPropagation()}
             onKeyDown={handleKeyDown}
-            className="w-full max-w-xl bg-theme-bg1 border border-theme-border-strong shadow-2xl overflow-hidden flex flex-col max-h-[75vh]"
+            className="w-full max-w-xl bg-theme-bg1 border border-theme-border-strong rounded-[12px] shadow-2xl overflow-hidden flex flex-col max-h-[min(75dvh,calc(100dvh-2*var(--modal-gap)))] min-h-0"
           >
             {/* Search Input Header */}
             <div className="flex items-center gap-3 px-4 py-3 border-b border-theme-border bg-theme-bg2">
@@ -322,15 +348,15 @@ export default function CommandPalette({
                     : 'Szukaj repozytoriów, wpisów, tagów lub poleceń...'
                 }
                 aria-label={lang === 'en' ? 'Search command palette' : 'Przeszukaj paletę poleceń'}
-                className="w-full bg-transparent text-sm font-sans text-[var(--text)] placeholder-[var(--text-dim)]/75 focus:outline-none"
+                className="w-full bg-transparent text-sm font-sans text-[var(--text)] placeholder:text-[var(--text-dim)] focus:outline-none"
               />
               <button
                 type="button"
                 onClick={onClose}
-                aria-label={lang === 'en' ? 'Close command palette' : 'Zamknij paletę poleceń'}
-                className="p-1.5 text-[var(--text-dim)] hover:text-white border border-transparent hover:border-theme-border-strong transition-colors cursor-pointer"
+                aria-label={lang === 'en' ? 'Close (Esc)' : 'Zamknij (Esc)'}
+                className="w-10 h-10 flex items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--bg-2)] text-[var(--text-dim)] hover:text-[#f87171] hover:border-[#f87171] hover:bg-[#f87171]/[0.08] focus-visible:text-[#f87171] focus-visible:border-[#f87171] transition-colors cursor-pointer shrink-0"
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
 
@@ -369,6 +395,8 @@ export default function CommandPalette({
                             <Sparkles size={15} className="text-[#c084fc]" />
                           ) : item.id === 'act:lang' ? (
                             <Globe size={15} className="text-[var(--text-dim)]" />
+                          ) : item.id === 'act:local-env' ? (
+                            <KeyRound size={15} className="text-[#34d399]" />
                           ) : (
                             <BarChart3 size={15} className="text-[var(--text-dim)]" />
                           )}

@@ -216,7 +216,7 @@ export default function DeveloperStatsModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.12 }}
-          className="modal-portal-viewport z-50 flex items-center justify-center p-2 short:p-1 overflow-hidden overscroll-contain"
+          className="modal-overlay z-50"
         >
           {/* Backdrop */}
           <div
@@ -237,17 +237,20 @@ export default function DeveloperStatsModal({
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.97 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 bg-theme-bg1 border border-theme-border w-[95vw] sm:w-[90vw] md:w-[85vw] max-w-3xl lg:max-w-4xl land:w-[92vw] land:max-w-4xl short:w-[92vw] short:max-w-4xl h-[86dvh] max-h-[min(760px,calc(100dvh-1rem))] land:h-[calc(100dvh-1rem)] land:max-h-[calc(100dvh-1rem)] short:h-[calc(100dvh-1rem)] short:max-h-[calc(100dvh-1rem)] rounded-[12px] shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)] flex flex-col overflow-hidden my-auto min-w-0 font-mono text-xs select-text"
+            className="modal-window modal-window--md bg-theme-bg1 border border-theme-border shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)] font-mono text-xs select-text"
           >
           {/* 1. Modal Top Header */}
-          <div className="shrink-0 px-3.5 sm:px-6 pt-4 sm:pt-5 pb-3.5 land:py-2 desk:pt-5 desk:pb-3.5 border-b border-theme-border bg-theme-bg1 modal-header-glow shadow-[0_12px_24px_-12px_rgba(2,6,23,0.8)] relative z-20 flex items-center justify-between gap-2 min-w-0">
+          <div className="modal__header px-3.5 sm:px-6 pt-3.5 sm:pt-4 pb-3 border-b border-theme-border bg-theme-bg1 modal-header-glow shadow-[0_12px_24px_-12px_rgba(2,6,23,0.8)] relative z-20 flex items-center justify-between gap-2 min-w-0">
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
               <div className="w-7 h-7 rounded-[6px] bg-theme-bg2 border border-theme-border text-theme-accent flex items-center justify-center shrink-0">
                 <Activity size={15} />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 min-w-0">
-                  <h2 className="text-[var(--text)] font-mono font-bold text-xs sm:text-sm desk:text-lg uppercase tracking-wider truncate">
+                  <h2
+                    title={lang === 'en' ? 'Developer Stats & Changelog' : 'Statystyki Twórcy & Dziennik'}
+                    className="text-[var(--text)] font-mono font-bold text-xs sm:text-sm desk:text-lg uppercase tracking-wider truncate"
+                  >
                     <span className="sm:hidden">{lang === 'en' ? 'DEV STATS & LOGS' : 'STATYSTYKI I LOGI'}</span>
                     <span className="hidden sm:inline">{lang === 'en' ? 'Developer Stats & Changelog' : 'Statystyki Twórcy & Dziennik'}</span>
                   </h2>
@@ -255,7 +258,7 @@ export default function DeveloperStatsModal({
                     · @tomekdot
                   </span>
                 </div>
-                <p className="text-[11px] font-mono text-[var(--text-dim)] hidden desk:block truncate">
+                <p className="modal__subtitle text-[11px] font-mono text-[var(--text-dim)] truncate mt-0.5">
                   {lang === 'en'
                     ? 'Trackmania Plugins, PyPlanet Controllers, AI Agents & Code Changelog'
                     : 'Wtyczki Trackmania, Kontrolery PyPlanet, Agenci AI i Historia Zmian'}
@@ -263,29 +266,24 @@ export default function DeveloperStatsModal({
               </div>
             </div>
 
-            <div className="tooltip-trigger shrink-0">
-              <button
-                type="button"
-                id="close_stats_modal_btn"
-                onClick={onClose}
-                className="w-9 h-9 land:w-8 land:h-8 text-[var(--text-dim)] hover:text-[#f87171] hover:border-[#f87171] hover:bg-[#f87171]/[0.08] rounded-[6px] transition-all border border-theme-border bg-theme-bg2 shrink-0 cursor-pointer flex items-center justify-center touch-manipulation"
-                aria-label={lang === 'en' ? 'Close modal (Esc)' : 'Zamknij okno (Esc)'}
-              >
-                <X size={16} />
-              </button>
-              <span className="tooltip" role="tooltip">
-                {lang === 'en' ? 'Close (Esc)' : 'Zamknij (Esc)'}
-              </span>
-            </div>
+            <button
+              type="button"
+              id="close_stats_modal_btn"
+              onClick={onClose}
+              className="w-10 h-10 short:w-8 short:h-8 text-[var(--text-dim)] hover:text-[#f87171] hover:border-[#f87171] hover:bg-[#f87171]/[0.08] focus-visible:text-[#f87171] focus-visible:border-[#f87171] rounded-[6px] transition-all border border-[var(--border)] bg-[var(--bg-2)] shrink-0 cursor-pointer flex items-center justify-center touch-manipulation"
+              aria-label={lang === 'en' ? 'Close (Esc)' : 'Zamknij (Esc)'}
+            >
+              <X size={16} />
+            </button>
           </div>
 
           {/* 2. Navigation Tabs - Fixed 3-column grid */}
-          <div className="shrink-0 grid grid-cols-3 border-b border-theme-border font-mono bg-theme-bg1">
+          <div className="modal__tabs grid grid-cols-3 border-b border-theme-border font-mono bg-theme-bg1">
             <button
               type="button"
               id="stats_tab_new_plugins"
               onClick={() => setActiveTab('new_plugins')}
-              className={`min-w-0 h-11 land:h-9 desk:h-10 xl:h-12 px-1.5 xl:px-4 flex items-center justify-center gap-1.5 border-b-2 text-[11px] xl:text-xs font-bold uppercase transition-all cursor-pointer touch-manipulation ${
+              className={`min-w-0 h-11 desk:h-10 xl:h-12 short:h-9 px-1.5 xl:px-4 flex items-center justify-center gap-1.5 border-b-2 text-[11px] xl:text-xs font-bold uppercase transition-all cursor-pointer touch-manipulation ${
                 activeTab === 'new_plugins'
                   ? 'border-theme-accent text-theme-accent bg-theme-accent/[0.08]'
                   : 'border-transparent text-[var(--text-dim)] hover:text-white'
@@ -300,7 +298,7 @@ export default function DeveloperStatsModal({
               type="button"
               id="stats_tab_recent_activity"
               onClick={() => setActiveTab('recent_activity')}
-              className={`min-w-0 h-11 land:h-9 desk:h-10 xl:h-12 px-1.5 xl:px-4 flex items-center justify-center gap-1.5 border-b-2 text-[11px] xl:text-xs font-bold uppercase transition-all cursor-pointer touch-manipulation ${
+              className={`min-w-0 h-11 desk:h-10 xl:h-12 short:h-9 px-1.5 xl:px-4 flex items-center justify-center gap-1.5 border-b-2 text-[11px] xl:text-xs font-bold uppercase transition-all cursor-pointer touch-manipulation ${
                 activeTab === 'recent_activity'
                   ? 'border-theme-accent text-theme-accent bg-theme-accent/[0.08]'
                   : 'border-transparent text-[var(--text-dim)] hover:text-white'
@@ -315,7 +313,7 @@ export default function DeveloperStatsModal({
               type="button"
               id="stats_tab_breakdown"
               onClick={() => setActiveTab('breakdown')}
-              className={`min-w-0 h-11 land:h-9 desk:h-10 xl:h-12 px-1.5 xl:px-4 flex items-center justify-center gap-1.5 border-b-2 text-[11px] xl:text-xs font-bold uppercase transition-all cursor-pointer touch-manipulation ${
+              className={`min-w-0 h-11 desk:h-10 xl:h-12 short:h-9 px-1.5 xl:px-4 flex items-center justify-center gap-1.5 border-b-2 text-[11px] xl:text-xs font-bold uppercase transition-all cursor-pointer touch-manipulation ${
                 activeTab === 'breakdown'
                   ? 'border-theme-accent text-theme-accent bg-theme-accent/[0.08]'
                   : 'border-transparent text-[var(--text-dim)] hover:text-white'
@@ -332,7 +330,7 @@ export default function DeveloperStatsModal({
             <div 
               ref={modalBodyRef}
               onScroll={syncBottomFade}
-              className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden modal-scroll-safe p-3 sm:p-5 land:p-2.5 space-y-3 land:space-y-2 bg-theme-bg1 min-w-0 w-full scrollbar-thin scrollbar-thumb-theme-border"
+              className="modal__body modal-scroll-safe p-3 sm:p-5 land:p-2.5 space-y-3 land:space-y-2 bg-theme-bg1 min-w-0 w-full scrollbar-thin scrollbar-thumb-theme-border"
             >
             {activeTab === 'new_plugins' && (
               <div className="space-y-3 sm:space-y-4 land:space-y-2">
@@ -841,8 +839,8 @@ export default function DeveloperStatsModal({
             />
           </div>
 
-          {/* 5. Footer Block: hidden on mobile portrait & landscape so scrolling content gets full vertical viewport */}
-          <div className="hidden desk:flex shrink-0 border-t border-theme-border px-6 py-2.5 items-center justify-between gap-2 bg-theme-bg1 shadow-[0_-12px_24px_-12px_rgba(2,6,23,0.8)] min-w-0 font-mono text-xs">
+          {/* 5. Footer Block: hidden on compact viewports so scrolling content gets full vertical viewport */}
+          <div className="modal__footer modal__footer--hide-compact flex border-t border-theme-border px-6 py-2.5 items-center justify-between gap-2 bg-theme-bg1 shadow-[0_-12px_24px_-12px_rgba(2,6,23,0.8)] min-w-0 font-mono text-xs">
             <span className="flex items-center gap-1.5 text-theme-accent font-bold min-w-0 flex-1 truncate">
               <Activity size={14} className="shrink-0" />
               <span className="truncate">{lang === 'en' ? 'TOMEKDOT DEVELOPER HUB' : 'CENTRUM TWÓRCY TOMEKDOT'}</span>

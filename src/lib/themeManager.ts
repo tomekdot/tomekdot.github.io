@@ -94,10 +94,19 @@ export function auditThemeContrast(): void {
 
   (Object.entries(THEMES) as Array<[ResolvedThemeName, ThemeSpec]>).forEach(([name, th]) => {
     const baseBgL = Math.min(24, th.bg[2]);
+    const isBright = name === 'day' || name === 'morning';
+    const offsets: Array<[string, number]> = isBright
+      ? [
+          ['--bg-0', 0],
+          ['--bg-1', 3],
+          ['--bg-2', 0],
+          ['--bg-3', 5],
+        ]
+      : surfaceOffsets;
     const textHsl: [number, number, number] = [214, 100, th.text];
     const dimHsl: [number, number, number] = [214, 45, th.dim];
 
-    surfaceOffsets.forEach(([surfaceName, offset]) => {
+    offsets.forEach(([surfaceName, offset]) => {
       const bgHsl: [number, number, number] = [th.bg[0], th.bg[1], baseBgL + offset];
       const textCr = contrastRatio(textHsl, bgHsl);
       const dimCr = contrastRatio(dimHsl, bgHsl);
