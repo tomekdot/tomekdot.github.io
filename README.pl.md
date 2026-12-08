@@ -1,77 +1,92 @@
-<div align="center">
+# tomekdot — Interaktywne Portfolio Deweloperskie
 
-# 🌌 tomekdot
+[![Build & Deploy](https://github.com/tomekdot/tomekdot.github.io/actions/workflows/deploy.yml/badge.svg)](https://github.com/tomekdot/tomekdot.github.io/actions/workflows/deploy.yml)
+![React 19](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=white)
+![TypeScript 6](https://img.shields.io/badge/TypeScript-6-3178c6?logo=typescript&logoColor=white)
+![Vite 8](https://img.shields.io/badge/Vite-8-646cff?logo=vite&logoColor=white)
+![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06b6d4?logo=tailwindcss&logoColor=white)
 
-**Interaktywne portfolio na GitHubie i dziennik techniczny**
+Interaktywne, dwujęzyczne (`EN` / `PL`) portfolio deweloperskie prezentujące otwarte wtyczki do Trackmanii (**Openplanet** / **PyPlanet**), umiejętności autonomicznych agentów AI, pełnostakowe narzędzia webowe w TypeScript oraz inżynierskie artykuły z dziennika deweloperskiego.
 
-Pluginy Trackmania, agentowe systemy AI i projekty akademickie, zbudowane w React + Vite.
-
-[**🚀 Zobacz demo →**](https://tomekdot.github.io/) · [English](README.md)
-
-![React](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript&logoColor=white)
-![Vite](https://img.shields.io/badge/Vite-6-646cff?logo=vite&logoColor=white)
-![Tailwind](https://img.shields.io/badge/Tailwind-4-38bdf8?logo=tailwindcss&logoColor=white)
-![License](https://img.shields.io/badge/license-MIT-green)
-
-</div>
+**Strona na żywo:** [https://tomekdot.github.io/](https://tomekdot.github.io/) · [English](README.md)
 
 ---
 
-## ✨ Funkcje
+## Podgląd wizualny
 
-**🔍 Przeglądanie**
-- 📦 Karty repozytoriów z gwiazdkami, forkami, językiem i kategorią
-- 🔎 Wyszukiwanie i filtry po nazwie, języku, kategorii i roku
-- 📊 Wykres technologii, czyli podział stosu
-- 🗂️ Widoki: grupowany, siatka i kompaktowy
+> Dodaj zrzuty ekranu do `docs/screenshots/`, aby renderować podglądy bezpośrednio na GitHubie:
 
-**🌠 Eksploracja**
-- 🪐 Galaktyka: orbitalna mapa wpisów i tagów na osi czasu
-- 💻 Interaktywny terminal do przeglądania repozytoriów w stylu CLI
-- 🧩 Modale z architekturą (UML) i szczegółowymi statystykami
-- 📖 Dziennik techniczny o agentach, wydajności i grafach wiedzy
+| Wersja desktopowa (motyw dzienny / poranny) | Widok mobilny | Sieć Constellation |
+|---|---|---|
+| `docs/screenshots/desktop-preview.png` | `docs/screenshots/mobile-preview.png` | `docs/screenshots/constellation.gif` |
 
-**⚙️ Pod maską**
-- 🔄 Synchronizacja z GitHub API na żywo
-- 🇵🇱 🇬🇧 Interfejs PL / EN z poprawną polską odmianą
-- 🔒 Przełącznik prywatnych repozytoriów
-- 📱 Responsywny układ, obsługa ograniczenia ruchu i lekki tryb dla słabszych telefonów
-- ⚡ Modale ładowane leniwie dla szybkiego startu
+---
 
-## 🗂️ Kategorie
+## Główne funkcje
 
-| Kategoria | Zakres |
-|---|---|
-| 🤖 AI & Autonomous Agents | Projekty LLM i agenty |
-| 🌐 Openplanet Plugins | Pluginy Trackmania (AngelScript) |
-| 🐍 PyPlanet Plugins | Pluginy serwera Trackmania (Python) |
-| 🏎️ Trackmania | Mapy i powiązane narzędzia |
-| 🔧 Dev Tools & Automation | Narzędzia CLI i skrypty |
-| 💬 Discord & Community Bots | Boty i narzędzia społecznościowe |
-| 🌍 Web Apps & APIs | Aplikacje webowe i fullstack |
-| 🎓 Academic (KUL) | Projekty uniwersyteckie |
-| 📦 Other Utilities & Archives | Różne |
+- **Adaptacyjne motywy pory dnia (`Morning`, `Day`, `Evening`, `Night` + `Auto`):** Synchronizuje animacje tła nieba, zweryfikowane kontrastowo tokeny powierzchni i kolory canvasu automatycznie z zegarem lokalnym lub przez `?theme=morning|day|evening|night`.
+- **Sieć Constellation:** Interaktywny graf orbitalny łączący wpisy dziennika i tagi inżynierskie na osi czasu z animowanym przewijaniem, filtrami `ALL / POSTS / TAGS`, tooltipami dostępnymi z klawiatury i stylami reagującymi na motyw.
+- **Wyróżnione projekty i eksplorator repozytoriów:** Podświetla flagowe wtyczki Openplanet/PyPlanet, narzędzia CLI/AI, podglądy README na żywo, fragmenty kodu z podświetlaniem składni i statystyki dewelopera.
+- **Paleta poleceń (`Ctrl+K` / `⌘K`):** Szybki launcher klawiaturowy dla repozytoriów, artykułów, statystyk, motywów i presetów czatu AI.
+- **Strumieniowy asystent AI (`AI Chat`):** Dokowalny panel konwersacyjny oparty na repozytoriach i artykułach z odpowiedziami strumieniowymi, śledzeniem budżetu tokenów i automatycznym fallbackiem offline.
+- **Interaktywny terminal (`>_`) i dziennik deweloperski:** Szczegółowe artykuły inżynierskie, diagramy architektury i retro nawigacja w stylu konsoli.
 
-## 🛠️ Stack technologiczny
+---
 
-React 19 · TypeScript · Vite 6 · Tailwind CSS 4 · Motion · Lucide Icons · React Markdown (rehype / remark)
+## Obsługiwani dostawcy AI i modele
 
-## 🚀 Uruchomienie
+Klucze chmurowe lub lokalne endpointy konfiguruje się w **Ustawieniach AI**:
+
+| Dostawca | Uwierzytelnianie | Domyślny model | Obsługiwane modele / endpointy |
+|---|---|---|---|
+| **Google Gemini** | Nagłówek (`x-goog-api-key`) przez `AIza...` (Google AI Studio) lub `AQ....` (Vertex AI Express) | `gemini-3.1-flash-lite` | `gemini-3.1-flash-lite`, `gemini-3.5-flash-lite`, `gemini-3.8-flash`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-argon`, `gemini-4-carbon` |
+| **Anthropic Claude** | Nagłówek (`x-api-key`) przez `sk-ant-...` | `claude-haiku-5-5` | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-2` |
+| **Ollama (lokalnie)** | Brak (lokalna pętla zwrotna) | `llama3.2` | `http://localhost:11434/v1` (automatyczne wykrywanie modeli przez `/v1/models`) |
+| **LM Studio (lokalnie)** | Brak (lokalna pętla zwrotna) | `local-model` | `http://localhost:1234/v1` |
+| **Własny endpoint zgodny z OpenAI** | Opcjonalny klucz bearer | `local-model` | Dowolny lokalny vLLM / proxy z `/v1/chat/completions` |
+| **Silnik wiedzy offline** | Wbudowany | Deterministyczny | Automatycznie odpowiada na pytania o portfolio/repozytoria offline lub po wyczerpaniu limitu chmury |
+
+---
+
+## Obsługa kluczy API i bezpieczeństwo
+
+- **Domyślnie tylko w pamięci:** Wpisane klucze API żyją wyłącznie w zmiennych JavaScript w pamięci (`inMemoryAiKey`) dla aktywnej karty i są czyszczone po odświeżeniu/zamknięciu karty.
+- **Trwałość opcjonalna:** Klucze trafiają do `localStorage` **tylko** po zaznaczeniu **„Zapamiętaj na tym urządzeniu"**. Stare kopie w `sessionStorage` są automatycznie usuwane.
+- **Nigdy w URL-ach:** Zapytania zawsze przekazują klucze w nagłówkach HTTP (`x-goog-api-key` dla Gemini, `x-api-key` dla Claude) — nigdy w parametrach zapytania, więc klucze nie trafiają do historii przeglądarki ani logów referer.
+- **Redakcja błędów:** Formatery klienta maskują prefiksy kluczy (`AIza...`, `AQ....`, `sk-ant-...`, `sk-...`, `gsk_...`, `ghp_...`) przed wyświetleniem diagnostyki.
+
+---
+
+## Stack technologiczny
+
+- **Framework:** React 19 + TypeScript 6 (`^6.0.3`)
+- **Bundler:** Vite 8 (`^8.4.2`, `@vitejs/plugin-react@^5.2.0`)
+- **Stylowanie:** Tailwind CSS v4 (`@tailwindcss/vite`)
+- **Ruch i Markdown:** `motion`, `lucide-react`, `react-markdown`, `remark-gfm`, `rehype-raw`
+- **Testy:** Wbudowany runner testów Node.js przez `tsx --test` (`src/lib/__tests__/`)
+- **Cel uruchomieniowy:** Statyczny build `dist/` wdrażany na GitHub Pages przez GitHub Actions
+
+---
+
+## Uruchomienie lokalne i skrypty
 
 ```bash
+# 1. Instalacja zależności
 npm install
-npm run dev      # http://localhost:3000
-npm run build    # build produkcyjny → dist/
-npm run lint     # sprawdzenie typów (tsc --noEmit)
+
+# 2. Sprawdzenie typów i serwer deweloperski (port 3000)
+npm run lint
+npm run dev
+
+# 3. Build produkcyjny dla GitHub Pages (dist/)
+npm run build
+
+# 4. Podgląd builda produkcyjnego lokalnie
+npm run preview
 ```
 
-Wdrożenie: GitHub Actions buduje projekt i publikuje go na GitHub Pages.
+---
 
-## 🤖 Dostawcy AI (opcjonalnie)
+## Licencja
 
-Wbudowany asystent może korzystać z Google Gemini (klucz z Google AI Studio) albo z lokalnego silnika: Ollama, LM Studio lub własnego endpointu zgodnego z OpenAI. Klucz jest przechowywany wyłącznie w przeglądarce (`localStorage` lub `sessionStorage`).
-
-## 📄 Licencja
-
-[MIT](LICENSE) © Tomasz Kaczak
+MIT (c) Tomasz Kaczak — zobacz [LICENSE](LICENSE).

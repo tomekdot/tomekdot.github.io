@@ -1,77 +1,92 @@
-<div align="center">
+# tomekdot — Interactive Developer Portfolio
 
-# 🌌 tomekdot
+[![Build & Deploy](https://github.com/tomekdot/tomekdot.github.io/actions/workflows/deploy.yml/badge.svg)](https://github.com/tomekdot/tomekdot.github.io/actions/workflows/deploy.yml)
+![React 19](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=white)
+![TypeScript 6](https://img.shields.io/badge/TypeScript-6-3178c6?logo=typescript&logoColor=white)
+![Vite 8](https://img.shields.io/badge/Vite-8-646cff?logo=vite&logoColor=white)
+![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06b6d4?logo=tailwindcss&logoColor=white)
 
-**Interactive GitHub portfolio and technical journal**
+Interactive bilingual (`EN` / `PL`) developer portfolio showcasing open-source Trackmania plugins (**Openplanet** / **PyPlanet**), autonomous AI agent skills, full-stack TypeScript web tools, and engineering dev journal articles.
 
-Trackmania plugins, agentic AI systems and academic CS projects, built with React + Vite.
-
-[**🚀 Live demo →**](https://tomekdot.github.io/) · [Polski](README.pl.md)
-
-![React](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript&logoColor=white)
-![Vite](https://img.shields.io/badge/Vite-6-646cff?logo=vite&logoColor=white)
-![Tailwind](https://img.shields.io/badge/Tailwind-4-38bdf8?logo=tailwindcss&logoColor=white)
-![License](https://img.shields.io/badge/license-MIT-green)
-
-</div>
+**Live site:** [https://tomekdot.github.io/](https://tomekdot.github.io/) · [Polski](README.pl.md)
 
 ---
 
-## ✨ Features
+## Visual Preview
 
-**🔍 Browse**
-- 📦 Repository cards with stars, forks, language and category
-- 🔎 Search and filters by name, language, category and year
-- 📊 Tech stack chart with language breakdown
-- 🗂️ Grouped, grid and compact views
+> Add captured assets under `docs/screenshots/` to render live previews directly on GitHub:
 
-**🌠 Explore**
-- 🪐 Galaxy: orbital map of posts and tags on a timeline
-- 💻 Interactive terminal for browsing repositories CLI-style
-- 🧩 Architecture (UML) and detailed statistics modals
-- 📖 Technical journal on agents, performance and knowledge graphs
+| Desktop (Day / Morning Theme) | Mobile Responsive View | Constellation Network |
+|---|---|---|
+| `docs/screenshots/desktop-preview.png` | `docs/screenshots/mobile-preview.png` | `docs/screenshots/constellation.gif` |
 
-**⚙️ Under the hood**
-- 🔄 Live sync with the GitHub API
-- 🇵🇱 🇬🇧 PL / EN interface with correct Polish pluralization
-- 🔒 Private repositories toggle
-- 📱 Responsive layout, reduced-motion support and a lightweight mode for weaker phones
-- ⚡ Lazy-loaded modals for fast first paint
+---
 
-## 🗂️ Categories
+## Key Features
 
-| Category | Scope |
-|---|---|
-| 🤖 AI & Autonomous Agents | LLM projects and agents |
-| 🌐 Openplanet Plugins | Trackmania in-game plugins (AngelScript) |
-| 🐍 PyPlanet Plugins | Trackmania server plugins (Python) |
-| 🏎️ Trackmania | Maps and related tools |
-| 🔧 Dev Tools & Automation | CLI tools and scripts |
-| 💬 Discord & Community Bots | Bots and community tools |
-| 🌍 Web Apps & APIs | Web and fullstack projects |
-| 🎓 Academic (KUL) | University projects |
-| 📦 Other Utilities & Archives | Miscellaneous |
+- **Adaptive Time-of-Day Themes (`Morning`, `Day`, `Evening`, `Night` + `Auto`):** Synchronizes backdrop celestial animations, contrast-verified surface tokens, and canvas colors automatically by local clock or via `?theme=morning|day|evening|night`.
+- **Constellation Network:** Interactive orbital graph linking Dev Journal posts and engineering tags along a chronological timeline with animated time scrubbing, `ALL / POSTS / TAGS` filters, keyboard-accessible tooltips, and theme-reactive surface styling.
+- **Featured Work & Repository Explorer:** Highlights flagship Openplanet/PyPlanet plugins, CLI/AI tools, live README previews, syntax-highlighted code snippets, and developer statistics.
+- **Command Palette (`Ctrl+K` / `⌘K`):** Quick keyboard launcher for repositories, journal articles, developer stats, themes, and AI chat presets.
+- **Streaming AI Assistant (`AI Chat`):** Dockable conversational panel anchored in portfolio repositories and technical articles with streaming responses, token budget tracking, and automatic offline fallback.
+- **Interactive Terminal (`>_`) & Dev Journal:** Deep-dive engineering articles, architectural diagrams, and retro command-line navigation.
 
-## 🛠️ Tech stack
+---
 
-React 19 · TypeScript · Vite 6 · Tailwind CSS 4 · Motion · Lucide Icons · React Markdown (rehype / remark)
+## Supported AI Providers & Models
 
-## 🚀 Getting started
+Configure cloud keys or local endpoints inside **AI Settings**:
+
+| Provider | Authentication | Default Model | Supported Models / Endpoints |
+|---|---|---|---|
+| **Google Gemini** | Header (`x-goog-api-key`) via `AIza...` (Google AI Studio) or `AQ....` (Vertex AI Express) | `gemini-3.1-flash-lite` | `gemini-3.1-flash-lite`, `gemini-3.5-flash-lite`, `gemini-3.8-flash`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-argon`, `gemini-4-carbon` |
+| **Anthropic Claude** | Header (`x-api-key`) via `sk-ant-...` | `claude-haiku-5-5` | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-2` |
+| **Ollama (Local)** | None (local loopback) | `llama3.2` | `http://localhost:11434/v1` (auto-discovers installed models via `/v1/models`) |
+| **LM Studio (Local)** | None (local loopback) | `local-model` | `http://localhost:1234/v1` |
+| **Custom OpenAI-Compatible** | Optional bearer key | `local-model` | Any local vLLM / proxy endpoint exposing `/v1/chat/completions` |
+| **Offline Knowledge Engine** | Built-in | Deterministic | Automatically answers portfolio/repo questions offline or if cloud quota is exhausted |
+
+---
+
+## API Key Handling & Security
+
+- **Memory-only by default:** Entered API keys live strictly in in-memory JavaScript variables (`inMemoryAiKey`) for the active tab session and are wiped on reload/tab close.
+- **Opt-in persistence:** Keys are written to `localStorage` **only** if you explicitly check **"Remember on this device"**. Legacy `sessionStorage` copies are automatically cleared.
+- **Never in URLs:** Requests always pass API keys in HTTP headers (`x-goog-api-key` for Gemini, `x-api-key` for Claude) — never in URL query strings, keeping keys out of browser history and referer logs.
+- **Error redaction:** Client formatters scrub key prefixes (`AIza...`, `AQ....`, `sk-ant-...`, `sk-...`, `gsk_...`, `ghp_...`) before displaying diagnostics.
+
+---
+
+## Tech Stack
+
+- **Framework:** React 19 + TypeScript 6 (`^6.0.3`)
+- **Bundler:** Vite 8 (`^8.4.2`, `@vitejs/plugin-react@^5.2.0`)
+- **Styling:** Tailwind CSS v4 (`@tailwindcss/vite`)
+- **Motion & Markdown:** `motion`, `lucide-react`, `react-markdown`, `remark-gfm`, `rehype-raw`
+- **Testing:** Node.js built-in test runner via `tsx --test` (`src/lib/__tests__/`)
+- **Runtime Target:** Static `dist/` build deployed to GitHub Pages by GitHub Actions
+
+---
+
+## Local Development & Scripts
 
 ```bash
+# 1. Install dependencies
 npm install
-npm run dev      # http://localhost:3000
-npm run build    # production build -> dist/
-npm run lint     # type check (tsc --noEmit)
+
+# 2. Type-check and run the dev server (port 3000)
+npm run lint
+npm run dev
+
+# 3. Production build for GitHub Pages (dist/)
+npm run build
+
+# 4. Preview the production build locally
+npm run preview
 ```
 
-Deployment: GitHub Actions builds the project and publishes it to GitHub Pages.
+---
 
-## 🤖 AI providers (optional)
+## License
 
-The built-in assistant can use Google Gemini (API key from Google AI Studio) or a local engine: Ollama, LM Studio or a custom OpenAI-compatible endpoint. The key is stored only in the browser (`localStorage` or `sessionStorage`).
-
-## 📄 License
-
-[MIT](LICENSE) © Tomasz Kaczak
+MIT (c) Tomasz Kaczak — see [LICENSE](LICENSE).
