@@ -19,9 +19,9 @@ export function useVisualViewportSheet(
     const el = sheetRef.current;
     if (!isActive || !el || typeof window === 'undefined') {
       if (el) {
-        el.style.height = '';
-        el.style.maxHeight = '';
-        el.style.transform = '';
+        if (el.style.height) el.style.height = '';
+        if (el.style.maxHeight) el.style.maxHeight = '';
+        if (el.style.transform) el.style.transform = '';
       }
       return;
     }
@@ -30,23 +30,40 @@ export function useVisualViewportSheet(
     const isSheetViewport = () =>
       window.matchMedia('(max-width: 639px), (max-height: 520px)').matches;
 
+    let lastHeight = '';
+    let lastTransform = '';
+    let wasSheet = false;
+
     const syncViewport = () => {
       const target = sheetRef.current;
       if (!target) return;
 
       if (!isSheetViewport() || !vv) {
-        target.style.height = '';
-        target.style.maxHeight = '';
-        target.style.transform = '';
+        if (wasSheet || lastHeight !== '' || lastTransform !== '') {
+          target.style.height = '';
+          target.style.maxHeight = '';
+          target.style.transform = '';
+          lastHeight = '';
+          lastTransform = '';
+          wasSheet = false;
+        }
         return;
       }
 
-      const nextHeight = Math.max(240, Math.round(vv.height));
+      wasSheet = true;
+      const nextHeight = `${Math.max(240, Math.round(vv.height))}px`;
       const nextOffsetTop = Math.max(0, Math.round(vv.offsetTop));
+      const nextTransform = nextOffsetTop > 0 ? `translateY(${nextOffsetTop}px)` : '';
 
-      target.style.height = `${nextHeight}px`;
-      target.style.maxHeight = `${nextHeight}px`;
-      target.style.transform = nextOffsetTop > 0 ? `translateY(${nextOffsetTop}px)` : '';
+      if (nextHeight === lastHeight && nextTransform === lastTransform) {
+        return;
+      }
+
+      lastHeight = nextHeight;
+      lastTransform = nextTransform;
+      target.style.height = nextHeight;
+      target.style.maxHeight = nextHeight;
+      target.style.transform = nextTransform;
       onViewportResize?.();
     };
 

@@ -20,10 +20,10 @@ export interface ResolvedTheme extends ThemeSpec {
 }
 
 export const THEMES: Record<ResolvedThemeName, ThemeSpec> = {
-  night:   { bg: [224, 52, 7],  ac: [217, 91, 60],  gl: [245, 80, 60], text: 96, dim: 75 },
-  morning: { bg: [205, 55, 22], ac: [199, 95, 65],  gl: [28, 95, 62],  text: 98, dim: 83 },
-  day:     { bg: [212, 60, 24], ac: [199, 100, 68], gl: [190, 95, 60], text: 98, dim: 85 },
-  evening: { bg: [226, 38, 15], ac: [220, 88, 68],  gl: [335, 85, 62], text: 97, dim: 80 },
+  night:   { bg: [223, 44, 10], ac: [216, 92, 64],  gl: [242, 78, 62], text: 96, dim: 78 },
+  morning: { bg: [207, 56, 25], ac: [199, 95, 68],  gl: [32, 94, 62],  text: 98, dim: 86 },
+  day:     { bg: [209, 64, 28], ac: [197, 98, 66],  gl: [195, 92, 62], text: 99, dim: 89 },
+  evening: { bg: [229, 40, 17], ac: [220, 90, 70],  gl: [338, 86, 64], text: 97, dim: 82 },
 };
 
 // [hour, theme] — stable plateaus between identical adjacent entries, smooth blends between different ones
@@ -93,13 +93,13 @@ export function auditThemeContrast(): void {
   ];
 
   (Object.entries(THEMES) as Array<[ResolvedThemeName, ThemeSpec]>).forEach(([name, th]) => {
-    const baseBgL = Math.min(24, th.bg[2]);
+    const baseBgL = Math.min(34, th.bg[2]);
     const isBright = name === 'day' || name === 'morning';
     const offsets: Array<[string, number]> = isBright
       ? [
           ['--bg-0', 0],
           ['--bg-1', 3],
-          ['--bg-2', 0],
+          ['--bg-2', 1],
           ['--bg-3', 5],
         ]
       : surfaceOffsets;
@@ -188,7 +188,7 @@ export function resolveTheme(mode: ThemeMode = 'auto'): ResolvedTheme {
     const th = THEMES[mode];
     return {
       ...th,
-      bg: [th.bg[0], th.bg[1], Math.min(24, th.bg[2])],
+      bg: [th.bg[0], th.bg[1], Math.min(34, th.bg[2])],
       name: mode,
       mode,
     };
@@ -205,7 +205,7 @@ export function resolveTheme(mode: ThemeMode = 'auto'): ResolvedTheme {
   const mixedBg = mix3(a.bg, b.bg, p);
 
   return {
-    bg: [mixedBg[0], mixedBg[1], Math.min(24, mixedBg[2])],
+    bg: [mixedBg[0], mixedBg[1], Math.min(34, mixedBg[2])],
     ac: mix3(a.ac, b.ac, p),
     gl: mix3(a.gl, b.gl, p),
     text: lerp(a.text, b.text, p),

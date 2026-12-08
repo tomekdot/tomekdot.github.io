@@ -431,12 +431,14 @@ export interface QuotaCheckStatus {
   availableModels?: string[];
   usingServerKey?: boolean;
   testTokensUsed?: number;
+  quotaExhausted?: boolean;
   quotaInfo?: {
     tier: string;
     rpm: string;
     tpm: string;
     rpd: string;
   };
+  apiDisabled?: boolean;
   message?: string;
   hint?: string;
   checkedAt?: string;

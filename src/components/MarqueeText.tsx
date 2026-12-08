@@ -31,19 +31,17 @@ export default function MarqueeText({ text, className = '', translateNo = false 
       if (containerWidth === 0) return;
 
       const diff = textWidth - containerWidth;
-      if (diff > 4) {
+      setState(prev => {
+        const shouldOverflow = prev.isOverflowing ? diff > 1 : diff > 6;
+        if (!shouldOverflow) {
+          return !prev.isOverflowing ? prev : { isOverflowing: false, maxScroll: 0, duration: 8 };
+        }
         const scrollDist = Math.ceil(diff + 12);
         const calcDuration = Math.max(7.5, Math.min(18, 7.5 + scrollDist / 25));
-        setState(prev =>
-          prev.isOverflowing && prev.maxScroll === scrollDist && prev.duration === calcDuration
-            ? prev
-            : { isOverflowing: true, maxScroll: scrollDist, duration: calcDuration }
-        );
-      } else {
-        setState(prev =>
-          !prev.isOverflowing ? prev : { isOverflowing: false, maxScroll: 0, duration: 8 }
-        );
-      }
+        return prev.isOverflowing && prev.maxScroll === scrollDist && prev.duration === calcDuration
+          ? prev
+          : { isOverflowing: true, maxScroll: scrollDist, duration: calcDuration };
+      });
     };
 
     // Measure synchronously before paint so dock tabs never flash or swap DOM nodes after appearing

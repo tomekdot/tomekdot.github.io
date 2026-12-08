@@ -201,9 +201,9 @@ export default function CommandPalette({
             {
               id: 'act:github-sync-token',
               group: 'action' as const,
-              title: lang === 'en' ? 'GitHub API Sync & Admin Token' : 'Synchronizacja GitHub API i Token Admina',
-              subtitle: 'API Sync',
-              keywords: 'github token admin sync api pat key',
+              title: lang === 'en' ? 'GitHub Sync & Unlock Private Repos' : 'Synchronizacja GitHub i Prywatne Projekty',
+              subtitle: lang === 'en' ? 'Owner PAT · Unlock private repos' : 'Token właściciela · Odblokuj prywatne',
+              keywords: 'github token admin sync api pat key private prywatne unlock odblokuj',
               onSelect: () => {
                 onClose();
                 onOpenTokenAdmin();

@@ -23,7 +23,11 @@ import {
   GEMINI_DEFAULT_MODEL,
   CLAUDE_DEFAULT_MODEL,
   normalizeGeminiModel as normalizeGeminiModelBase,
+  formatCleanAiError,
+  formatAiErrorChatMarkdown,
+  parseServerSseBlock,
 } from './ai-models';
+export { formatAiErrorChatMarkdown };
 import {
   isClaudeKey,
   isClaudeRequest,
@@ -31,14 +35,18 @@ import {
   streamClaude,
   listClaudeModels,
 } from './claude';
+import {
+  isVertexExpressKey,
+  callGeminiBrowser,
+  streamGeminiBrowser,
+  validateGeminiKeyBrowser,
+  GeminiGroundingSource,
+} from './geminiBrowser';
 
-/**
- * Flag indicating whether a backend proxy server is available.
- * On static hosting like GitHub Pages (tomekdot.github.io), there is no Node/Express backend.
- */
-export const HAS_BACKEND: boolean = typeof window !== 'undefined' 
-  && window.location.hostname !== 'tomekdot.github.io' 
-  && !window.location.hostname.endsWith('github.io');
+import { HAS_BACKEND } from './env';
+export { HAS_BACKEND };
+
+export type GroundingSourceItem = GeminiGroundingSource;
 
 export interface TokenUsage {
   promptTokens: number;
@@ -53,6 +61,9 @@ export interface ClientAiQueryOptions {
   repoDesc?: string;
   repoLang?: string;
   readme?: string | null;
+  liveContextBlock?: string;
+  liveSourceLabels?: string[];
+  enableSearch?: boolean;
   category?: string;
   repos?: Repository[];
   lang?: 'en' | 'pl';
@@ -63,6 +74,7 @@ export interface ClientAiResponse {
   reply: string;
   provider: string;
   sourcesUsed?: string[];
+  groundingSources?: GroundingSourceItem[];
   usage?: TokenUsage;
   quotaExhausted?: boolean;
   invalidKey?: boolean;
@@ -94,6 +106,7 @@ export interface StreamAiChatOptions {
   apiKey?: string;
   baseUrl?: string;
   maxOutputTokens?: number | null;
+  enableSearch?: boolean;
   siteLang?: 'en' | 'pl';
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -110,6 +123,7 @@ export interface StreamAiChatResult {
   provider?: string;
   providerId?: string;
   endpointMode?: string;
+  groundingSources?: GroundingSourceItem[];
   usage?: TokenUsage;
 }
 
@@ -119,6 +133,7 @@ export class StreamAiError extends Error {
   quotaExhausted?: boolean;
   invalidKey?: boolean;
   missingKey?: boolean;
+  apiDisabled?: boolean;
 
   constructor(params: {
     message: string;
@@ -127,6 +142,7 @@ export class StreamAiError extends Error {
     quotaExhausted?: boolean;
     invalidKey?: boolean;
     missingKey?: boolean;
+    apiDisabled?: boolean;
   }) {
     super(params.message);
     this.name = 'StreamAiError';
@@ -135,6 +151,7 @@ export class StreamAiError extends Error {
     this.quotaExhausted = params.quotaExhausted;
     this.invalidKey = params.invalidKey;
     this.missingKey = params.missingKey;
+    this.apiDisabled = params.apiDisabled;
   }
 }
 
@@ -150,6 +167,7 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
     apiKey,
     baseUrl,
     maxOutputTokens,
+    enableSearch = true,
     siteLang = 'pl',
     signal,
     timeoutMs = 22000,
@@ -219,13 +237,73 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
       };
     } catch (err: any) {
       if (err instanceof StreamAiError) throw err;
-      const code = Number(err?.status || err?.code || 500);
-      const msg = String(err?.message || 'Anthropic Claude stream failed.');
+      const clean = formatCleanAiError(err, siteLang, 'claude');
       throw new StreamAiError({
-        message: msg,
-        code,
-        quotaExhausted: code === 429 || /rate_limit|credit balance/i.test(msg),
-        invalidKey: code === 401 || code === 403 || /authentication|x-api-key/i.test(msg),
+        message: clean.message,
+        code: clean.code,
+        hint: clean.hint,
+        quotaExhausted: clean.quotaExhausted,
+        invalidKey: clean.invalidKey,
+        apiDisabled: clean.apiDisabled,
+      });
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      if (signal) signal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+
+  // Direct browser Google Gemini streaming when hosted statically without backend proxy
+  if (!HAS_BACKEND && isGeminiApiKey(customApiKey, customProvider)) {
+    try {
+      if (!customApiKey || customApiKey === 'local') {
+        throw new StreamAiError({
+          message:
+            siteLang === 'en'
+              ? 'Missing Google Gemini API key (AIza... or AQ....). Add your key in AI Settings.'
+              : 'Brak klucza Google Gemini API (AIza... lub AQ....). Dodaj swój klucz w Ustawieniach AI.',
+          code: 401,
+          missingKey: true,
+        });
+      }
+      let accumulated = '';
+      const geminiRes = await streamGeminiBrowser({
+        apiKey: customApiKey,
+        model: rawModel,
+        messages,
+        systemInstruction,
+        maxOutputTokens: effectiveMaxOut,
+        enableSearch,
+        signal: localController.signal,
+        onChunk: (delta, usedModel, endpointMode) => {
+          resetTimeout();
+          accumulated += delta;
+          onChunk(accumulated, delta, { model: usedModel, endpointMode, providerId: 'gemini' });
+        },
+      });
+      if (geminiRes.usage?.totalTokens) {
+        addSessionTokensUsed(geminiRes.usage.totalTokens);
+      }
+      return {
+        text: geminiRes.text || accumulated,
+        model: geminiRes.model,
+        provider: geminiRes.endpointMode === 'vertex'
+          ? `Google Vertex AQ. (${geminiRes.model})`
+          : `Google Gemini (${geminiRes.model})`,
+        providerId: 'gemini',
+        endpointMode: geminiRes.endpointMode,
+        groundingSources: geminiRes.groundingSources,
+        usage: geminiRes.usage,
+      };
+    } catch (err: any) {
+      if (err instanceof StreamAiError) throw err;
+      const clean = formatCleanAiError(err, siteLang, 'gemini');
+      throw new StreamAiError({
+        message: clean.message,
+        code: clean.code,
+        hint: clean.hint,
+        quotaExhausted: clean.quotaExhausted,
+        invalidKey: clean.invalidKey,
+        apiDisabled: clean.apiDisabled,
       });
     } finally {
       if (timeoutId) clearTimeout(timeoutId);
@@ -252,6 +330,7 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
         customBaseUrl,
         apiKeyOverride: customApiKey,
         maxOutputTokens: effectiveMaxOut,
+        enableSearch,
         siteLang,
       }),
     });
@@ -265,6 +344,7 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
         quotaExhausted: response.status === 429 || Boolean(errData.quotaExhausted),
         invalidKey: Boolean(errData.invalidKey) || response.status === 401 || response.status === 403,
         missingKey: Boolean(errData.missingKey),
+        apiDisabled: Boolean(errData.apiDisabled),
       });
     }
 
@@ -279,26 +359,9 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
     let finalMeta: Omit<StreamAiChatResult, 'text'> = {};
 
     const processEventBlock = (block: string) => {
-      const lines = block.split(/\r?\n/);
-      let eventType = 'message';
-      const dataLines: string[] = [];
-
-      for (const line of lines) {
-        if (line.startsWith('event:')) {
-          eventType = line.slice(6).trim();
-        } else if (line.startsWith('data:')) {
-          dataLines.push(line.slice(5).trim());
-        }
-      }
-
-      if (dataLines.length === 0) return;
-      const dataStr = dataLines.join('\n');
-      let data: any = null;
-      try {
-        data = JSON.parse(dataStr);
-      } catch {
-        return;
-      }
+      const parsed = parseServerSseBlock(block);
+      if (!parsed) return;
+      const { eventType, data } = parsed;
 
       if (eventType === 'chunk' && data?.text) {
         accumulated += data.text;
@@ -313,6 +376,7 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
           provider: data?.provider,
           providerId: data?.providerId,
           endpointMode: data?.endpointMode,
+          groundingSources: Array.isArray(data?.groundingSources) ? data.groundingSources : undefined,
           usage: data?.usage,
         };
       } else if (eventType === 'error') {
@@ -324,6 +388,7 @@ export async function streamAiChat(options: StreamAiChatOptions): Promise<Stream
           quotaExhausted: code === 429 || Boolean(data?.quotaExhausted) || data?.type === 'QUOTA_EXHAUSTED',
           invalidKey: Boolean(data?.invalidKey) || code === 401 || code === 403,
           missingKey: Boolean(data?.missingKey) || data?.type === 'MISSING_API_KEY',
+          apiDisabled: Boolean(data?.apiDisabled) || data?.type === 'API_DISABLED',
         });
       }
     };
@@ -1535,17 +1600,69 @@ export async function validateAiKeyLive(params?: {
         setSavedQuotaStatus(okStatus);
         return okStatus;
       } catch (err: any) {
-        const code = Number(err?.status || 0);
-        const msg = String(err?.message || 'Anthropic Claude API error.');
-        const isInvalid = code === 401 || code === 403 || /authentication|x-api-key/i.test(msg);
-        const isQuota = code === 429 || /rate_limit|credit balance/i.test(msg);
+        const clean = formatCleanAiError(err, siteLang, 'claude');
         const errStatus: QuotaCheckStatus = {
           valid: false,
-          status: isQuota ? 'quota_exhausted' : isInvalid ? 'invalid_key' : 'error',
+          status: clean.quotaExhausted ? 'quota_exhausted' : clean.invalidKey ? 'invalid_key' : 'error',
           lang: siteLang,
           keyType: 'anthropic',
           providerLabel: 'Anthropic Claude',
-          message: msg,
+          apiDisabled: clean.apiDisabled,
+          message: clean.message,
+          hint: clean.hint,
+          checkedAt: new Date().toISOString(),
+        };
+        setSavedQuotaStatus(errStatus);
+        return errStatus;
+      }
+    }
+
+    if (isGeminiApiKey(apiKey, provider) && apiKey && apiKey !== 'local') {
+      try {
+        const res = await validateGeminiKeyBrowser({ apiKey, model });
+        const isVertex = res.endpointMode === 'vertex';
+        const okStatus: QuotaCheckStatus = {
+          valid: true,
+          status: 'ok',
+          lang: siteLang,
+          keyType: isVertex ? 'vertex_express' : 'ai_studio',
+          endpointMode: res.endpointMode,
+          providerLabel: isVertex ? 'Vertex AI Express' : 'Google AI Studio',
+          resolvedModel: res.resolvedModel,
+          availableModels: res.availableModels,
+          testTokensUsed: res.testTokensUsed,
+          quotaInfo: {
+            tier: isVertex ? 'Vertex AI Express / Google Cloud' : 'Google AI Studio (Gemini API)',
+            rpm: isVertex
+              ? (isEn ? 'Dynamic / Express Tier (GCP project dependent)' : 'Dynamiczny / Express Tier (zależny od projektu GCP)')
+              : (isEn ? '15 RPM (Free) / up to 2,000 RPM (Tier 1+)' : '15 RPM (Free) / do 2 000 RPM (Tier 1+)'),
+            tpm: isVertex
+              ? (isEn ? 'Per GCP Vertex AI project quota (e.g. 1M+ TPM)' : 'Wg kwoty Vertex AI projektu (np. 1M+ TPM)')
+              : (isEn ? '250,000 – 1,000,000 tokens / min' : '250 000 – 1 000 000 tokenów / min'),
+            rpd: isVertex
+              ? (isEn ? 'Per Vertex AI Express credits / quota' : 'Wg kredytów / limitu Vertex AI Express')
+              : (isEn ? '1,500 req/day (Free) / unlimited on Tier 1' : '1 500 zap./dzień (Free) / brak limitu w Tier 1'),
+          },
+          message: isEn
+            ? `Key active! Connected directly via ${isVertex ? 'Vertex AI Express' : 'Google AI Studio'} (model: ${res.resolvedModel}).`
+            : `Klucz aktywny! Połączono bezpośrednio przez ${isVertex ? 'Vertex AI Express' : 'Google AI Studio'} (model: ${res.resolvedModel}).`,
+          checkedAt: new Date().toISOString(),
+        };
+        setSavedQuotaStatus(okStatus);
+        return okStatus;
+      } catch (err: any) {
+        const clean = formatCleanAiError(err, siteLang, 'gemini');
+        const isVertex = isVertexExpressKey(apiKey);
+        const errStatus: QuotaCheckStatus = {
+          valid: false,
+          status: clean.quotaExhausted ? 'quota_exhausted' : clean.invalidKey ? 'invalid_key' : 'error',
+          lang: siteLang,
+          keyType: isVertex ? 'vertex_express' : 'ai_studio',
+          endpointMode: isVertex ? 'vertex' : 'studio',
+          providerLabel: isVertex ? 'Vertex AI Express' : 'Google AI Studio',
+          apiDisabled: clean.apiDisabled,
+          message: clean.message,
+          hint: clean.hint,
           checkedAt: new Date().toISOString(),
         };
         setSavedQuotaStatus(errStatus);
@@ -1599,6 +1716,7 @@ export async function validateAiKeyLive(params?: {
       usingServerKey: typeof data.usingServerKey === 'boolean' ? data.usingServerKey : undefined,
       testTokensUsed: typeof data.testTokensUsed === 'number' ? data.testTokensUsed : undefined,
       quotaInfo: data.quotaInfo,
+      apiDisabled: Boolean(data.apiDisabled),
       message: data.message || (res.ok ? 'OK' : `HTTP ${res.status}`),
       hint: data.hint,
       checkedAt: new Date().toISOString(),
@@ -1794,7 +1912,21 @@ export async function classifyWithDecisionModel(params: {
  * - Enforces user token budget and ONLY activates Offline Mode when tokens/quota run out (or no key exists).
  */
 export async function handleClientSideAiFallback(options: ClientAiQueryOptions): Promise<ClientAiResponse> {
-  const { query, repo, repoName = '', repoDesc = '', repoLang = '', readme = '', category = '', repos = REPOS, lang = 'en', signal } = options;
+  const {
+    query,
+    repo,
+    repoName = '',
+    repoDesc = '',
+    repoLang = '',
+    readme = '',
+    liveContextBlock = '',
+    liveSourceLabels = [],
+    enableSearch = true,
+    category = '',
+    repos = REPOS,
+    lang = 'en',
+    signal,
+  } = options;
   const customApiKey = getLocalAIKey();
   const customProvider = getLocalAIProvider();
   const customBaseUrl = getLocalAIBaseUrl();
@@ -1837,6 +1969,8 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
           description: repoDesc || repo?.desc || repo?.descPl,
           lang: repoLang || repo?.lang,
           readme,
+          liveContextBlock,
+          enableSearch,
           userMessage: query,
           category: category || repo?.cat?.join(', '),
           customApiKey,
@@ -1855,10 +1989,15 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
         if (data.usage?.totalTokens) {
           addSessionTokensUsed(data.usage.totalTokens);
         }
+        const mergedSources = Array.from(new Set([
+          ...(Array.isArray(data.sourcesUsed) ? data.sourcesUsed : [repo?.name || repoName || 'Repository', 'Server AI Proxy']),
+          ...liveSourceLabels,
+        ]));
         return {
           reply: data.reply,
           provider: data.provider || 'Google Gemini (Server)',
-          sourcesUsed: data.sourcesUsed || [repo?.name || repoName || 'Repository', 'Server AI Proxy'],
+          sourcesUsed: mergedSources,
+          groundingSources: Array.isArray(data.groundingSources) ? data.groundingSources : undefined,
           usage: data.usage,
         };
       }
@@ -1902,10 +2041,16 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
       // If user explicitly provided a key and it's invalid (401/403/400), show the real error instead of hiding behind Offline Mode
       if (data.invalidKey || res.status === 401 || res.status === 403 || res.status === 400) {
         return {
-          reply: lang === 'en'
-            ? `⚠️ **API Key Error (${res.status}):** ${data.error || 'Invalid API key or permissions.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`
-            : `⚠️ **Błąd Klucza API (${res.status}):** ${data.error || 'Nieprawidłowy klucz API lub brak uprawnień.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`,
-          provider: `${isClaude ? 'CLAUDE' : 'GEMINI'} ERROR (${res.status})`,
+          reply: formatAiErrorChatMarkdown(
+            {
+              code: res.status,
+              message: data.error || (lang === 'en' ? 'Invalid API key or permissions.' : 'Nieprawidłowy klucz API lub brak uprawnień.'),
+              hint: data.hint,
+              apiDisabled: Boolean(data.apiDisabled),
+            },
+            lang
+          ),
+          provider: `${isClaude ? 'CLAUDE' : 'GEMINI'} ${data.apiDisabled ? 'API DISABLED' : 'ERROR'} (${res.status})`,
           sourcesUsed: ['🔑 API Key Diagnostics'],
           invalidKey: true,
         };
@@ -1914,9 +2059,15 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
       // Other upstream HTTP error (e.g. 500/503/504) -> report real API error instead of silent Offline Mode!
       if (!res.ok) {
         return {
-          reply: lang === 'en'
-            ? `⚠️ **${isClaude ? 'Claude' : 'Gemini'} API Error (${res.status}):** ${data.error || 'Upstream API error.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`
-            : `⚠️ **Błąd ${isClaude ? 'Claude' : 'Gemini'} API (${res.status}):** ${data.error || 'Problem z połączeniem z modelem.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`,
+          reply: formatAiErrorChatMarkdown(
+            {
+              code: res.status,
+              message: data.error || (lang === 'en' ? 'Upstream API error.' : 'Problem z połączeniem z modelem.'),
+              hint: data.hint,
+              apiDisabled: Boolean(data.apiDisabled),
+            },
+            lang
+          ),
           provider: `API ERROR (${res.status})`,
           sourcesUsed: ['⚙️ Server Diagnostics'],
         };
@@ -1930,7 +2081,7 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
   // 1b. Direct browser Anthropic Claude call (when running on static GitHub Pages without backend)
   if (!HAS_BACKEND && isClaude && customApiKey && customApiKey !== 'local') {
     try {
-      const systemInstruction = `You are tomekdot AI Assistant on tomekdot developer portfolio (tomekdot.github.io). Repository "${repoName || 'tomekdot'}" (${repoLang || 'Code'}, category: ${category || 'Software'}). Description: ${repoDesc || ''}.${readme ? `\nREADME:\n${readme.slice(0, 3000)}` : ''}\nRespond in ${lang === 'en' ? 'English' : 'Polish'}.`;
+      const systemInstruction = `You are tomekdot AI Assistant on tomekdot developer portfolio (tomekdot.github.io). Repository "${repoName || 'tomekdot'}" (${repoLang || 'Code'}, category: ${category || 'Software'}). Description: ${repoDesc || ''}.${readme ? `\nREADME:\n${readme.slice(0, 4000)}` : ''}${liveContextBlock ? `\n\n${liveContextBlock.slice(0, 12000)}\nNote: Live repository GitHub files above are fetched for you — analyze them directly.` : ''}\nRespond in ${lang === 'en' ? 'English' : 'Polish'}.`;
       const claudeRes = await callClaude({
         apiKey: customApiKey,
         model: rawModel || CLAUDE_DEFAULT_MODEL,
@@ -1946,14 +2097,13 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
       return {
         reply: claudeRes.text.trim(),
         provider: `ANTHROPIC CLAUDE (${claudeRes.model})`,
-        sourcesUsed: [repoName || 'Repository', readme ? 'README.md' : 'Metadata', 'Anthropic Claude API'],
+        sourcesUsed: Array.from(new Set([repoName || 'Repository', readme ? 'README.md' : 'Metadata', ...liveSourceLabels, 'Anthropic Claude API'])),
         usage: claudeRes.usage,
       };
     } catch (claudeErr: any) {
       if (claudeErr?.name === 'AbortError') throw claudeErr;
-      const code = Number(claudeErr?.status || 500);
-      const msg = String(claudeErr?.message || 'Anthropic Claude request failed.');
-      if (code === 429) {
+      const clean = formatCleanAiError(claudeErr, lang, 'claude');
+      if (clean.quotaExhausted) {
         const offline = generateIntelligentOfflineReply({ query, repo, repoName, repoDesc, repoLang, readme, category, repos, lang });
         return {
           ...offline,
@@ -1962,22 +2112,70 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
           quotaExhausted: true,
         };
       }
-      if (code === 401 || code === 403 || /authentication|x-api-key/i.test(msg)) {
+      return {
+        reply: formatAiErrorChatMarkdown(clean, lang),
+        provider: `CLAUDE ERROR (${clean.code})`,
+        sourcesUsed: [clean.invalidKey ? '🔑 API Key Diagnostics' : '⚙️ Anthropic API Diagnostics'],
+        ...(clean.invalidKey ? { invalidKey: true } : {}),
+      };
+    }
+  }
+
+  // 1c. Direct browser Google Gemini call (when running on static GitHub Pages without backend)
+  if (!HAS_BACKEND && isGeminiApiKey(customApiKey, customProvider) && customApiKey && customApiKey !== 'local') {
+    try {
+      const systemInstruction = `You are tomekdot AI Assistant on tomekdot developer portfolio (tomekdot.github.io). Repository "${repoName || 'tomekdot'}" (${repoLang || 'Code'}, category: ${category || 'Software'}). Description: ${repoDesc || ''}.${readme ? `\nREADME:\n${readme.slice(0, 4000)}` : ''}${liveContextBlock ? `\n\n${liveContextBlock.slice(0, 12000)}\nNote: Live repository GitHub files above are fetched for you — analyze them directly. Google Search grounding is also enabled.` : '\nNote: Google Search grounding is enabled for external documentation lookups.'}\nRespond in ${lang === 'en' ? 'English' : 'Polish'}.`;
+      const geminiRes = await callGeminiBrowser({
+        apiKey: customApiKey,
+        model: rawModel || DEFAULT_GEMINI_MODEL,
+        messages: [{ role: 'user', content: query }],
+        systemInstruction,
+        maxOutputTokens,
+        enableSearch,
+        signal,
+      });
+      if (geminiRes.usage?.totalTokens) {
+        addSessionTokensUsed(geminiRes.usage.totalTokens);
+      }
+      const searchBadges = (geminiRes.groundingSources || []).map((g) => {
+        try {
+          return `🌐 ${new URL(g.uri).hostname.replace(/^www\./, '')}`;
+        } catch {
+          return '🌐 Web Search';
+        }
+      });
+      return {
+        reply: geminiRes.text.trim(),
+        provider: geminiRes.endpointMode === 'vertex'
+          ? `GOOGLE VERTEX AQ. (${geminiRes.model})`
+          : `GOOGLE GEMINI (${geminiRes.model})`,
+        sourcesUsed: Array.from(new Set([
+          repoName || 'Repository',
+          readme ? 'README.md' : 'Metadata',
+          ...liveSourceLabels,
+          ...searchBadges,
+          'Google Gemini API',
+        ])),
+        groundingSources: geminiRes.groundingSources,
+        usage: geminiRes.usage,
+      };
+    } catch (gemErr: any) {
+      if (gemErr?.name === 'AbortError') throw gemErr;
+      const clean = formatCleanAiError(gemErr, lang, 'gemini');
+      if (clean.quotaExhausted) {
+        const offline = generateIntelligentOfflineReply({ query, repo, repoName, repoDesc, repoLang, readme, category, repos, lang });
         return {
-          reply: lang === 'en'
-            ? `⚠️ **Anthropic API Key Error (${code}):** ${msg}`
-            : `⚠️ **Błąd Klucza Anthropic API (${code}):** ${msg}`,
-          provider: `CLAUDE ERROR (${code})`,
-          sourcesUsed: ['🔑 API Key Diagnostics'],
-          invalidKey: true,
+          ...offline,
+          reply: (lang === 'en' ? '> ⚠️ **Gemini Quota Limit (429)** — Switched to Offline Mode.\n\n' : '> ⚠️ **Limit Google Gemini (429)** — Przełączono na Tryb Offline.\n\n') + offline.reply,
+          provider: 'AUTONOMOUS KNOWLEDGE (OFFLINE • QUOTA EXHAUSTED)',
+          quotaExhausted: true,
         };
       }
       return {
-        reply: lang === 'en'
-          ? `⚠️ **Claude API Error (${code}):** ${msg}`
-          : `⚠️ **Błąd Claude API (${code}):** ${msg}`,
-        provider: `CLAUDE ERROR (${code})`,
-        sourcesUsed: ['⚙️ Anthropic API Diagnostics'],
+        reply: formatAiErrorChatMarkdown(clean, lang),
+        provider: `GEMINI ${clean.apiDisabled ? 'API DISABLED' : 'ERROR'} (${clean.code})`,
+        sourcesUsed: [clean.invalidKey ? '🔑 API Key Diagnostics' : '⚙️ Gemini API Diagnostics'],
+        ...(clean.invalidKey ? { invalidKey: true } : {}),
       };
     }
   }
@@ -2016,7 +2214,7 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
           messages: [
             {
               role: 'system',
-              content: `You are tomekdot AI Assistant on tomekdot developer portfolio (tomekdot.github.io). Repository "${repoName || 'tomekdot'}" (${repoLang || 'Code'}, category: ${category || 'Software'}). Description: ${repoDesc || ''}.${readme ? `\nREADME:\n${readme.slice(0, 3000)}` : ''}\nLanguage: ${lang === 'en' ? 'English' : 'Polish'}.`
+              content: `You are tomekdot AI Assistant on tomekdot developer portfolio (tomekdot.github.io). Repository "${repoName || 'tomekdot'}" (${repoLang || 'Code'}, category: ${category || 'Software'}). Description: ${repoDesc || ''}.${readme ? `\nREADME:\n${readme.slice(0, 4000)}` : ''}${liveContextBlock ? `\n\n${liveContextBlock.slice(0, 12000)}` : ''}\nLanguage: ${lang === 'en' ? 'English' : 'Polish'}.`
             },
             { role: 'user', content: query }
           ],
@@ -2038,7 +2236,7 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
           return {
             reply: reply.trim(),
             provider: `${provLabel.toUpperCase()} (${modelToUse.toUpperCase()})`,
-            sourcesUsed: [repoName || 'Repository', readme ? 'README.md' : 'Metadata', `${provLabel} Cloud API`],
+            sourcesUsed: Array.from(new Set([repoName || 'Repository', readme ? 'README.md' : 'Metadata', ...liveSourceLabels, `${provLabel} Cloud API`])),
             usage,
           };
         }
@@ -2091,7 +2289,8 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
       const systemInstruction = `You are tomekdot AI Assistant on tomekdot GitHub Portfolio.
 Repository "${repoName || 'tomekdot'}" (${repoLang || 'Code'}, category: ${category || 'Software'}).
 Description: ${repoDesc || ''}
-${readme ? `\nREADME Excerpt:\n${readme.slice(0, 3000)}` : ''}
+${readme ? `\nREADME Excerpt:\n${readme.slice(0, 4000)}` : ''}
+${liveContextBlock ? `\n\n${liveContextBlock.slice(0, 12000)}` : ''}
 Response Language: ${lang === 'en' ? 'English' : 'Polish'}.`;
 
       const res = await fetch(endpoint, {
@@ -2122,7 +2321,7 @@ Response Language: ${lang === 'en' ? 'English' : 'Polish'}.`;
           return {
             reply: reply.trim(),
             provider: `${(PROVIDERS_CONFIG[customProvider]?.shortNameEn || 'LOCAL AI').toUpperCase()} (${modelToUse.toUpperCase()})`,
-            sourcesUsed: [repoName || 'Repository', readme ? 'README.md' : 'Metadata', 'Local PC Engine'],
+            sourcesUsed: Array.from(new Set([repoName || 'Repository', readme ? 'README.md' : 'Metadata', ...liveSourceLabels, 'Local PC Engine'])),
             usage,
           };
         }
@@ -2268,6 +2467,42 @@ Respond ONLY with valid JSON:
     } catch (e: any) {
       if (e?.name === 'AbortError') throw e;
       console.warn('Direct browser Claude summary generation failed:', e);
+    }
+  }
+
+  // Direct browser Google Gemini summary generation when running on static hosting
+  if (!HAS_BACKEND && !isSessionQuotaExhausted() && isGeminiApiKey(customApiKey, customProvider) && customApiKey && customApiKey !== 'local') {
+    try {
+      const promptText = `Analyze GitHub repository "${repo.name}" (${repo.lang || 'Unknown'}, categories: ${repo.cat?.join(', ') || 'None'}).
+Description: ${repo.desc || repo.descPl || ''}
+README excerpt: ${(readme || '').slice(0, 4000)}
+Respond ONLY with valid JSON:
+{
+  "summary": "2 concise technical paragraphs in ${lang === 'en' ? 'English' : 'Polish'}",
+  "keyFeatures": ["feature 1", "feature 2", "feature 3"],
+  "technicalHighlights": "1 concise sentence in ${lang === 'en' ? 'English' : 'Polish'}"
+}`;
+      const gemRes = await callGeminiBrowser({
+        apiKey: customApiKey,
+        model: rawModel || DEFAULT_GEMINI_MODEL,
+        messages: [{ role: 'user', content: promptText }],
+        maxOutputTokens: maxOutputTokens || 1024,
+        signal,
+      });
+      if (gemRes.usage?.totalTokens) addSessionTokensUsed(gemRes.usage.totalTokens);
+      const parsed = JSON.parse(gemRes.text.replace(/```json\n?|```/g, '').trim());
+      return {
+        summary: parsed.summary || repo.desc || '',
+        keyFeatures: Array.isArray(parsed.keyFeatures) ? parsed.keyFeatures : [],
+        technicalHighlights: parsed.technicalHighlights || '',
+        provider: gemRes.endpointMode === 'vertex'
+          ? `Google Vertex AQ. (${gemRes.model})`
+          : `Google Gemini (${gemRes.model})`,
+        usage: gemRes.usage,
+      };
+    } catch (e: any) {
+      if (e?.name === 'AbortError') throw e;
+      console.warn('Direct browser Gemini summary generation failed:', e);
     }
   }
 
@@ -2466,19 +2701,31 @@ export async function handleClientSideBlogAiFallback(options: ClientBlogAiQueryO
 
       if (data.invalidKey || res.status === 401 || res.status === 403 || res.status === 400) {
         return {
-          reply: lang === 'en'
-            ? `⚠️ **API Key Error (${res.status}):** ${data.error || 'Invalid API key.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`
-            : `⚠️ **Błąd Klucza API (${res.status}):** ${data.error || 'Nieprawidłowy klucz API.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`,
-          provider: `${isClaude ? 'CLAUDE' : 'GEMINI'} ERROR (${res.status})`,
+          reply: formatAiErrorChatMarkdown(
+            {
+              code: res.status,
+              message: data.error || (lang === 'en' ? 'Invalid API key.' : 'Nieprawidłowy klucz API.'),
+              hint: data.hint,
+              apiDisabled: Boolean(data.apiDisabled),
+            },
+            lang
+          ),
+          provider: `${isClaude ? 'CLAUDE' : 'GEMINI'} ${data.apiDisabled ? 'API DISABLED' : 'ERROR'} (${res.status})`,
           invalidKey: true,
         };
       }
 
       if (!res.ok) {
         return {
-          reply: lang === 'en'
-            ? `⚠️ **${isClaude ? 'Claude' : 'Gemini'} API Error (${res.status}):** ${data.error || 'Upstream API error.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`
-            : `⚠️ **Błąd ${isClaude ? 'Claude' : 'Gemini'} API (${res.status}):** ${data.error || 'Problem z połączeniem z modelem.'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`,
+          reply: formatAiErrorChatMarkdown(
+            {
+              code: res.status,
+              message: data.error || (lang === 'en' ? 'Upstream API error.' : 'Problem z połączeniem z modelem.'),
+              hint: data.hint,
+              apiDisabled: Boolean(data.apiDisabled),
+            },
+            lang
+          ),
           provider: `API ERROR (${res.status})`,
           sourcesUsed: ['⚙️ Server Diagnostics'],
         };
@@ -2511,9 +2758,8 @@ export async function handleClientSideBlogAiFallback(options: ClientBlogAiQueryO
       };
     } catch (claudeErr: any) {
       if (claudeErr?.name === 'AbortError') throw claudeErr;
-      const code = Number(claudeErr?.status || 500);
-      const msg = String(claudeErr?.message || 'Anthropic Claude request failed.');
-      if (code === 429) {
+      const clean = formatCleanAiError(claudeErr, lang, 'claude');
+      if (clean.quotaExhausted) {
         return buildOfflineBlogReply(
           lang === 'en'
             ? `> ⚠️ **Claude Rate / Quota Limit (429)** — Switched to Offline Mode.\n\n`
@@ -2521,9 +2767,48 @@ export async function handleClientSideBlogAiFallback(options: ClientBlogAiQueryO
         );
       }
       return {
-        reply: lang === 'en' ? `⚠️ **Claude API Error (${code}):** ${msg}` : `⚠️ **Błąd Claude API (${code}):** ${msg}`,
-        provider: `CLAUDE ERROR (${code})`,
-        invalidKey: code === 401 || code === 403,
+        reply: formatAiErrorChatMarkdown(clean, lang),
+        provider: `CLAUDE ERROR (${clean.code})`,
+        invalidKey: Boolean(clean.invalidKey),
+      };
+    }
+  }
+
+  // Direct browser Google Gemini call on static hosting
+  if (!HAS_BACKEND && isGeminiApiKey(customApiKey, customProvider) && customApiKey && customApiKey !== 'local') {
+    try {
+      const systemInstruction = `You are tomekdot Journal AI Assistant analyzing "${postTitle}". Excerpt: ${postExcerpt}.\nFull article:\n${postContent.slice(0, 6000)}\n${draftContent ? `Raw v1.0 draft:\n${draftContent.slice(0, 2000)}\n` : ''}${aiRevisionNote ? `Revision note: ${aiRevisionNote}\n` : ''}Respond in ${lang === 'en' ? 'English' : 'Polish'}.`;
+      const gemRes = await callGeminiBrowser({
+        apiKey: customApiKey,
+        model: rawModel || DEFAULT_GEMINI_MODEL,
+        messages: [{ role: 'user', content: query }],
+        systemInstruction,
+        maxOutputTokens,
+        signal,
+      });
+      if (gemRes.usage?.totalTokens) addSessionTokensUsed(gemRes.usage.totalTokens);
+      return {
+        reply: gemRes.text.trim(),
+        provider: gemRes.endpointMode === 'vertex'
+          ? `GOOGLE VERTEX AQ. (${gemRes.model})`
+          : `GOOGLE GEMINI (${gemRes.model})`,
+        sourcesUsed: [postTitle, 'Google Gemini API'],
+        usage: gemRes.usage,
+      };
+    } catch (gemErr: any) {
+      if (gemErr?.name === 'AbortError') throw gemErr;
+      const clean = formatCleanAiError(gemErr, lang, 'gemini');
+      if (clean.quotaExhausted) {
+        return buildOfflineBlogReply(
+          lang === 'en'
+            ? `> ⚠️ **Gemini Quota Limit (429)** — Switched to Offline Mode.\n\n`
+            : `> ⚠️ **Limit Google Gemini (429)** — Włączono Tryb Offline.\n\n`
+        );
+      }
+      return {
+        reply: formatAiErrorChatMarkdown(clean, lang),
+        provider: `GEMINI ${clean.apiDisabled ? 'API DISABLED' : 'ERROR'} (${clean.code})`,
+        invalidKey: Boolean(clean.invalidKey),
       };
     }
   }

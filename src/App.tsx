@@ -4,7 +4,6 @@
  */
 
 import React, { useState, useMemo, useEffect, useCallback, useRef, Suspense } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import { 
   Search, 
   Github, 
@@ -35,7 +34,6 @@ import {
   Calendar,
   Youtube,
   Heart,
-  Key,
   Lock,
   ShieldCheck,
   Trash2,
@@ -75,9 +73,9 @@ import MinimizedDock, { MinimizedWindowItem } from './components/MinimizedDock';
 import GlobalTooltip from './components/GlobalTooltip';
 import { useFocusTrap } from './hooks/useFocusTrap';
 import { formatDisplayDate, lazyWithRetry, safeDateYmd, safeRepoYear, safeTimeMs, sanitizeRepo } from './lib/repoUtils';
-import { HAS_BACKEND } from './lib/clientAi';
+import { HAS_BACKEND } from './lib/env';
 import { SavedChatSession } from './lib/savedChatsStorage';
-import { needsPolishTranslation, resolveRepoPolishDesc, translateReposBatchViaAi } from './lib/repoTranslate';
+import { needsPolishTranslation, resolveRepoPolishDesc } from './lib/repoTranslate';
 import {
   buildGithubHeaders,
   clearStoredGithubToken,
@@ -87,7 +85,8 @@ import {
   verifyGithubIdentity,
 } from './lib/githubAuth';
 
-// Lazy-load heavy modals and console with automatic retry on transient chunk failure
+// Lazy-load heavy modals, motion config, and console with automatic retry on transient chunk failure
+const ModalMotionConfig = lazyWithRetry(() => import('./components/ModalMotionConfig'));
 const RepoModal = lazyWithRetry(() => import('./components/RepoModal'));
 const BlogModal = lazyWithRetry(() => import('./components/BlogModal'));
 const DeveloperStatsModal = lazyWithRetry(() => import('./components/DeveloperStatsModal'));
@@ -99,7 +98,7 @@ const LocalEnvModal = lazyWithRetry(() => import('./components/LocalEnvModal'));
 
 function ModalLoadingFallback({ lang }: { lang: 'en' | 'pl' }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#050a19]/75 backdrop-blur-[4px] pointer-events-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] backdrop-blur-[4px] pointer-events-auto">
       <div className="bg-theme-bg1 border border-theme-border px-4 py-3 flex items-center gap-2.5 font-mono text-xs text-theme-accent shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9)]">
         <RefreshCw size={14} className="animate-spin shrink-0" />
         <span>{lang === 'en' ? 'Loading module...' : 'Ładowanie widoku...'}</span>
@@ -203,7 +202,18 @@ export default function App() {
     };
   }, [isThemeMenuOpen]);
 
+  const themeAnimationTimerRef = useRef<number | null>(null);
   const selectThemeMode = useCallback((nextMode: ThemeMode) => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.add('theme-animating');
+      if (themeAnimationTimerRef.current !== null) {
+        window.clearTimeout(themeAnimationTimerRef.current);
+      }
+      themeAnimationTimerRef.current = window.setTimeout(() => {
+        document.documentElement.classList.remove('theme-animating');
+        themeAnimationTimerRef.current = null;
+      }, 1100);
+    }
     setThemeMode(nextMode);
     saveThemeMode(nextMode);
     setIsThemeMenuOpen(false);
@@ -224,6 +234,7 @@ export default function App() {
   const [localEnvMounted, setLocalEnvMounted] = useState(false);
   const [aiConfigVersion, setAiConfigVersion] = useState(0);
   const [isTerminalOpen, setIsTerminalOpen] = useState(false);
+  const [terminalMounted, setTerminalMounted] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
   const [activeSection, setActiveSection] = useState<'none' | 'featured' | 'projects' | 'journal'>('none');
   const [activeFeaturedIndex, setActiveFeaturedIndex] = useState(0);
@@ -240,10 +251,41 @@ export default function App() {
   const [isSidebarStatsCollapsed, setIsSidebarStatsCollapsed] = useState(false);
   const [sidebarCanScrollDown, setSidebarCanScrollDown] = useState(false);
   const [showEmptyCategories, setShowEmptyCategories] = useState(false);
+  const [isBlogStreamPulsing, setIsBlogStreamPulsing] = useState(false);
+  const blogPulseTimerRef = useRef<number | null>(null);
+
+  const handleFocusAllBlogPosts = useCallback(() => {
+    setSelectedBlogTag('all');
+    setBlogSearchQuery('');
+    if (blogPulseTimerRef.current !== null) {
+      window.clearTimeout(blogPulseTimerRef.current);
+    }
+    setIsBlogStreamPulsing(false);
+
+    if (typeof window !== 'undefined') {
+      window.requestAnimationFrame(() => {
+        setIsBlogStreamPulsing(true);
+        blogPulseTimerRef.current = window.setTimeout(() => {
+          setIsBlogStreamPulsing(false);
+          blogPulseTimerRef.current = null;
+        }, 640);
+
+        const targetEl = document.getElementById('blog_posts_stream') || mainListRef.current;
+        if (!targetEl) return;
+        const rect = targetEl.getBoundingClientRect();
+        const headerOffset = (headerHeightRef.current || 56) + 16;
+        const desiredTop = Math.max(0, window.scrollY + rect.top - headerOffset);
+        if (Math.abs(window.scrollY - desiredTop) > 24) {
+          window.scrollTo({ top: desiredTop, behavior: 'smooth' });
+        }
+      });
+    }
+  }, []);
 
   useEffect(() => { if (selectedRepo) setRepoMounted(true); }, [selectedRepo]);
   useEffect(() => { if (selectedBlogPost) setBlogMounted(true); }, [selectedBlogPost]);
   useEffect(() => { if (isLocalEnvModalOpen) setLocalEnvMounted(true); }, [isLocalEnvModalOpen]);
+  useEffect(() => { if (isTerminalOpen) setTerminalMounted(true); }, [isTerminalOpen]);
 
   useEffect(() => {
     if (!isMobileMoreOpen) return;
@@ -265,38 +307,8 @@ export default function App() {
     };
   }, [isMobileMoreOpen]);
 
-  // Defer modal chunks prefetch gently on browser idle with safe catches to avoid concurrent dev optimizeDeps races on first click
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const prefetch = () => {
-      void import('./components/RepoModal').catch(() => {});
-      void import('./components/BlogModal').catch(() => {});
-      void import('./components/DeveloperStatsModal').catch(() => {});
-      void import('./components/BlogStatsModal').catch(() => {});
-      void import('./components/GalaxyGraphModal').catch(() => {});
-    };
-
-    let idleId: number | undefined;
-    let timerId: number | undefined;
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-
-    if (typeof win.requestIdleCallback === 'function') {
-      idleId = win.requestIdleCallback(prefetch, { timeout: 2500 });
-    } else {
-      timerId = window.setTimeout(prefetch, 1500);
-    }
-
-    return () => {
-      if (idleId !== undefined && typeof win.cancelIdleCallback === 'function') {
-        win.cancelIdleCallback(idleId);
-      }
-      if (timerId !== undefined) {
-        window.clearTimeout(timerId);
-      }
-    };
+  const prefetchTerminalConsole = useCallback(() => {
+    void import('./components/TerminalConsole').catch(() => {});
   }, []);
 
   const handleSelectRepo = useCallback((repo: Repository) => {
@@ -376,6 +388,7 @@ export default function App() {
     return !!localStorage.getItem('github_repos_cache');
   });
   const [reposList, setReposList] = useState<Repository[]>(() => {
+    const hasInitialToken = Boolean(getStoredGithubToken());
     const cached = localStorage.getItem('github_repos_cache');
     if (cached) {
       try {
@@ -385,7 +398,11 @@ export default function App() {
             .filter((r: any) => {
               if (!r || typeof r.name !== 'string') return false;
               const isBlacklisted = REPO_BLACKLIST.some(b => b.toLowerCase() === r.name.toLowerCase());
-              return !isBlacklisted;
+              if (isBlacklisted) return false;
+              if (!hasInitialToken && (r.isPrivate || (Array.isArray(r.cat) && r.cat.includes('kul')))) {
+                return false;
+              }
+              return true;
             })
             .map((r: Repository) => {
               const safeR = sanitizeRepo(r);
@@ -402,13 +419,22 @@ export default function App() {
                   cachedNameLower === 'ai-agent-skills' ||
                   cachedNameLower === 'hermes-skills' ||
                   cachedNameLower === 'hermes-agent' ||
-                  cachedNameLower === 'skills-arena' ||
                   cachedNameLower.includes('skill') ||
                   cachedNameLower.includes('agent')
                 );
+              const isMisclassifiedPyplanetAsOpenplanet =
+                !base &&
+                (
+                  cachedNameLower === 'map-search-dev' ||
+                  (safeR.cat?.includes('pyplanet') &&
+                    (safeR.lang?.toLowerCase() === 'angelscript' ||
+                      (safeR.desc || '').toLowerCase().includes('openplanet')) &&
+                    !cachedNameLower.includes('pyplanet') &&
+                    !(safeR.desc || '').toLowerCase().includes('pyplanet'))
+                );
               const resolvedCat = base
                 ? base.cat
-                : isMisclassifiedSkillOrAgent
+                : (isMisclassifiedSkillOrAgent || isMisclassifiedPyplanetAsOpenplanet)
                   ? detectCategories(safeR)
                   : (safeR.cat && safeR.cat.length > 0 ? safeR.cat : ['other']);
               const merged = sanitizeRepo({
@@ -422,6 +448,11 @@ export default function App() {
                   featuresPl: base.featuresPl,
                   codeSnippet: base.codeSnippet,
                   capabilities: base.capabilities,
+                } : isMisclassifiedPyplanetAsOpenplanet ? {
+                  featuresEn: undefined,
+                  featuresPl: undefined,
+                  codeSnippet: undefined,
+                  capabilities: undefined,
                 } : {}),
                 isPrivate: base ? (base.isPrivate || base.cat.includes('kul')) : safeR.isPrivate,
                 isContributed: isContributed,
@@ -437,17 +468,14 @@ export default function App() {
     return REPOS
       .filter(r => {
         const isBlacklisted = REPO_BLACKLIST.some(b => b.toLowerCase() === r.name.toLowerCase());
-        return !isBlacklisted;
+        return !isBlacklisted && !r.isPrivate && !r.cat.includes('kul');
       })
       .map(r => {
-        const isPrivateOrAcademic = r.isPrivate || r.cat.includes('kul');
         const formatted = sanitizeRepo({
           ...r,
           cat: r.cat,
-          isPrivate: isPrivateOrAcademic,
+          isPrivate: false,
           isContributed: r.isContributed || CONTRIBUTED_FORKS.some(cf => cf.toLowerCase() === r.name.toLowerCase()),
-          stars: isPrivateOrAcademic ? 0 : r.stars,
-          commitsCount: isPrivateOrAcademic ? 0 : r.commitsCount
         });
         return autoEnrichRepo(formatted);
       });
@@ -459,6 +487,10 @@ export default function App() {
         reposList.find((r) => r.name.toLowerCase() === session.targetId.toLowerCase()) ||
         REPOS.find((r) => r.name.toLowerCase() === session.targetId.toLowerCase());
       if (!targetRepo) return;
+      if (targetRepo.isPrivate && !getStoredGithubToken()) return;
+      if (targetRepo.isPrivate) {
+        setHidePrivate(false);
+      }
       setIsBlogStatsModalOpen(false);
       setSelectedBlogPost(null);
       setIsBlogMinimized(false);
@@ -529,14 +561,41 @@ export default function App() {
     publicCount: number;
     privateCount: number;
   }>(() => {
+    const hasToken = Boolean(getStoredGithubToken());
     const cached = localStorage.getItem('github_sync_stats');
     if (cached) {
       try {
-        return JSON.parse(cached);
-      } catch (e) {}
+        const parsed = JSON.parse(cached);
+        return {
+          lastSync: parsed?.lastSync || null,
+          publicCount: Number(parsed?.publicCount) || 0,
+          privateCount: hasToken ? (Number(parsed?.privateCount) || 0) : 0,
+        };
+      } catch {}
     }
     return { lastSync: null, publicCount: 0, privateCount: 0 };
   });
+
+  const purgePrivateReposFromClient = useCallback(() => {
+    clearStoredGithubToken();
+    localStorage.removeItem('github_sync_stats');
+    setSyncStats({ lastSync: null, publicCount: 0, privateCount: 0 });
+    setHasGithubToken(false);
+    setHidePrivate(true);
+    setApiUser(null);
+    setSelectedRepo((prev) => (prev?.isPrivate ? null : prev));
+    setReposList((prev) => {
+      const publicOnly = prev.filter((r) => !r.isPrivate && !r.cat.includes('kul'));
+      try {
+        if (localStorage.getItem('github_repos_cache')) {
+          localStorage.setItem('github_repos_cache', JSON.stringify(publicOnly));
+        }
+      } catch {
+        // Ignore storage errors safely
+      }
+      return publicOnly;
+    });
+  }, []);
 
   // Helper to copy updated repository collection to clipboard
   const handleExportRepos = useCallback(() => {
@@ -607,9 +666,7 @@ export default function App() {
       let data: any[] = [];
 
       const downgradeInvalidToken = (warningMsg: string) => {
-        clearStoredGithubToken();
-        setHasGithubToken(false);
-        setApiUser(null);
+        purgePrivateReposFromClient();
         setTempTokenValue('');
         token = '';
         authWarning = warningMsg;
@@ -722,7 +779,10 @@ export default function App() {
               throw err;
             }
           } else {
-            data = await fetchPages('https://api.github.com/user/repos', token);
+            data = await fetchPages(
+              'https://api.github.com/user/repos?visibility=all&affiliation=owner,collaborator,organization_member',
+              token
+            );
           }
         } else {
           data = await fetchPublicReposWithFallback();
@@ -787,25 +847,6 @@ export default function App() {
         setTokenError(authWarning);
       }
 
-      // Proactively fetch context-aware-music-recommendation-system directly if missing.
-      // This serves as an absolute bulletproof fallback if standard listings filter it out.
-      const headers = buildGithubHeaders(usedAuthToken ? token : undefined);
-      if (usedAuthToken && token && Array.isArray(data)) {
-        const targetRepoName = 'context-aware-music-recommendation-system';
-        const alreadyFetched = data.some(r => r.name.toLowerCase() === targetRepoName.toLowerCase());
-        if (!alreadyFetched) {
-          try {
-            const specificRes = await fetch(`https://api.github.com/repos/tomekdot/${targetRepoName}`, { headers });
-            if (specificRes.ok) {
-              const specificData = await specificRes.json();
-              data.push(specificData);
-            }
-          } catch {
-            // Silent fallback when specific private endpoint is unavailable
-          }
-        }
-      }
-
       if (Array.isArray(data)) {
         data = data.filter(item => {
           const isBlacklisted = REPO_BLACKLIST.some(b => b.toLowerCase() === item.name.toLowerCase());
@@ -857,7 +898,7 @@ export default function App() {
             commitsCount = matchInStatic.commitsCount;
           } else {
             const cacheMatch = parsedCachedRepos.find(c => c.name.toLowerCase() === item.name.toLowerCase());
-            if (cacheMatch && cacheMatch.commitsCount > 0) {
+            if (cacheMatch && typeof cacheMatch.commitsCount === 'number' && cacheMatch.commitsCount > 0) {
               commitsCount = cacheMatch.commitsCount;
             }
           }
@@ -900,27 +941,14 @@ export default function App() {
           processedMap.set(enrichedRepo.name.toLowerCase(), enrichedRepo);
         });
 
-        // When GitHub token is active, GitHub API is the authoritative live source!
-        // Static REPOS are only preserved when unauthenticated (!usedAuthToken) for offline viewing.
+        const rawRepos = Array.from(processedMap.values());
+        const finalRepos = usedAuthToken
+          ? rawRepos
+          : rawRepos.filter(r => !r.isPrivate && !r.cat.includes('kul'));
+
         if (!usedAuthToken) {
-          REPOS.forEach(staticRepo => {
-            const isBlacklisted = REPO_BLACKLIST.some(b => b.toLowerCase() === staticRepo.name.toLowerCase());
-            if (isBlacklisted) return;
-
-            const key = staticRepo.name.toLowerCase();
-            const staticSlug = staticRepo.url ? staticRepo.url.split('/').pop()?.toLowerCase() : key;
-
-            const existsInMap = processedMap.has(key) || (staticSlug && processedMap.has(staticSlug));
-            if (!existsInMap) {
-              const isPrivateOrAcademic = staticRepo.isPrivate || staticRepo.cat.includes('kul');
-              if (isPrivateOrAcademic) {
-                processedMap.set(key, autoEnrichRepo(sanitizeRepo(staticRepo)));
-              }
-            }
-          });
+          setHidePrivate(true);
         }
-
-        const finalRepos = Array.from(processedMap.values());
 
         try {
           localStorage.setItem('github_repos_cache', JSON.stringify(finalRepos));
@@ -956,7 +984,7 @@ export default function App() {
       syncInFlightRef.current = false;
       setIsSyncing(false);
     }
-  }, []);
+  }, [purgePrivateReposFromClient]);
 
   useEffect(() => {
     let timerId: any;
@@ -978,10 +1006,10 @@ export default function App() {
     };
   }, [fetchGitHubData]);
 
-  // Asynchronously upgrade newly synced / rule-translated Polish repo descriptions via AI when available
+  // Asynchronously upgrade newly synced / rule-translated Polish repo descriptions via AI when Polish UI is active
   const attemptedAiTranslateRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (reposList.length === 0) return;
+    if (appLang !== 'pl' || reposList.length === 0) return;
 
     const pending = reposList.filter((r) => {
       const cleanEn = (r.desc || '').trim();
@@ -1000,6 +1028,7 @@ export default function App() {
         );
       }
 
+      const { translateReposBatchViaAi } = await import('./lib/repoTranslate');
       const upgraded = await translateReposBatchViaAi(pending, HAS_BACKEND, controller.signal);
       if (controller.signal.aborted || Object.keys(upgraded).length === 0) return;
 
@@ -1044,7 +1073,7 @@ export default function App() {
       window.clearTimeout(timerId);
       controller.abort();
     };
-  }, [reposList, aiConfigVersion]);
+  }, [reposList, aiConfigVersion, appLang]);
 
   // Prevent browser default navigation when dropping local files onto the page
   // (Prevents "Security Error: Content at https://... may not load or link to file:///")
@@ -1153,27 +1182,22 @@ export default function App() {
     return sorted;
   }, [reposList, hidePrivate]);
 
-  // Available min and max creation years across the complete repository portfolio
+  // Available min and max creation years across the currently accessible repository portfolio
   const { minAvailableYear, maxAvailableYear, yearDistribution } = useMemo(() => {
-    let min = 2021;
-    let max = 2026;
+    const sourceRepos = visibleStatsRepos.length > 0 ? visibleStatsRepos : reposList.filter(r => !r.isPrivate);
+    let min = sourceRepos.length > 0 ? safeRepoYear(sourceRepos[0]) : 2021;
+    let max = sourceRepos.length > 0 ? safeRepoYear(sourceRepos[0]) : 2026;
 
-    // Stable boundaries across the whole catalog
-    reposList.forEach(r => {
+    const dist: Record<number, number> = {};
+    sourceRepos.forEach(r => {
       const yr = safeRepoYear(r);
       if (yr < min) min = yr;
       if (yr > max) max = yr;
-    });
-
-    // Histogram distribution for currently visible repositories
-    const dist: Record<number, number> = {};
-    visibleStatsRepos.forEach(r => {
-      const yr = safeRepoYear(r);
       dist[yr] = (dist[yr] || 0) + 1;
     });
 
     return { minAvailableYear: min, maxAvailableYear: max, yearDistribution: dist };
-  }, [reposList, visibleStatsRepos]);
+  }, [visibleStatsRepos, reposList]);
 
   // Synchronize year range bounds when dataset bounds update
   useEffect(() => {
@@ -1373,11 +1397,12 @@ export default function App() {
 
   // 3 pinned Featured Projects (falls back to top starred visible repos)
   const featuredRepos = useMemo(() => {
-    const preferredOrder = ['goaladvent-dev', 'hermes-skills', 'pyplanet-plugins'];
+    const preferredOrder = ['goaladvent-dev', 'ai-agent-skills', 'hermes-skills', 'pyplanet-plugins'];
     const picked: Repository[] = [];
     const seen = new Set<string>();
 
     preferredOrder.forEach((target) => {
+      if (picked.length >= 3) return;
       const match = visibleStatsRepos.find((r) => r.name.toLowerCase() === target);
       if (match && !seen.has(match.name.toLowerCase())) {
         picked.push(match);
@@ -1425,7 +1450,7 @@ export default function App() {
     if (!navEl) return;
     const syncHeaderHeight = () => {
       const h = Math.round(navEl.getBoundingClientRect().height);
-      if (h > 0) {
+      if (h > 0 && h !== headerHeightRef.current) {
         headerHeightRef.current = h;
         document.documentElement.style.setProperty('--header-h', `${h}px`);
       }
@@ -1802,7 +1827,10 @@ export default function App() {
     if (h.startsWith('repo/')) {
       const targetName = decodeURIComponent(h.slice(5)).toLowerCase();
       const found = reposList.find((r) => r.name.toLowerCase() === targetName);
-      if (found) {
+      if (found && (!found.isPrivate || Boolean(getStoredGithubToken()))) {
+        if (found.isPrivate) {
+          setHidePrivate(false);
+        }
         setRepoMounted(true);
         setSelectedRepo(found);
         setIsRepoMinimized(false);
@@ -1892,35 +1920,35 @@ export default function App() {
   ]);
 
   return (
-    <div className="min-h-screen min-h-[100dvh] bg-transparent text-editorial-text font-sans flex flex-col justify-between overflow-x-clip selection:bg-editorial-accent selection:text-editorial-bg border-2 sm:border-4 md:border-8 border-theme-border transition-colors duration-1000">
+    <div className="min-h-screen min-h-[100dvh] bg-transparent text-editorial-text font-sans flex flex-col justify-between overflow-x-clip selection:bg-editorial-accent selection:text-editorial-bg border-2 sm:border-4 md:border-8 border-theme-border">
       
       {/* 1. Compact Sticky Header Toolbar */}
-      <nav id="top_app_navbar" className="sticky top-0 z-40 bg-theme-bg0/80 border-b border-theme-border shadow-[0_8px_24px_-8px_rgba(2,6,23,0.75)] backdrop-blur-[8px] transition-colors duration-1000">
-        <div className="h-14 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
-        <div className="flex items-center gap-3 sm:gap-5 min-w-0 flex-1">
+      <nav id="top_app_navbar" className="sticky top-0 z-40 bg-theme-bg0/80 border-b border-theme-border shadow-[0_8px_24px_-8px_rgba(2,6,23,0.75)] backdrop-blur-[8px]">
+        <div className="h-14 px-2.5 min-[360px]:px-3 sm:px-6 flex items-center justify-between gap-1.5 min-[360px]:gap-2 sm:gap-4">
+        <div className="flex items-center gap-2 min-[360px]:gap-3 sm:gap-5 min-w-0 flex-1">
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="flex items-center gap-2 sm:gap-2.5 cursor-pointer group shrink-0"
+            className="flex items-center gap-1.5 min-[360px]:gap-2 sm:gap-2.5 cursor-pointer group shrink-0"
             aria-label={appLang === 'en' ? 'Scroll to top' : 'Przewiń na górę'}
           >
             {!avatarError ? (
               <img 
-                src="https://avatars.githubusercontent.com/tomekdot?s=80" 
+                src="https://avatars.githubusercontent.com/tomekdot?s=182" 
                 alt="tomekdot avatar mini" 
                 width="28"
                 height="28"
                 loading="eager"
                 decoding="async"
                 onError={() => setAvatarError(true)}
-                className="w-7 h-7 rounded-full border border-[var(--border-strong)] shrink-0"
+                className="w-6 h-6 min-[360px]:w-7 min-[360px]:h-7 rounded-full border border-[var(--border-strong)] shrink-0"
               />
             ) : (
-              <span className="w-7 h-7 rounded-full border border-[var(--border-strong)] bg-[var(--bg-2)] flex items-center justify-center font-mono text-[11px] font-bold text-theme-accent shrink-0">
+              <span className="w-6 h-6 min-[360px]:w-7 min-[360px]:h-7 rounded-full border border-[var(--border-strong)] bg-[var(--bg-2)] flex items-center justify-center font-mono text-[11px] font-bold text-theme-accent shrink-0">
                 TD
               </span>
             )}
-            <span translate="no" className="font-mono font-bold tracking-normal text-sm text-white group-hover:text-theme-accent transition-colors whitespace-nowrap shrink-0 notranslate">
+            <span translate="no" className="font-mono font-bold tracking-normal text-[13px] min-[360px]:text-sm text-white group-hover:text-theme-accent transition-colors whitespace-nowrap shrink-0 notranslate">
               tomekdot
             </span>
           </button>
@@ -1963,8 +1991,8 @@ export default function App() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Command Palette Trigger (Ctrl/Cmd + K) */}
+        <div className="flex items-center gap-1 min-[360px]:gap-1.5 sm:gap-2 shrink-0">
+          {/* Command Palette Trigger (Ctrl/Cmd + K) — moved into overflow menu on ultra-narrow <360px phones */}
           <button
             type="button"
             id="open_command_palette_btn"
@@ -1974,7 +2002,7 @@ export default function App() {
             }}
             aria-label={appLang === 'en' ? 'Command palette' : 'Paleta poleceń'}
             title={appLang === 'en' ? 'Command palette (Ctrl/Cmd+K)' : 'Paleta poleceń (Ctrl/Cmd+K)'}
-            className="w-11 h-11 sm:w-auto sm:min-w-[44px] sm:px-3 flex items-center justify-center gap-1.5 text-[var(--text-dim)] hover:text-white border border-theme-border bg-theme-bg1 hover:bg-theme-bg2 hover:border-theme-accent/60 transition-colors font-mono cursor-pointer shrink-0 text-xs"
+            className="hidden min-[360px]:flex w-11 h-11 sm:w-auto sm:min-w-[44px] sm:px-3 items-center justify-center gap-1.5 text-[var(--text-dim)] hover:text-white border border-theme-border bg-theme-bg1 hover:bg-theme-bg2 hover:border-theme-accent/60 transition-colors font-mono cursor-pointer shrink-0 text-xs"
           >
             <Command size={15} className="text-theme-accent shrink-0" />
             <span className="hidden lg:inline font-semibold">⌘K</span>
@@ -1995,7 +2023,7 @@ export default function App() {
 
             const renderThemeIcon = (target: ResolvedThemeName, size = 15) => {
               if (target === 'morning') return <Sunrise size={size} className="text-amber-300 shrink-0" />;
-              if (target === 'day') return <Sun size={size} className="text-theme-accent shrink-0" />;
+              if (target === 'day') return <Sun size={size} className="text-amber-300 shrink-0" />;
               if (target === 'evening') return <Sunset size={size} className="text-[#f472b6] shrink-0" />;
               return <Moon size={size} className="text-theme-accent shrink-0" />;
             };
@@ -2140,8 +2168,23 @@ export default function App() {
                 id="mobile_header_more_menu"
                 role="menu"
                 aria-label={appLang === 'en' ? 'External profiles and support' : 'Profile zewnętrzne i wsparcie'}
-                className="absolute right-0 top-full mt-2 w-48 bg-theme-bg1 border border-theme-border-strong shadow-[0_16px_40px_-8px_rgba(2,6,23,0.9)] p-1.5 space-y-1 z-50 font-mono text-xs"
+                className="absolute right-0 top-full mt-2 w-52 bg-theme-bg1 border border-theme-border-strong shadow-[0_16px_40px_-8px_rgba(2,6,23,0.9)] p-1.5 space-y-1 z-50 font-mono text-xs"
               >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsMobileMoreOpen(false);
+                    setCommandPaletteMounted(true);
+                    setIsCommandPaletteOpen(true);
+                  }}
+                  className="min-[360px]:hidden w-full min-h-[44px] px-3 flex items-center justify-between text-[var(--text)] hover:text-white hover:bg-theme-bg2 transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Command size={15} className="text-theme-accent" />
+                    <span>{appLang === 'en' ? 'Command Palette' : 'Paleta poleceń'}</span>
+                  </span>
+                </button>
                 <a
                   href="https://github.com/tomekdot"
                   target="_blank"
@@ -2219,7 +2262,7 @@ export default function App() {
       </nav>
 
       {/* 2. Compact Interactive Hero Profile Block (<= 55vh target) */}
-      <header id="app_profile_hero" className="relative overflow-hidden border-b border-theme-border px-4 sm:px-6 md:px-8 py-5 sm:py-7 md:py-9 bg-transparent transition-colors duration-1000">
+      <header id="app_profile_hero" className="relative overflow-hidden border-b border-theme-border px-4 sm:px-6 md:px-8 py-5 sm:py-7 md:py-9 bg-transparent">
         <HeroBackdrop />
         <div className="relative z-10 flex flex-col sm:flex-row items-center sm:items-start gap-4 sm:gap-6 md:gap-8">
           {/* Avatar (64px mobile, 80px-96px desktop) with error monogram fallback */}
@@ -2247,7 +2290,7 @@ export default function App() {
             <div data-hero-clear className="min-w-0 max-w-xl mx-auto sm:mx-0">
               <h1
                 translate="no"
-                className="text-[40px] sm:text-[52px] md:text-[60px] lg:text-[64px] font-extrabold tracking-[-0.02em] font-sans text-white leading-[1.02] [text-wrap:balance] notranslate"
+                className="text-[40px] sm:text-[52px] md:text-[60px] lg:text-[64px] font-bold tracking-[-0.02em] font-sans text-white leading-[1.02] [text-wrap:balance] notranslate"
               >
                 tomekdot
               </h1>
@@ -2353,19 +2396,19 @@ export default function App() {
       <section
         id="featured"
         aria-label={appLang === 'en' ? 'Featured Projects and Knowledge Graph' : 'Wyróżnione projekty i graf wiedzy'}
-        className="border-b border-theme-border bg-theme-bg0/75 px-4 sm:px-6 md:px-8 py-5 sm:py-6 transition-colors duration-1000"
+        className="border-b border-theme-border bg-theme-bg0/75 px-4 sm:px-6 md:px-8 py-5 sm:py-6"
       >
-        <div className="flex items-center justify-between gap-3 mb-3.5">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 mb-3.5">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <Sparkles size={14} className="text-theme-accent shrink-0" />
-            <h2 className="text-xs font-mono font-bold uppercase tracking-[0.2em] text-[var(--text)] truncate">
+            <h2 className="text-[11px] sm:text-xs font-mono font-bold uppercase tracking-[0.1em] sm:tracking-[0.2em] text-[var(--text)] truncate">
               {appLang === 'en' ? 'Featured Work' : 'Wyróżnione Projekty'}
             </h2>
           </div>
           <button
             type="button"
             onClick={() => jumpToSection('projects')}
-            className="text-xs font-mono text-theme-accent hover:text-[#7dd3fc] inline-flex items-center gap-1 cursor-pointer shrink-0 tracking-normal"
+            className="text-[11px] sm:text-xs font-mono text-theme-accent hover:text-[#7dd3fc] inline-flex items-center gap-1 cursor-pointer shrink-0 tracking-normal whitespace-nowrap"
           >
             <span>{appLang === 'en' ? 'All repositories' : 'Wszystkie repozytoria'}</span>
             <ArrowRight size={12} />
@@ -2493,10 +2536,10 @@ export default function App() {
       </section>
 
       {/* 3. Core Workspace Section */}
-      <main id="workspace_section" className="workspace-grid flex-grow divide-y md:divide-y-0 md:divide-x divide-[var(--border)] border-b border-[var(--border)] bg-[var(--bg-1)] min-h-0 transition-colors duration-1000">
+      <main id="workspace_section" className="workspace-grid flex-grow divide-y md:divide-y-0 md:divide-x divide-[var(--border)] border-b border-[var(--border)] bg-[var(--bg-1)] min-h-0">
         {/* Left Sidebar block - fixed 320px width, sticky scrolling, layout containment */}
-        <aside className="sidebar bg-[var(--bg-0)] md:self-stretch transition-colors duration-1000">
-          <div className="sidebar__sticky md:relative">
+        <aside className="sidebar bg-[var(--bg-0)] md:self-stretch">
+          <div className="sidebar__sticky">
           <div
             ref={sidebarScrollRef}
             onScroll={updateSidebarScrollFade}
@@ -3048,16 +3091,20 @@ export default function App() {
                   type="button"
                   id="journal_posts_filter_tile"
                   aria-pressed={selectedBlogTag === 'all' && blogSearchQuery.trim() === ''}
-                  onClick={() => {
-                    setSelectedBlogTag('all');
-                    setBlogSearchQuery('');
-                  }}
-                  className="stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border border-l-[3px] border-l-[#4ade80] transition-colors flex flex-col justify-between text-left cursor-pointer group overflow-hidden min-w-0"
-                  title={appLang === 'en' ? 'Show all journal posts' : 'Pokaż wszystkie wpisy'}
+                  onClick={handleFocusAllBlogPosts}
+                  className={`stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-border-strong border-l-[3px] border-l-[#4ade80] transition-all duration-150 active:scale-[0.97] flex flex-col justify-between text-left cursor-pointer group overflow-hidden min-w-0 ${
+                    isBlogStreamPulsing ? 'journal-stat-tile--confirm' : ''
+                  }`}
+                  title={appLang === 'en' ? 'Show & highlight all journal posts' : 'Pokaż i podświetl wszystkie wpisy'}
                 >
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] transition-colors truncate">
-                    {appLang === 'en' ? 'Posts' : 'Wpisy'}
-                  </span>
+                  <div className="flex items-center justify-between w-full gap-1">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] transition-colors truncate">
+                      {appLang === 'en' ? 'Posts' : 'Wpisy'}
+                    </span>
+                    {selectedBlogTag === 'all' && blogSearchQuery.trim() === '' && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#4ade80] shrink-0" />
+                    )}
+                  </div>
                   <span className="text-2xl sm:text-[26px] font-bold text-[#4ade80] leading-tight tabular-nums mt-1.5 block">
                     <AnimatedNumber value={BLOG_POSTS.length} />
                   </span>
@@ -3071,12 +3118,17 @@ export default function App() {
                     setIsBlogTagsCollapsed(false);
                     setShowAllBlogTags((v) => !v);
                   }}
-                  className="stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border border-l-[3px] border-l-[#a78bfa] transition-colors flex flex-col justify-between text-left cursor-pointer group overflow-hidden min-w-0"
+                  className="stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-border-strong border-l-[3px] border-l-[#a78bfa] transition-all duration-150 active:scale-[0.97] flex flex-col justify-between text-left cursor-pointer group overflow-hidden min-w-0"
                   title={appLang === 'en' ? 'Toggle all blog tags' : 'Rozwiń wszystkie tagi bloga'}
                 >
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] transition-colors truncate">
-                    {appLang === 'en' ? 'Tags' : 'Tagi'}
-                  </span>
+                  <div className="flex items-center justify-between w-full gap-1">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] transition-colors truncate">
+                      {appLang === 'en' ? 'Tags' : 'Tagi'}
+                    </span>
+                    {(showAllBlogTags || selectedBlogTag !== 'all') && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#a78bfa] shrink-0" />
+                    )}
+                  </div>
                   <span className="text-2xl sm:text-[26px] font-bold text-[#a78bfa] leading-tight tabular-nums mt-1.5 block">
                     <AnimatedNumber value={allBlogTags.length} />
                   </span>
@@ -3341,28 +3393,6 @@ export default function App() {
                     >
                       <RefreshCw size={11} className={isSyncing ? 'animate-spin' : ''} />
                       <span>{appLang === 'en' ? 'Retry Sync' : 'Ponów'}</span>
-                    </button>
-                  </div>
-                )}
-
-                {/* Contextual GitHub API Token notice when Private repositories are revealed without an active PAT */}
-                {!hidePrivate && !hasGithubToken && (
-                  <div className="p-2 sm:p-2.5 bg-theme-bg2 border border-theme-border flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-editorial-muted">
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <Key size={12} className="text-amber-400 shrink-0" />
-                      <span className="leading-snug">
-                        {appLang === 'en'
-                          ? 'Viewing cached private repository snapshots. Add a GitHub API token (PAT) for live private sync.'
-                          : 'Wyświetlasz zapisane migawki prywatnych repozytoriów. Dodaj klucz API GitHub (PAT), aby zsynchronizować na żywo.'}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsTokenModalOpen(true)}
-                      className="px-2.5 py-1 bg-theme-bg1 hover:bg-amber-950/40 border border-amber-700/60 hover:border-amber-500 text-amber-300 font-bold uppercase tracking-wider text-[11px] transition-colors cursor-pointer shrink-0 flex items-center gap-1"
-                    >
-                      <Key size={11} />
-                      <span>{appLang === 'en' ? 'Add GitHub Key' : 'Dodaj klucz GitHub'}</span>
                     </button>
                   </div>
                 )}
@@ -3704,7 +3734,11 @@ export default function App() {
                     )}
                   </div>
 
-                  <span className="text-xs text-[var(--text-dim)] font-mono tabular-nums">
+                  <span
+                    className={`text-xs font-mono tabular-nums transition-colors duration-200 ${
+                      isBlogStreamPulsing ? 'text-[#4ade80] font-bold' : 'text-[var(--text-dim)]'
+                    }`}
+                  >
                     {filteredBlogPosts.length} {appLang === 'en' ? 'articles found' : 'artykułów'}
                   </span>
                 </div>
@@ -3731,7 +3765,12 @@ export default function App() {
               )}
 
               {/* Blog Posts Stream layout */}
-              <div className="pt-2 sm:pt-3 space-y-6 min-h-[520px]">
+              <div
+                id="blog_posts_stream"
+                className={`pt-2 sm:pt-3 space-y-6 min-h-[520px] ${
+                  isBlogStreamPulsing ? 'blog-stream--confirm' : ''
+                }`}
+              >
                 {filteredBlogPosts.length === 0 ? (
                   <div className="text-center py-16 px-4 rounded-[8px] border border-dashed border-editorial-border bg-editorial-sidebar-bg space-y-4">
                     <Newspaper size={28} className="mx-auto text-editorial-muted" />
@@ -3963,14 +4002,17 @@ export default function App() {
                   <button
                     type="button"
                     aria-pressed={selectedBlogTag === 'all' && blogSearchQuery.trim() === ''}
-                    onClick={() => {
-                      setSelectedBlogTag('all');
-                      setBlogSearchQuery('');
-                      document.getElementById('workspace_section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }}
-                    className="stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 border border-theme-border border-l-[3px] border-l-[#4ade80] text-left cursor-pointer"
+                    onClick={handleFocusAllBlogPosts}
+                    className={`stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 border border-theme-border border-l-[3px] border-l-[#4ade80] text-left cursor-pointer transition-all duration-150 active:scale-[0.97] ${
+                      isBlogStreamPulsing ? 'journal-stat-tile--confirm' : ''
+                    }`}
                   >
-                    <span className="text-[11px] font-semibold uppercase text-[var(--text-dim)] block">{appLang === 'en' ? 'Posts' : 'Wpisy'}</span>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-semibold uppercase text-[var(--text-dim)] block">{appLang === 'en' ? 'Posts' : 'Wpisy'}</span>
+                      {selectedBlogTag === 'all' && blogSearchQuery.trim() === '' && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#4ade80] shrink-0" />
+                      )}
+                    </div>
                     <span className="text-2xl font-bold text-[#4ade80] tabular-nums block mt-1">
                       <AnimatedNumber value={BLOG_POSTS.length} />
                     </span>
@@ -4011,7 +4053,7 @@ export default function App() {
       {/* 5. Responsive Editorial Footer with Fixed FAB Safe Clearance */}
       <footer
         id="app_main_footer"
-        className="bg-[var(--bg-0)] app-footer-safe transition-colors duration-1000"
+        className="bg-[var(--bg-0)] app-footer-safe"
       >
         <div className="footer__inner">
           <div className="footer__brand">
@@ -4044,7 +4086,7 @@ export default function App() {
                       aria-label={tipText}
                       data-tip={tipText}
                       title={tipText}
-                      className="inline-flex items-center justify-center w-5 h-5 rounded-full text-[var(--text-dim)] hover:text-[var(--text)] transition-colors cursor-help"
+                      className="inline-flex items-center justify-center w-6 h-6 rounded-full text-[var(--text-dim)] hover:text-[var(--text)] transition-colors cursor-help"
                     >
                       <Info size={13} aria-hidden="true" />
                     </button>
@@ -4125,218 +4167,302 @@ export default function App() {
         <MinimizedDock items={minimizedDockItems} lang={appLang} />
       )}
 
-      {repoMounted && (
-        <ErrorBoundary compact lang={appLang} onReset={() => { setSelectedRepo(null); setIsRepoMinimized(false); setRepoMounted(false); }}>
-          <Suspense fallback={activeSelectedRepo && !isRepoMinimized ? <ModalLoadingFallback lang={appLang} /> : null}>
-            <RepoModal
-              repo={activeSelectedRepo}
-              onClose={() => {
-                if (activeSelectedRepo) {
-                  const key = `repo:${activeSelectedRepo.name.toLowerCase()}`;
-                  setMinimizedOrder((prev) => prev.filter((k) => k !== key));
-                }
-                setSelectedRepo(null);
-                setIsRepoMinimized(false);
-                setRepoChatRestore(null);
-              }}
-              lang={appLang}
-              isMinimized={isRepoMinimized}
-              hideMinimizedDock={true}
-              onMinimize={() => {
-                if (activeSelectedRepo) {
-                  const key = `repo:${activeSelectedRepo.name.toLowerCase()}`;
-                  setMinimizedOrder((prev) => [key, ...prev.filter((k) => k !== key)]);
-                }
-                setIsRepoMinimized(true);
-              }}
-              onRestore={() => {
-                if (activeSelectedRepo) {
-                  const key = `repo:${activeSelectedRepo.name.toLowerCase()}`;
-                  setMinimizedOrder((prev) => prev.filter((k) => k !== key));
-                }
-                setIsRepoMinimized(false);
-              }}
-              onUpdateRepo={handleUpdateRepo}
-              initialTab={repoChatRestore ? 'ai' : undefined}
-              initialChatMessages={repoChatRestore?.messages || null}
-              initialChatSessionId={repoChatRestore?.sessionId || null}
-              openChatRequestKey={repoChatRestore?.requestKey || 0}
-              onOpenSavedChatSession={handleOpenSavedChatSession}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-
-      {blogMounted && (
-        <ErrorBoundary compact lang={appLang} onReset={() => { setSelectedBlogPost(null); setIsBlogMinimized(false); setBlogMounted(false); }}>
-          <Suspense fallback={selectedBlogPost && !isBlogMinimized ? <ModalLoadingFallback lang={appLang} /> : null}>
-            <BlogModal
-              post={selectedBlogPost}
-              onClose={() => {
-                if (selectedBlogPost) {
-                  const key = `blog:${selectedBlogPost.id}`;
-                  setMinimizedOrder((prev) => prev.filter((k) => k !== key));
-                }
-                setSelectedBlogPost(null);
-                setIsBlogMinimized(false);
-              }}
-              lang={appLang}
-              isMinimized={isBlogMinimized}
-              hideMinimizedDock={true}
-              onMinimize={() => {
-                if (selectedBlogPost) {
-                  const key = `blog:${selectedBlogPost.id}`;
-                  setMinimizedOrder((prev) => [key, ...prev.filter((k) => k !== key)]);
-                }
-                setIsBlogMinimized(true);
-              }}
-              onRestore={() => {
-                if (selectedBlogPost) {
-                  const key = `blog:${selectedBlogPost.id}`;
-                  setMinimizedOrder((prev) => prev.filter((k) => k !== key));
-                }
-                setIsBlogMinimized(false);
-              }}
-              onOpenAiTools={handleOpenBlogAiTools}
-              onSelectTag={(tag) => {
-                setSelectedBlogPost(null);
-                setIsBlogMinimized(false);
-                setActiveWorkspaceTab('blog');
-                setSelectedBlogTag(tag);
-              }}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-
-      {/* 8. Floating Developer Terminal Toggle & Console */}
-      <ErrorBoundary compact lang={appLang}>
+      {(repoMounted || blogMounted || statsMounted || blogStatsMounted || galaxyMounted || commandPaletteMounted || localEnvMounted) && (
         <Suspense fallback={null}>
-          <TerminalConsole 
-            onSelectCategory={(cat) => setSelectedCategory(cat as any)} 
-            lang={appLang} 
-            repos={reposList} 
-            isModalOpen={isAnyModalOpen} 
-            onOpenRepo={handleSelectRepo}
-            onOpenLocalEnv={() => setIsLocalEnvModalOpen(true)}
-            isOpen={isTerminalOpen}
-            onToggle={(next) => setIsTerminalOpen((prev) => (next !== undefined ? next : !prev))}
-          />
+          <ModalMotionConfig>
+            {repoMounted && (
+              <ErrorBoundary compact lang={appLang} onReset={() => { setSelectedRepo(null); setIsRepoMinimized(false); setRepoMounted(false); }}>
+                <Suspense fallback={activeSelectedRepo && !isRepoMinimized ? <ModalLoadingFallback lang={appLang} /> : null}>
+                  <RepoModal
+                    repo={activeSelectedRepo}
+                    onClose={() => {
+                      if (activeSelectedRepo) {
+                        const key = `repo:${activeSelectedRepo.name.toLowerCase()}`;
+                        setMinimizedOrder((prev) => prev.filter((k) => k !== key));
+                      }
+                      setSelectedRepo(null);
+                      setIsRepoMinimized(false);
+                      setRepoChatRestore(null);
+                    }}
+                    lang={appLang}
+                    isMinimized={isRepoMinimized}
+                    hideMinimizedDock={true}
+                    onMinimize={() => {
+                      if (activeSelectedRepo) {
+                        const key = `repo:${activeSelectedRepo.name.toLowerCase()}`;
+                        setMinimizedOrder((prev) => [key, ...prev.filter((k) => k !== key)]);
+                      }
+                      setIsRepoMinimized(true);
+                    }}
+                    onRestore={() => {
+                      if (activeSelectedRepo) {
+                        const key = `repo:${activeSelectedRepo.name.toLowerCase()}`;
+                        setMinimizedOrder((prev) => prev.filter((k) => k !== key));
+                      }
+                      setIsRepoMinimized(false);
+                    }}
+                    onUpdateRepo={handleUpdateRepo}
+                    initialTab={repoChatRestore ? 'ai' : undefined}
+                    initialChatMessages={repoChatRestore?.messages || null}
+                    initialChatSessionId={repoChatRestore?.sessionId || null}
+                    openChatRequestKey={repoChatRestore?.requestKey || 0}
+                    onOpenSavedChatSession={handleOpenSavedChatSession}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            )}
+
+            {blogMounted && (
+              <ErrorBoundary compact lang={appLang} onReset={() => { setSelectedBlogPost(null); setIsBlogMinimized(false); setBlogMounted(false); }}>
+                <Suspense fallback={selectedBlogPost && !isBlogMinimized ? <ModalLoadingFallback lang={appLang} /> : null}>
+                  <BlogModal
+                    post={selectedBlogPost}
+                    onClose={() => {
+                      if (selectedBlogPost) {
+                        const key = `blog:${selectedBlogPost.id}`;
+                        setMinimizedOrder((prev) => prev.filter((k) => k !== key));
+                      }
+                      setSelectedBlogPost(null);
+                      setIsBlogMinimized(false);
+                    }}
+                    lang={appLang}
+                    isMinimized={isBlogMinimized}
+                    hideMinimizedDock={true}
+                    onMinimize={() => {
+                      if (selectedBlogPost) {
+                        const key = `blog:${selectedBlogPost.id}`;
+                        setMinimizedOrder((prev) => [key, ...prev.filter((k) => k !== key)]);
+                      }
+                      setIsBlogMinimized(true);
+                    }}
+                    onRestore={() => {
+                      if (selectedBlogPost) {
+                        const key = `blog:${selectedBlogPost.id}`;
+                        setMinimizedOrder((prev) => prev.filter((k) => k !== key));
+                      }
+                      setIsBlogMinimized(false);
+                    }}
+                    onOpenAiTools={handleOpenBlogAiTools}
+                    onSelectTag={(tag) => {
+                      setSelectedBlogPost(null);
+                      setIsBlogMinimized(false);
+                      setActiveWorkspaceTab('blog');
+                      setSelectedBlogTag(tag);
+                    }}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            )}
+            {statsMounted && (
+              <ErrorBoundary compact lang={appLang} onReset={() => { setIsStatsModalOpen(false); setStatsMounted(false); }}>
+                <Suspense fallback={isStatsModalOpen ? <ModalLoadingFallback lang={appLang} /> : null}>
+                  <DeveloperStatsModal
+                    isOpen={isStatsModalOpen}
+                    onClose={() => setIsStatsModalOpen(false)}
+                    repos={visibleStatsRepos}
+                    lang={appLang}
+                    initialTab="new_plugins"
+                    onSelectRepo={(r) => {
+                      setIsStatsModalOpen(false);
+                      handleSelectRepo(r);
+                    }}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            )}
+
+            {blogStatsMounted && (
+              <ErrorBoundary compact lang={appLang} onReset={() => { setIsBlogStatsModalOpen(false); setBlogStatsMounted(false); }}>
+                <Suspense fallback={isBlogStatsModalOpen ? <ModalLoadingFallback lang={appLang} /> : null}>
+                  <BlogStatsModal
+                    isOpen={isBlogStatsModalOpen}
+                    onClose={() => {
+                      setIsBlogStatsModalOpen(false);
+                      setBlogStatsInitialPrompt(null);
+                      setBlogStatsInitialChatMessages(null);
+                      setBlogStatsInitialChatSessionId(null);
+                    }}
+                    blogPosts={BLOG_POSTS}
+                    lang={appLang}
+                    initialPostId={blogStatsTargetPostId}
+                    initialTab={blogStatsInitialTab}
+                    initialVersionMode={blogStatsInitialVersionMode}
+                    initialPrompt={blogStatsInitialPrompt}
+                    initialChatMessages={blogStatsInitialChatMessages}
+                    initialChatSessionId={blogStatsInitialChatSessionId}
+                    openRequestKey={blogStatsOpenKey}
+                    onOpenSavedChatSession={handleOpenSavedChatSession}
+                    onSelectBlogPost={(post) => {
+                      setIsBlogStatsModalOpen(false);
+                      handleSelectBlogPost(post);
+                    }}
+                    onOpenGalaxyGraph={(tag) => {
+                      if (tag && tag !== 'all') {
+                        setSelectedBlogTag(tag);
+                      }
+                      setGalaxyFilterMode('tags');
+                      setIsGalaxyModalOpen(true);
+                    }}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            )}
+
+            {galaxyMounted && (
+              <ErrorBoundary compact lang={appLang} onReset={() => { setIsGalaxyModalOpen(false); setGalaxyMounted(false); }}>
+                <Suspense fallback={isGalaxyModalOpen ? <ModalLoadingFallback lang={appLang} /> : null}>
+                  <GalaxyGraphModal
+                    isOpen={isGalaxyModalOpen}
+                    onClose={() => setIsGalaxyModalOpen(false)}
+                    blogPosts={BLOG_POSTS}
+                    repositories={visibleStatsRepos}
+                    lang={appLang}
+                    initialFilterMode={galaxyFilterMode}
+                    onSelectBlogPost={(post) => {
+                      setIsGalaxyModalOpen(false);
+                      handleSelectBlogPost(post);
+                    }}
+                    onSelectTag={(tag) => {
+                      setSelectedBlogTag(tag);
+                      setActiveWorkspaceTab('blog');
+                    }}
+                    onOpenAiDiscussion={(post) => {
+                      setIsGalaxyModalOpen(false);
+                      handleOpenBlogAiTools(post, 'chat');
+                    }}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            )}
+
+            {commandPaletteMounted && (
+              <ErrorBoundary compact lang={appLang} onReset={() => { setIsCommandPaletteOpen(false); setCommandPaletteMounted(false); }}>
+                <Suspense fallback={null}>
+                  <CommandPalette
+                    isOpen={isCommandPaletteOpen}
+                    onClose={() => setIsCommandPaletteOpen(false)}
+                    repos={visibleStatsRepos}
+                    posts={BLOG_POSTS}
+                    lang={appLang}
+                    onSelectRepo={handleSelectRepo}
+                    onSelectPost={handleSelectBlogPost}
+                    onSelectBlogTag={(tag) => {
+                      setActiveWorkspaceTab('blog');
+                      setSelectedBlogTag(tag);
+                    }}
+                    onJumpSection={jumpToSection}
+                    onOpenGalaxy={() => {
+                      setGalaxyFilterMode('all');
+                      setIsGalaxyModalOpen(true);
+                    }}
+                    onOpenDevStats={() => setIsStatsModalOpen(true)}
+                    onOpenBlogStats={() => {
+                      setBlogStatsInitialPrompt(null);
+                      setBlogStatsOpenKey((k) => k + 1);
+                      setIsBlogStatsModalOpen(true);
+                    }}
+                    onOpenTerminal={() => {
+                      setTerminalMounted(true);
+                      setIsTerminalOpen(true);
+                    }}
+                    onToggleLang={() => setAppLang((l) => (l === 'en' ? 'pl' : 'en'))}
+                    onOpenTokenAdmin={() => setIsTokenModalOpen(true)}
+                    onOpenLocalEnv={() => setIsLocalEnvModalOpen(true)}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            )}
+
+            {localEnvMounted && (
+              <ErrorBoundary compact lang={appLang} onReset={() => { setIsLocalEnvModalOpen(false); setLocalEnvMounted(false); }}>
+                <Suspense fallback={isLocalEnvModalOpen ? <ModalLoadingFallback lang={appLang} /> : null}>
+                  <LocalEnvModal
+                    isOpen={isLocalEnvModalOpen}
+                    onClose={() => setIsLocalEnvModalOpen(false)}
+                    lang={appLang}
+                    onConfigChanged={({ githubTokenChanged } = {}) => {
+                      setAiConfigVersion((v) => v + 1);
+                      if (githubTokenChanged) {
+                        const tok = getStoredGithubToken();
+                        setTempTokenValue(tok);
+                        if (tok) {
+                          setHasGithubToken(true);
+                          setHidePrivate(false);
+                        } else {
+                          purgePrivateReposFromClient();
+                        }
+                        fetchGitHubData(true);
+                      }
+                    }}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            )}
+          </ModalMotionConfig>
         </Suspense>
-      </ErrorBoundary>
-
-      {/* 9. Full Developer Statistics & Changelog Modal for Repos */}
-      {statsMounted && (
-        <ErrorBoundary compact lang={appLang} onReset={() => { setIsStatsModalOpen(false); setStatsMounted(false); }}>
-          <Suspense fallback={isStatsModalOpen ? <ModalLoadingFallback lang={appLang} /> : null}>
-            <DeveloperStatsModal
-              isOpen={isStatsModalOpen}
-              onClose={() => setIsStatsModalOpen(false)}
-              repos={visibleStatsRepos}
-              lang={appLang}
-              initialTab="new_plugins"
-              onSelectRepo={(r) => {
-                setIsStatsModalOpen(false);
-                handleSelectRepo(r);
-              }}
-            />
-          </Suspense>
-        </ErrorBoundary>
       )}
 
-      {/* 9.5 Full Blog Stats & Interactive AI Synthesis Modal */}
-      {blogStatsMounted && (
-        <ErrorBoundary compact lang={appLang} onReset={() => { setIsBlogStatsModalOpen(false); setBlogStatsMounted(false); }}>
-          <Suspense fallback={isBlogStatsModalOpen ? <ModalLoadingFallback lang={appLang} /> : null}>
-            <BlogStatsModal
-              isOpen={isBlogStatsModalOpen}
-              onClose={() => {
-                setIsBlogStatsModalOpen(false);
-                setBlogStatsInitialPrompt(null);
-                setBlogStatsInitialChatMessages(null);
-                setBlogStatsInitialChatSessionId(null);
-              }}
-              blogPosts={BLOG_POSTS}
-              lang={appLang}
-              initialPostId={blogStatsTargetPostId}
-              initialTab={blogStatsInitialTab}
-              initialVersionMode={blogStatsInitialVersionMode}
-              initialPrompt={blogStatsInitialPrompt}
-              initialChatMessages={blogStatsInitialChatMessages}
-              initialChatSessionId={blogStatsInitialChatSessionId}
-              openRequestKey={blogStatsOpenKey}
-              onOpenSavedChatSession={handleOpenSavedChatSession}
-              onSelectBlogPost={(post) => {
-                setIsBlogStatsModalOpen(false);
-                handleSelectBlogPost(post);
-              }}
-              onOpenGalaxyGraph={(tag) => {
-                if (tag && tag !== 'all') {
-                  setSelectedBlogTag(tag);
-                }
-                setGalaxyFilterMode('tags');
-                setIsGalaxyModalOpen(true);
-              }}
+      {/* 8. Floating Developer Terminal Toggle & Console (lazy-mounted on first interaction) */}
+      {terminalMounted ? (
+        <ErrorBoundary compact lang={appLang}>
+          <Suspense fallback={null}>
+            <TerminalConsole 
+              onSelectCategory={(cat) => setSelectedCategory(cat as any)} 
+              lang={appLang} 
+              repos={visibleStatsRepos} 
+              isModalOpen={isAnyModalOpen} 
+              onOpenRepo={handleSelectRepo}
+              onOpenLocalEnv={() => setIsLocalEnvModalOpen(true)}
+              isOpen={isTerminalOpen}
+              onToggle={(next) => setIsTerminalOpen((prev) => (next !== undefined ? next : !prev))}
             />
           </Suspense>
         </ErrorBoundary>
-      )}
-
-      {/* 9.6 Obsidian Galaxy Constellation Network Graph Modal */}
-      {galaxyMounted && (
-        <ErrorBoundary compact lang={appLang} onReset={() => { setIsGalaxyModalOpen(false); setGalaxyMounted(false); }}>
-          <Suspense fallback={isGalaxyModalOpen ? <ModalLoadingFallback lang={appLang} /> : null}>
-            <GalaxyGraphModal
-              isOpen={isGalaxyModalOpen}
-              onClose={() => setIsGalaxyModalOpen(false)}
-              blogPosts={BLOG_POSTS}
-              repositories={reposList}
-              lang={appLang}
-              initialFilterMode={galaxyFilterMode}
-              onSelectBlogPost={(post) => {
-                setIsGalaxyModalOpen(false);
-                handleSelectBlogPost(post);
+      ) : (
+        <div className={isAnyModalOpen ? 'hidden' : ''}>
+          <div
+            id="terminal_toggle_wrapper"
+            className="terminal-fab floating-terminal-corner group/term flex flex-col items-end gap-1.5 shrink-0"
+          >
+            <button
+              type="button"
+              id="toggle_terminal_btn"
+              onMouseEnter={prefetchTerminalConsole}
+              onFocus={prefetchTerminalConsole}
+              onClick={() => {
+                setTerminalMounted(true);
+                setIsTerminalOpen(true);
               }}
-              onSelectTag={(tag) => {
-                setSelectedBlogTag(tag);
-                setActiveWorkspaceTab('blog');
-              }}
-              onOpenAiDiscussion={(post) => {
-                setIsGalaxyModalOpen(false);
-                handleOpenBlogAiTools(post, 'chat');
-              }}
-            />
-          </Suspense>
-        </ErrorBoundary>
+              title={appLang === 'en' ? 'Developer Terminal (>_)' : 'Terminal Dewelopera (>_)'}
+              aria-label={appLang === 'en' ? 'Open developer terminal' : 'Otwórz terminal dewelopera'}
+              aria-expanded={false}
+              className="flex items-center justify-center w-11 h-11 rounded-[8px] border transition-colors duration-150 font-mono text-xs font-bold cursor-pointer select-none shadow-2xl shrink-0 touch-manipulation bg-theme-bg1 text-theme-accent border-theme-border-strong hover:border-theme-accent hover:bg-theme-bg2 hover:text-white"
+            >
+              <span className="text-sm font-mono font-bold tracking-normal">&gt;_</span>
+            </button>
+          </div>
+        </div>
       )}
 
       {/* 9.8 Mobile Filter Bottom Sheet Modal (<768px) */}
-      <AnimatePresence>
-        {isMobileSidebarOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setIsMobileSidebarOpen(false)}
-            className="md:hidden modal-portal-viewport bg-[#050a19]/75 backdrop-blur-sm z-50 flex items-end justify-center"
+      {isMobileSidebarOpen && (
+        <div
+          onClick={() => setIsMobileSidebarOpen(false)}
+          className="md:hidden modal-portal-viewport bg-[var(--backdrop)] backdrop-blur-sm z-50 flex items-end justify-center animate-ui-fade"
+        >
+          <div
+            ref={mobileFilterSheetRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              activeWorkspaceTab === 'projects'
+                ? (appLang === 'en' ? 'Filter Categories' : 'Filtruj Kategorie')
+                : (appLang === 'en' ? 'Filter Blog Tags' : 'Filtruj Tagi Wpisów')
+            }
+            tabIndex={-1}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-h-[82dvh] bg-[var(--bg-1)] border-t border-[var(--border-strong)] flex flex-col shadow-2xl animate-ui-sheet"
           >
-            <motion.div
-              ref={mobileFilterSheetRef}
-              role="dialog"
-              aria-modal="true"
-              aria-label={
-                activeWorkspaceTab === 'projects'
-                  ? (appLang === 'en' ? 'Filter Categories' : 'Filtruj Kategorie')
-                  : (appLang === 'en' ? 'Filter Blog Tags' : 'Filtruj Tagi Wpisów')
-              }
-              tabIndex={-1}
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={{ type: 'spring', damping: 30, stiffness: 320 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-h-[82dvh] bg-[var(--bg-1)] border-t border-[var(--border-strong)] flex flex-col shadow-2xl"
-            >
               <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border)] bg-[var(--bg-0)]">
                 <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-white">
                   <SlidersHorizontal size={14} className="text-theme-accent" />
@@ -4482,97 +4608,30 @@ export default function App() {
                   {appLang === 'en' ? 'Done' : 'Gotowe'}
                 </button>
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* 9.9 Command Palette Modal (Ctrl/Cmd + K) */}
-      {commandPaletteMounted && (
-        <ErrorBoundary compact lang={appLang} onReset={() => { setIsCommandPaletteOpen(false); setCommandPaletteMounted(false); }}>
-          <Suspense fallback={null}>
-            <CommandPalette
-              isOpen={isCommandPaletteOpen}
-              onClose={() => setIsCommandPaletteOpen(false)}
-              repos={visibleStatsRepos}
-              posts={BLOG_POSTS}
-              lang={appLang}
-              onSelectRepo={handleSelectRepo}
-              onSelectPost={handleSelectBlogPost}
-              onSelectBlogTag={(tag) => {
-                setActiveWorkspaceTab('blog');
-                setSelectedBlogTag(tag);
-              }}
-              onJumpSection={jumpToSection}
-              onOpenGalaxy={() => {
-                setGalaxyFilterMode('all');
-                setIsGalaxyModalOpen(true);
-              }}
-              onOpenDevStats={() => setIsStatsModalOpen(true)}
-              onOpenBlogStats={() => {
-                setBlogStatsInitialPrompt(null);
-                setBlogStatsOpenKey((k) => k + 1);
-                setIsBlogStatsModalOpen(true);
-              }}
-              onOpenTerminal={() => setIsTerminalOpen(true)}
-              onToggleLang={() => setAppLang((l) => (l === 'en' ? 'pl' : 'en'))}
-              onOpenTokenAdmin={() => setIsTokenModalOpen(true)}
-              onOpenLocalEnv={() => setIsLocalEnvModalOpen(true)}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      )}
-
-      {/* 9.95 Connect AI Key Modal */}
-      {localEnvMounted && (
-        <ErrorBoundary compact lang={appLang} onReset={() => { setIsLocalEnvModalOpen(false); setLocalEnvMounted(false); }}>
-          <Suspense fallback={isLocalEnvModalOpen ? <ModalLoadingFallback lang={appLang} /> : null}>
-            <LocalEnvModal
-              isOpen={isLocalEnvModalOpen}
-              onClose={() => setIsLocalEnvModalOpen(false)}
-              lang={appLang}
-              onConfigChanged={({ githubTokenChanged } = {}) => {
-                setAiConfigVersion((v) => v + 1);
-                if (githubTokenChanged) {
-                  const tok = getStoredGithubToken();
-                  setTempTokenValue(tok);
-                  setHasGithubToken(Boolean(tok));
-                  if (tok) setHidePrivate(false);
-                  fetchGitHubData(true);
-                }
-              }}
-            />
-          </Suspense>
-        </ErrorBoundary>
+          </div>
+        </div>
       )}
 
       {/* 10. GitHub Token Config Modal */}
-      <AnimatePresence>
-        {isTokenModalOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            id="token_modal_backdrop"
-            className="modal-overlay z-50"
+      {isTokenModalOpen && (
+        <div
+          id="token_modal_backdrop"
+          className="modal-overlay z-50 animate-ui-fade"
+        >
+          <div
+            onClick={() => setIsTokenModalOpen(false)}
+            className="fixed inset-0 bg-[var(--backdrop)] backdrop-blur-[4px] touch-none overscroll-none"
+          />
+          <div
+            ref={tokenModalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="token_modal_title"
+            tabIndex={-1}
+            id="token_modal_window"
+            className="modal-window modal-window--sm bg-theme-bg1 border border-theme-border relative shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)] animate-ui-pop"
+            onClick={(e) => e.stopPropagation()}
           >
-            <div
-              onClick={() => setIsTokenModalOpen(false)}
-              className="fixed inset-0 bg-[#050a19]/75 backdrop-blur-[4px] touch-none overscroll-none"
-            />
-            <motion.div
-              ref={tokenModalRef}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="token_modal_title"
-              tabIndex={-1}
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              id="token_modal_window"
-              className="modal-window modal-window--sm bg-theme-bg1 border border-theme-border relative shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)]"
-              onClick={(e) => e.stopPropagation()}
-            >
               {/* Header */}
               <div className="modal__header flex items-center justify-between gap-2.5 border-b border-theme-border px-4 sm:px-5 pt-3.5 sm:pt-4 pb-3 bg-theme-bg1">
                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
@@ -4618,8 +4677,8 @@ export default function App() {
               {/* Description */}
               <p className="text-xs text-[var(--text)]/90 leading-relaxed mb-3 font-sans">
                 {appLang === 'en' 
-                  ? "Public visitors view cached & static snapshots. Authenticating with an authorized GitHub Personal Access Token (PAT) unlocks live synchronization with restricted/private repositories."
-                  : "Domyślnie goście widzą zoptymalizowany zapis publiczny. Wprowadzenie autoryzowanego tokenu GitHub PAT odblokowuje pełną synchronizację z prywatnymi projektami."}
+                  ? "Public visitors only ever see public repositories. Authenticating with your GitHub Personal Access Token (PAT) unlocks and fetches your private repositories live on this device."
+                  : "Odwiedzający widzą wyłącznie publiczne repozytoria. Podanie Twojego tokenu GitHub PAT odblokowuje i pobiera na żywo prywatne projekty tylko w Twojej przeglądarce."}
               </p>
 
               {/* Scope Warning Info Card */}
@@ -4687,25 +4746,15 @@ export default function App() {
                     <span className="text-[var(--text-dim)] uppercase tracking-wide">
                       {appLang === 'en' ? 'Public Visibility:' : 'Publiczna Widoczność:'}
                     </span>
-                    <span className={`px-1.5 py-0.5 rounded-none font-bold uppercase tracking-widest ${
-                      SHOW_PRIVATE_REPOS_TO_PUBLIC 
-                        ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-800/60' 
-                        : 'bg-rose-950/60 text-rose-400 border border-rose-800/60'
-                    }`}>
-                      {SHOW_PRIVATE_REPOS_TO_PUBLIC 
-                        ? (appLang === 'en' ? 'ENABLED' : 'WŁĄCZONA') 
-                        : (appLang === 'en' ? 'HIDDEN' : 'UKRYTE')}
+                    <span className="px-1.5 py-0.5 rounded-none font-bold uppercase tracking-widest bg-emerald-950/60 text-emerald-400 border border-emerald-800/60">
+                      {appLang === 'en' ? 'LOCKED (PAT ONLY)' : 'TYLKO Z TOKENEM'}
                     </span>
                   </div>
 
                   <p className="text-[11px] font-sans text-[var(--text)]/90 leading-normal mb-2.5">
-                    {appLang === 'en' 
-                      ? "1. Export compiled list of repositories below and save in 'src/data.ts'." 
-                      : "1. Wyeksportuj listę repozytoriów poniżej i zapisz ją w pliku 'src/data.ts'."}
-                    <br />
                     {appLang === 'en'
-                      ? "2. To let everyone see your private projects without a token, set SHOW_PRIVATE_REPOS_TO_PUBLIC to true in 'src/data.ts'."
-                      : "2. Aby każdy widział Twoje prywatne projekty bez tokenu, zmień SHOW_PRIVATE_REPOS_TO_PUBLIC na true w 'src/data.ts'."}
+                      ? "Private repositories are never stored in static builds and only load live while your GitHub PAT is connected in this browser."
+                      : "Prywatne repozytoria nie są zapisywane w kodzie strony — ładują się na żywo wyłącznie po podaniu Twojego tokenu GitHub PAT."}
                   </p>
                   
                   <div className="space-y-1.5">
@@ -4764,11 +4813,7 @@ export default function App() {
                         setHasGithubToken(true);
                         setHidePrivate(false);
                       } else {
-                        clearStoredGithubToken();
-                        localStorage.removeItem('github_sync_stats');
-                        setSyncStats({ lastSync: null, publicCount: 0, privateCount: 0 });
-                        setHasGithubToken(false);
-                        setApiUser(null);
+                        purgePrivateReposFromClient();
                       }
                       setIsTokenModalOpen(false);
                       fetchGitHubData(true);
@@ -4783,12 +4828,8 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => {
-                        clearStoredGithubToken();
-                        localStorage.removeItem('github_sync_stats');
-                        setSyncStats({ lastSync: null, publicCount: 0, privateCount: 0 });
+                        purgePrivateReposFromClient();
                         setTempTokenValue('');
-                        setHasGithubToken(false);
-                        setApiUser(null);
                         setIsTokenModalOpen(false);
                         fetchGitHubData(true);
                       }}
@@ -4818,10 +4859,9 @@ export default function App() {
                 </div>
               </div>
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+        </div>
+      )}
 
       <GlobalTooltip />
     </div>

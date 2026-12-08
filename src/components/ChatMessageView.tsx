@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Copy, Check, Bot, User, Terminal } from 'lucide-react';
+import { MarkdownAlertBlockquote } from './MarkdownAlertBlockquote';
 
 export interface ChatMessageItem {
   id?: string;
@@ -29,45 +30,69 @@ interface ChatMessageViewProps {
   lang: 'en' | 'pl';
 }
 
-function CodeBlockWithCopy({ children, className }: { children: React.ReactNode; className?: string }) {
+function CodeBlockWithCopy({
+  children,
+  className,
+  lang = 'en',
+}: {
+  children: React.ReactNode;
+  className?: string;
+  lang?: 'en' | 'pl';
+}) {
   const [copied, setCopied] = useState(false);
+  const [isWrapped, setIsWrapped] = useState(true);
   const rawCode = String(children || '').replace(/\n$/, '');
-  const langMatch = /language-(\w+)/.exec(className || '');
+  const langMatch = /language-([\w-]+)/.exec(className || '');
   const langTag = langMatch ? langMatch[1].toUpperCase() : 'CODE';
 
   const handleCopy = (e: React.MouseEvent) => {
     e.stopPropagation();
-    navigator.clipboard.writeText(rawCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (!rawCode) return;
+    navigator.clipboard.writeText(rawCode).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    }).catch(() => {});
   };
 
   return (
-    <div className="my-2.5 border border-theme-border bg-theme-bg0 overflow-hidden rounded-[6px] shadow-sm">
-      <div className="flex items-center justify-between px-3 py-1.5 bg-theme-bg2 border-b border-theme-border text-[11px] font-mono text-[var(--text-dim)] select-none">
-        <span className="font-semibold text-[var(--text-dim)] uppercase tracking-wider text-[11px]">
-          {langTag}
+    <div className="codeblock my-2.5 shadow-sm">
+      <div className="codeblock__bar select-none">
+        <span className="codeblock__label">
+          <Terminal size={12} className="shrink-0" aria-hidden="true" />
+          <span className="truncate">CODE / {langTag}</span>
         </span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--text-dim)] hover:text-[var(--text)] transition-colors cursor-pointer px-1.5 py-0.5 rounded-[4px] hover:bg-theme-bg3"
-        >
-          {copied ? (
-            <>
-              <Check size={11} className="text-[#4ade80]" />
-              <span className="text-[#4ade80]">Copied</span>
-            </>
-          ) : (
-            <>
-              <Copy size={11} />
-              <span>Copy</span>
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsWrapped((prev) => !prev)}
+            aria-pressed={isWrapped}
+            className="codeblock__btn"
+          >
+            {lang === 'en' ? 'WRAP' : 'ZAWIJAJ'}
+          </button>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="codeblock__btn"
+          >
+            {copied ? (
+              <>
+                <Check size={12} className="text-[#4ade80]" aria-hidden="true" />
+                <span className="text-[#4ade80]">{lang === 'en' ? 'Copied' : 'Skopiowano'}</span>
+              </>
+            ) : (
+              <>
+                <Copy size={12} aria-hidden="true" />
+                <span>{lang === 'en' ? 'COPY' : 'KOPIUJ'}</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
-      <pre className="p-3 text-xs font-mono leading-relaxed text-[var(--text)] overflow-x-auto scrollbar-thin scrollbar-thumb-theme-border">
-        <code className="block notranslate">{children}</code>
+      <pre className={isWrapped ? 'is-wrapped whitespace-pre-wrap break-words' : 'whitespace-pre'}>
+        <code translate="no" className="block notranslate [white-space:inherit]">
+          {children}
+        </code>
       </pre>
     </div>
   );
@@ -184,8 +209,13 @@ export default function ChatMessageView({ message, lang }: ChatMessageViewProps)
             em: ({ node, ...props }) => (
               <em className="text-[var(--text-dim)] italic" {...props} />
             ),
-            blockquote: ({ node, ...props }) => (
-              <blockquote className="border-l-2 border-theme-accent/60 bg-theme-bg1/80 pl-3 pr-2 py-1.5 my-2 italic text-[var(--text)] text-xs font-sans rounded-none" {...props} />
+            blockquote: ({ children }) => (
+              <MarkdownAlertBlockquote
+                lang={lang}
+                blockquoteClassName="border-l-2 border-theme-accent/60 bg-theme-bg1/80 pl-3 pr-2 py-1.5 my-2 italic text-[var(--text)] text-xs font-sans rounded-none"
+              >
+                {children}
+              </MarkdownAlertBlockquote>
             ),
             code: ({ node, inline, className, children, ...props }: any) => {
               const isInline = inline || (!className && typeof children === 'string' && !children.includes('\n'));
@@ -201,13 +231,13 @@ export default function ChatMessageView({ message, lang }: ChatMessageViewProps)
                 );
               }
               return (
-                <CodeBlockWithCopy className={className}>
+                <CodeBlockWithCopy className={className} lang={lang}>
                   {children}
                 </CodeBlockWithCopy>
               );
             },
             pre: ({ node, children, ...props }: any) => {
-              return <div {...props}>{children}</div>;
+              return <div className="min-w-0 max-w-full" {...props}>{children}</div>;
             },
             table: ({ node, ...props }) => (
               <div className="overflow-x-auto my-3 border border-theme-border bg-theme-bg0 rounded-[6px] max-w-full">
@@ -230,7 +260,8 @@ export default function ChatMessageView({ message, lang }: ChatMessageViewProps)
               <td className="px-3 py-1.5 border-r border-theme-border last:border-0 text-[var(--text)]" {...props} />
             ),
             a: ({ node, href, children, ...props }) => {
-              const safeHref = (href && !href.startsWith('file:') && !href.startsWith('file:///')) ? href : '#';
+              const trimmedHref = href?.trim() || '';
+              const safeHref = (trimmedHref && !/^file:/i.test(trimmedHref)) ? trimmedHref : '#';
               return (
                 <a
                   href={safeHref}
@@ -246,7 +277,7 @@ export default function ChatMessageView({ message, lang }: ChatMessageViewProps)
             hr: () => <hr className="my-3 border-theme-border" />,
           }}
         >
-          {message.text.replace(/file:\/\/\/[^\s\)"']*/gi, '#').replace(/file:\/\/[^\s\)"']*/gi, '#')}
+          {message.text.replace(/file:\/\/\/[^\s\)"'>]*/gi, '#').replace(/file:\/\/[^\s\)"'>]*/gi, '#')}
         </Markdown>
       </div>
 

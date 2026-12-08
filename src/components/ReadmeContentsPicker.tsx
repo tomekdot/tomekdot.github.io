@@ -222,7 +222,7 @@ export default function ReadmeContentsPicker({
           <div
             id="readme_toc_portal"
             onClick={() => closePicker(true)}
-            className="fixed inset-0 z-[120] bg-[#050a19]/65 backdrop-blur-[2px] flex items-end sm:block"
+            className="fixed inset-0 z-[120] bg-[var(--backdrop)] backdrop-blur-[2px] flex items-end sm:block"
           >
             <div
               ref={sheetRef}

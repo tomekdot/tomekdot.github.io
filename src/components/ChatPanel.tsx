@@ -33,6 +33,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import ChatMessageView, { ChatMessageItem } from './ChatMessageView';
+import { InlineRichText } from './MarkdownAlertBlockquote';
 import { UseAiSettingsReturn } from '../hooks/useAiSettings';
 import {
   AIModelOption,
@@ -641,7 +642,7 @@ export default function ChatPanel({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.14 }}
-          className="absolute inset-0 z-40 flex items-end sm:items-stretch sm:justify-end bg-black/50 backdrop-blur-[1px]"
+          className="absolute inset-0 z-40 flex items-end sm:items-stretch sm:justify-end bg-[var(--backdrop)] backdrop-blur-[1px]"
           onClick={() => onSettingsOpenChange(false)}
         >
           <motion.aside
@@ -721,7 +722,10 @@ export default function ChatPanel({
                       : 'Limity orientacyjne dostawcy; rzeczywiste wartości zależą od planu i modelu.'}
                   </p>
                   {displayQuota?.message && (
-                    <p className="text-[11px] text-[var(--text)] pt-0.5">{displayQuota.message}</p>
+                    <div className="text-[11px] text-[var(--text)] pt-1 space-y-1">
+                      <div className="break-words">{displayQuota.message}</div>
+                      {displayQuota.hint && <InlineRichText text={displayQuota.hint} />}
+                    </div>
                   )}
                 </div>
               )}
@@ -1205,8 +1209,13 @@ export default function ChatPanel({
                     </details>
 
                     {keyStatusFeedback && (
-                      <div className="p-2 rounded-[6px] bg-theme-bg0 border border-theme-accent/60 text-[var(--text)] font-sans text-xs">
-                        {keyStatusFeedback}
+                      <div className="p-2.5 rounded-[6px] bg-theme-bg0 border border-theme-accent/60 text-[var(--text)] font-sans text-xs space-y-1">
+                        <div className="font-medium break-words">{keyStatusFeedback}</div>
+                        {!displayQuota?.valid && displayQuota?.hint && (
+                          <div className="text-[11px] text-[var(--text-dim)] border-t border-theme-border/60 pt-1">
+                            <InlineRichText text={displayQuota.hint} />
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1873,7 +1882,7 @@ export default function ChatPanel({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.14 }}
-                className="absolute inset-0 z-40 flex items-end sm:items-stretch sm:justify-end bg-black/50 backdrop-blur-[1px]"
+                className="absolute inset-0 z-40 flex items-end sm:items-stretch sm:justify-end bg-[var(--backdrop)] backdrop-blur-[1px]"
                 onClick={() => {
                   setIsSavedDrawerOpen(false);
                   setPendingSaveAtLimit(false);

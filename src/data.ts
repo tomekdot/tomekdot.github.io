@@ -139,19 +139,28 @@ export function detectCategories(item: {
   
   // Ground-truth overrides for known repositories to prevent misclassifications
   if (nameLower === 'tomekdot.github.io') return ['web'];
-  if (nameLower === 'hermes-skills' || nameLower === 'ai-agent-skills' || nameLower === 'hermes-agent' || nameLower === 'skills-arena') return ['ai'];
+  if (nameLower === 'hermes-skills' || nameLower === 'ai-agent-skills' || nameLower === 'hermes-agent') return ['ai'];
   if (nameLower === 'mikobot') return ['discord'];
-  if (nameLower === 're-tuning-432hz') return ['tools'];
   if (nameLower.includes('opencode') || nameLower === 'opencode-github-repos-panel') return ['tools'];
   if (nameLower === 'pursuit-channel-agent') return ['ai'];
-  if (nameLower === 'pursuit-maps' || nameLower === 'trackmania-galaxy') return ['trackmania'];
+  if (nameLower === 'pursuit-maps' || nameLower === 'trackmania-galaxy' || nameLower === 'mapgit-map') return ['trackmania'];
+  if (nameLower === 'map-search-dev') return ['openplanet'];
+
+  const isExplicitOpenplanetOrAngel =
+    nameLower.includes('openplanet') ||
+    descLower.includes('openplanet') ||
+    topicsLower.includes('openplanet') ||
+    langLower === 'angelscript' ||
+    (nameLower.endsWith('-dev') && langLower !== 'python' && !nameLower.includes('pyplanet'));
 
   // 1. PyPlanet (TrackMania Server Plugins)
   if (
-    nameLower.includes('pyplanet') || 
-    descLower.includes('pyplanet') || 
-    topicsLower.includes('pyplanet') ||
-    ((nameLower.includes('plugin') || topicsLower.includes('plugin')) && (langLower === 'python' || descLower.includes('server') || descLower.includes('controller')))
+    !isExplicitOpenplanetOrAngel && (
+      nameLower.includes('pyplanet') || 
+      descLower.includes('pyplanet') || 
+      topicsLower.includes('pyplanet') ||
+      ((nameLower.includes('plugin') || topicsLower.includes('plugin')) && (langLower === 'python' || descLower.includes('server') || descLower.includes('controller')))
+    )
   ) {
     return ['pyplanet'];
   }
@@ -188,14 +197,10 @@ export function detectCategories(item: {
     nameLower.includes('thesis') || 
     nameLower.includes('magister') || 
     nameLower.includes('licencjat') || 
-    nameLower.includes('2021-22-wdi') || 
-    nameLower.includes('2022-so') || 
-    nameLower.includes('2022-paip') || 
-    nameLower.includes('2022-www') || 
-    nameLower.includes('2023-ai') || 
-    nameLower.includes('demo21-') ||
-    nameLower.includes('2022-big-data') ||
     descLower.includes('kul') || 
+    descLower.includes('course project') ||
+    descLower.includes('course exercises') ||
+    descLower.includes('lab exercises') ||
     descLower.includes('praca dyplomowa') || 
     descLower.includes('praca magisterska')
   ) {
@@ -245,10 +250,8 @@ export function detectCategories(item: {
     nameLower.includes('trackmania') || 
     nameLower.includes('maniaplanet') || 
     nameLower.includes('tm2020') || 
-    nameLower.includes('tmmap') || 
     nameLower.includes('green-timer') ||
     nameLower.includes('pursuit-maps') ||
-    nameLower.includes('mapgit') ||
     descLower.includes('trackmania') ||
     descLower.includes('maniaplanet') ||
     descLower.includes('tm2020') ||
@@ -460,44 +463,6 @@ export function generateRepoFeatures(name: string, cat: CategoryKey[], desc?: st
     };
   }
 
-  // 9. Pursuit Support Agent
-  if (nameLower.includes('pursuit-support-agent')) {
-    return {
-      pl: [
-        "Automatyczny asystent moderacji map Pursuit oparty na architekturze Hermes Agent",
-        "Weryfikacja parametrów torów pod kątem balansu uciekinierów i goniących oraz płynności jazdy",
-        "Generowanie raportów technicznych i sugestii poprawek dla autorów tras",
-        "Pipeline weryfikujący zgłoszenia map przed dodaniem ich do oficjalnej puli serwera"
-      ],
-      en: [
-        "Automated TrackMania Pursuit map moderation assistant built on Hermes Agent",
-        "Automated map geometry audit assessing balance between runners and pursuers",
-        "Generates comprehensive technical reports and tuning recommendations for track builders",
-        "Validation pipeline screening community submissions prior to official server addition"
-      ],
-      capabilities: ['Hermes Agent', 'TrackMania', 'Map Moderation', 'Automated QA', 'LLM Reasoning', 'Python']
-    };
-  }
-
-  // 10. RAG AI Bot
-  if (nameLower.includes('rag-ai-bot') || nameLower.includes('rag')) {
-    return {
-      pl: [
-        "System MAOS (Multi-Agent Orchestration System) z podziałem ról między wyspecjalizowanych agentów",
-        "Pipeline RAG adaptujący ton odpowiedzi asystenta do wykrytego sentymentu użytkownika",
-        "Integracja z bazą wektorową ChromaDB i lokalnymi modelami językowymi Ollama",
-        "Strumieniowanie odpowiedzi w czasie rzeczywistym i zachowanie wielowątkowego kontekstu sesji"
-      ],
-      en: [
-        "MAOS (Multi-Agent Orchestration System) coordinating specialized agent personas",
-        "Sentiment-aware RAG pipeline dynamically tuning response tone to user emotion",
-        "Vector retrieval powered by ChromaDB embeddings and local Ollama model backends",
-        "Real-time token streaming and multi-turn conversational context preservation"
-      ],
-      capabilities: ['Multi-Agent', 'RAG Pipeline', 'ChromaDB', 'Ollama', 'Sentiment Analysis', 'Python']
-    };
-  }
-
   // 11. TM Green Timer
   if (nameLower.includes('green-timer') || nameLower.includes('timer')) {
     return {
@@ -517,46 +482,8 @@ export function generateRepoFeatures(name: string, cat: CategoryKey[], desc?: st
     };
   }
 
-  // 12. MapGit
-  if (nameLower.includes('mapgit')) {
-    return {
-      pl: [
-        "Silnik kontroli wersji typu Git stworzony specjalnie dla plików binarnych .Map.Gbx",
-        "Szczegółowe diffowanie: wykrywanie dodanych, usuniętych i zmienionych bloków i itemów na trasie",
-        "Generowanie czytelnych changelogów dla autorów map ułatwiające wspólną pracę",
-        "Integracja z narzędziami CLI i obsługa automatycznych hooków pre-commit"
-      ],
-      en: [
-        "Git-style version control and diffing utility engineered for binary .Map.Gbx files",
-        "Granular diffing: identifies added, removed, and repositioned blocks and track items",
-        "Generates readable changelogs for track authors to streamline team collaboration",
-        "CLI interface ready for git pre-commit hooks and automated CI inspections"
-      ],
-      capabilities: ['Python', 'TrackMania', 'Binary Diff', '.Map.Gbx', 'Git Tooling', 'CLI']
-    };
-  }
-
-  // 13. Apeiron Galaxy — 13 Moon Phase Calendar Plugin (Openplanet)
-  if (nameLower.includes('apeiron')) {
-    return {
-      pl: [
-        "Natywny kalendarz 13 cykli księżycowych wyświetlany bezpośrednio na ekranie gry przez nakładkę Openplanet",
-        "Dynamiczne obliczenia faz księżyca, znaków zodiaku i pozycji kosmicznych w czasie rzeczywistym",
-        "W pełni konfigurowalny widżet interfejsu (HUD) stworzony w AngelScript z biblioteką Dear ImGui",
-        "System powiadomień dźwiękowych i wizualnych informujący kierowcę o nadejściu nowiu, pełni oraz zaćmienia"
-      ],
-      en: [
-        "Native 13-moon astronomical calendar rendered directly inside the Trackmania HUD via Openplanet overlay",
-        "Real-time calculations of lunar phases, zodiac signs, and celestial coordinate transitions",
-        "Fully customizable floating HUD widget engineered in AngelScript using Dear ImGui bindings",
-        "Audio and visual in-game notifications alerting the driver during new moon, full moon, and eclipses"
-      ],
-      capabilities: ['Openplanet', 'AngelScript', 'TrackMania', 'Dear ImGui', 'HUD Overlay', 'Lunar Engine']
-    };
-  }
-
   // 14. TrackMania Galaxy Wiki (Jekyll / Documentation)
-  if ((nameLower.includes('trackmania-galaxy') || nameLower.includes('galaxy-wiki') || nameLower.includes('galaxy')) && !nameLower.includes('apeiron')) {
+  if (nameLower.includes('trackmania-galaxy') || nameLower.includes('galaxy-wiki') || nameLower.includes('galaxy')) {
     return {
       pl: [
         "Kompleksowa baza wiedzy i dokumentacja wiki dla społeczności TrackMania Galaxy",
@@ -571,44 +498,6 @@ export function generateRepoFeatures(name: string, cat: CategoryKey[], desc?: st
         "Static architecture built with Jekyll/Ruby with mobile-responsive docs theme"
       ],
       capabilities: ['Ruby', 'Jekyll', 'Wiki', 'TrackMania Galaxy', 'Documentation', 'Fulltext Search']
-    };
-  }
-
-  // 15. Context-Aware Music Recommendation System
-  if (nameLower.includes('music-recommendation') || nameLower.includes('contextaware')) {
-    return {
-      pl: [
-        "Kontekstowy system rekomendacji muzycznych — praca magisterska (Master's Thesis)",
-        "Eksploracja zbioru RateYourMusic (RYM) za pomocą algorytmu asocjacyjnego Apriori",
-        "Ważony silnik rekomendacji uwzględniający kontekst odsłuchu, nastroju i pory dnia",
-        "Naukowa ewaluacja metryk trafności (Precision, Recall, F1-Score, NDCG)"
-      ],
-      en: [
-        "Context-Aware Music Recommendation System — Master's Thesis research project",
-        "Data mining on RateYourMusic (RYM) dataset utilizing Apriori association rule learning",
-        "Weighted recommendation engine factoring in user listening context, mood, and temporal cues",
-        "Rigorous academic evaluation using Precision, Recall, F1-score, and NDCG metrics"
-      ],
-      capabilities: ['Python', 'Data Science', 'Machine Learning', 'Apriori Algorithm', 'RateYourMusic', 'Thesis']
-    };
-  }
-
-  // 16. awaredotloc / DjangoMusicTracker
-  if (nameLower.includes('awaredotloc') || nameLower.includes('musictracker')) {
-    return {
-      pl: [
-        "Dedykowana aplikacja webowa do śledzenia i katalogowania muzyki (Music Tracker)",
-        "Architektura backendowa Django z modelami relacyjnymi bazy danych i autoryzacją",
-        "Responsywny interfejs użytkownika w HTML5, nowoczesnym CSS i dynamicznym JavaScript",
-        "Moduł statystyk odsłuchań, tagowania albumów i filtrowania gatunków"
-      ],
-      en: [
-        "Django-based music tracking and album cataloging web application",
-        "Backend architecture featuring relational models and secure user management",
-        "Responsive user interface styled with modern CSS and dynamic JavaScript",
-        "Listening analytics, album tagging, and genre filtering features"
-      ],
-      capabilities: ['Django', 'Python', 'Music Tracker', 'Web Application', 'PostgreSQL', 'CSS/HTML']
     };
   }
 
@@ -975,8 +864,17 @@ export function autoEnrichRepo(repo: Repository): Repository {
     (r.url && r.url.toLowerCase().split('/').pop() === nameLower)
   );
 
+  const isMisclassifiedPyplanetAsOpenplanet =
+    nameLower === 'map-search-dev' ||
+    (Array.isArray(repo.cat) &&
+      repo.cat.includes('pyplanet') &&
+      (repo.lang?.toLowerCase() === 'angelscript' ||
+        (repo.desc || '').toLowerCase().includes('openplanet')) &&
+      !nameLower.includes('pyplanet') &&
+      !(repo.desc || '').toLowerCase().includes('pyplanet'));
+
   const cat = staticMatch ? staticMatch.cat : (
-    (repo.cat && repo.cat.length > 0 && repo.cat[0] !== 'other') 
+    (!isMisclassifiedPyplanetAsOpenplanet && repo.cat && repo.cat.length > 0 && repo.cat[0] !== 'other') 
       ? repo.cat 
       : detectCategories({
           name: repo.name,
@@ -1017,8 +915,9 @@ export function autoEnrichRepo(repo: Repository): Repository {
     return features.filter(f => !GENERIC_FEATURE_PATTERNS.some(pat => pat.test(f)));
   };
 
-  const rawFeaturesEn = filterGenuineFeatures(staticMatch?.featuresEn || repo.featuresEn);
-  const rawFeaturesPl = filterGenuineFeatures(staticMatch?.featuresPl || repo.featuresPl);
+  const cachedFeaturesCleared = !staticMatch && isMisclassifiedPyplanetAsOpenplanet;
+  const rawFeaturesEn = filterGenuineFeatures(staticMatch?.featuresEn || (cachedFeaturesCleared ? [] : repo.featuresEn));
+  const rawFeaturesPl = filterGenuineFeatures(staticMatch?.featuresPl || (cachedFeaturesCleared ? [] : repo.featuresPl));
 
   const generated = generateRepoFeatures(repo.name, cat, desc, repo.lang);
   const featuresEn = rawFeaturesEn.length > 0 ? rawFeaturesEn : filterGenuineFeatures(generated.en);
@@ -1026,7 +925,7 @@ export function autoEnrichRepo(repo: Repository): Repository {
   
   const capabilities = (staticMatch?.capabilities && staticMatch.capabilities.length > 0)
     ? staticMatch.capabilities
-    : ((repo.capabilities && repo.capabilities.length > 0) 
+    : ((!cachedFeaturesCleared && repo.capabilities && repo.capabilities.length > 0) 
       ? repo.capabilities 
       : [repo.lang, ...cat].filter((c): c is string => Boolean(c)));
 
@@ -1060,19 +959,19 @@ export function autoEnrichRepo(repo: Repository): Repository {
       ? sanitizedRawLongPl
       : (descPl || desc);
 
-  const codeSnippet = staticMatch?.codeSnippet || repo.codeSnippet || generateRepoSnippet(repo.name, cat, repo.lang);
+  const codeSnippet = staticMatch?.codeSnippet || (!cachedFeaturesCleared ? repo.codeSnippet : undefined) || generateRepoSnippet(repo.name, cat, repo.lang);
 
   let createdYear = staticMatch?.createdYear || repo.createdYear;
   if (!createdYear) {
     if (nameLower.includes('2021') || nameLower.includes('21-22')) {
       createdYear = 2021;
-    } else if (nameLower.includes('2022') || nameLower.includes('demo21-06') || nameLower === 'pai' || nameLower === 'pliki') {
+    } else if (nameLower.includes('2022')) {
       createdYear = 2022;
     } else if (nameLower.includes('2023')) {
       createdYear = 2023;
-    } else if (nameLower.includes('2024') || nameLower.includes('kul-sql-iii') || nameLower.includes('kul-awsj') || nameLower.includes('music') || nameLower.includes('mapgen') || nameLower.includes('awaredotloc')) {
+    } else if (nameLower.includes('2024')) {
       createdYear = 2024;
-    } else if (nameLower.includes('2025') || nameLower.includes('pomodoro') || nameLower.includes('programmingwebsites')) {
+    } else if (nameLower.includes('2025') || nameLower.includes('pomodoro')) {
       createdYear = 2025;
     } else if (repo.pushedAt) {
       createdYear = new Date(repo.pushedAt).getFullYear();
@@ -1308,34 +1207,6 @@ class HelloWorldConfig(AppConfig):
     pushedAt: "2026-06-16T23:04:30Z"
   },
   {
-    name: "apeiron-galaxy-dev",
-    desc: "Apeiron Galaxy — 13 moon phase calendar plugin for Trackmania (Openplanet).",
-    descPl: "Kalendarz 13 cykli księżycowych z nakładką w grze Trackmania.",
-    lang: "AngelScript",
-    cat: [
-      "openplanet"
-    ],
-    url: "https://github.com/tomekdot/apeiron-galaxy-dev",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Immersive astronomical calendar dashboard rendered natively inside Trackmania. Follows the 13-moon system, featuring dynamic star signs, cosmic calculations, and full visual customization.",
-    longDescPl: "Urokliwy kalendarz planetarno-księżycowy wyświetlany bezpośrednio na ekranie gry przez nakładkę Openplanet. Oblicza strefy i fazy kosmiczne dla zawodników.",
-    codeSnippet: {
-      filename: "Apeiron.as",
-      language: "angelscript",
-      code: `void RenderMenu() {
-    if (UI::BeginMenu("Apeiron Galaxy")) {
-        if (UI::MenuItem("Show Lunar Tracker", "", showTracker)) {
-            showTracker = !showTracker;
-        }
-        UI::EndMenu();
-    }
-}`
-    },
-    isPrivate: true,
-    pushedAt: "2026-06-16T22:10:00Z"
-  },
-  {
     name: "vehicle-detector-dev",
     desc: "Openplanet plugin for MP4 vehicle detection and training sample export.",
     descPl: "Zautomatyzowany eksporter próbek obrazu do trenowania sieci neuronowych.",
@@ -1495,7 +1366,7 @@ void AutoRefreshCoroutine() {
     name: "trackmania-galaxy",
     desc: "TrackMania Galaxy Wiki",
     descPl: "Strukturalna encyklopedia wiedzy o uniwersum Trackmania Galaxy.",
-    lang: "Ruby",
+    lang: "Astro",
     cat: [
       "trackmania"
     ],
@@ -1505,29 +1376,29 @@ void AutoRefreshCoroutine() {
     longDescEn: "Static site and structured encyclopedic engine documenting advanced modding techniques, lunar servers information, custom maps, and script integrations.",
     longDescPl: "Portal dokumentacyjny i encyklopedia służąca do agregacji wiedzy o trybach astronomicznych i konfiguracjach serwerów TrackMania.",
     codeSnippet: {
-      filename: "Gemfile",
-      language: "ruby",
-      code: `source 'https://rubygems.org'
-gem 'jekyll', '~> 4.2'
-gem 'jekyll-sitemap'
-gem 'github-pages', group: :jekyll_plugins`
+      filename: "astro.config.mjs",
+      language: "javascript",
+      code: `import { defineConfig } from 'astro/config';
+export default defineConfig({
+  site: 'https://tomekdot.github.io',
+});`
     },
     isPrivate: false,
-    pushedAt: "2026-06-22T12:50:01Z"
+    pushedAt: "2026-11-20T19:13:58Z"
   },
   {
-    name: "hermes-skills",
-    desc: "Hermes Agent skills by tomekdot",
-    descPl: "Zbiór modułów funkcjonalności dla agentów AI z rodziny Hermes.",
+    name: "ai-agent-skills",
+    desc: "AI Agent skills by tomekdot — works with any agent (Hermes, Claude Code, Codex, OpenCode, etc.)",
+    descPl: "Zbiór modułów i umiejętności dla agentów AI (Hermes, Claude Code, Codex, OpenCode).",
     lang: "Python",
     cat: [
       "ai"
     ],
-    url: "https://github.com/tomekdot/hermes-skills",
+    url: "https://github.com/tomekdot/ai-agent-skills",
     stars: 1,
     forks: 0,
-    longDescEn: "A collection of custom modular skills for Hermes Agent, automating public GitHub workflow deprecated Node.js 20 actions scanning, Vite GitHub Pages deployments, and OpenPlanet/PyPlanet game plugins developer automation.",
-    longDescPl: "Zbiór niestandardowych, modułowych narzędzi dla agenta Hermes, automatyzujących skanowanie przestarzałych akcji Node.js 20, wdrażanie aplikacji Vite na GitHub Pages oraz rozwój wtyczek OpenPlanet/PyPlanet.",
+    longDescEn: "A collection of custom modular skills for Hermes Agent, Claude Code, Codex, and OpenCode, automating public GitHub workflow Node.js 24 migrations, Vite GitHub Pages deployments, and OpenPlanet/PyPlanet game plugin workflows.",
+    longDescPl: "Zbiór niestandardowych, modułowych narzędzi dla agentów AI (Hermes, Claude Code, Codex, OpenCode), automatyzujących migracje akcji GitHub do Node.js 24, wdrażanie aplikacji Vite na GitHub Pages oraz rozwój wtyczek OpenPlanet/PyPlanet.",
     codeSnippet: {
       filename: "hermes/skills/node24_scanner.py",
       language: "python",
@@ -1546,11 +1417,38 @@ gem 'github-pages', group: :jekyll_plugins`
                 })
         return {"repo": repo_name, "issues": deprecated}`
     },
-    isFork: true,
-    isContributed: true,
-    forkParent: "NousResearch/hermes-agent",
     isPrivate: false,
-    pushedAt: "2026-06-20T15:06:15Z"
+    pushedAt: "2026-11-03T21:56:17Z"
+  },
+  {
+    name: "goaladvent-dev",
+    desc: "GoalAdvent 2026 - 25-day Goal Hunt checkpoint advent for ManiaPlanet 4 (Openplanet), with bounties, badges and a free Cloudflare D1 leaderboard",
+    descPl: "GoalAdvent 2026 — 25-dniowy kalendarz adwentowy Goal Hunt (checkpointy) dla ManiaPlanet 4 (Openplanet) z nagrodami, odznakami i tabelą wyników Cloudflare D1.",
+    lang: "AngelScript",
+    cat: [
+      "openplanet"
+    ],
+    url: "https://github.com/tomekdot/goaladvent-dev",
+    stars: 1,
+    forks: 0,
+    createdYear: 2026,
+    isPrivate: false,
+    pushedAt: "2026-12-05T18:45:40Z"
+  },
+  {
+    name: "mapgit-map",
+    desc: "MapGit Open Source Map — ManiaPlanet 4 map maintained as text snapshots in Git",
+    descPl: "MapGit Open Source Map — mapa ManiaPlanet 4 rozwijana w oparciu o tekstowe migawki JSON w Git.",
+    lang: "Python",
+    cat: [
+      "trackmania"
+    ],
+    url: "https://github.com/tomekdot/mapgit-map",
+    stars: 0,
+    forks: 0,
+    createdYear: 2026,
+    isPrivate: false,
+    pushedAt: "2026-11-29T14:28:38Z"
   },
   {
     name: "hermes-agent",
@@ -1612,771 +1510,6 @@ print(response)`
     pushedAt: "2026-06-22T13:54:44Z"
   },
   {
-    name: "re-tuning-432Hz",
-    desc: "Audio retuning tool — convert music to 432Hz reference pitch. Python.",
-    descPl: "Eksperymentalny pakiety audio do dostrajania amplitudy do częstotliwości 432 Hz.",
-    lang: "Python",
-    cat: [
-      "other"
-    ],
-    url: "https://github.com/tomekdot/re-tuning-432Hz",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Applies pitch-shifting algorithms (FFT phase vocoder) to digital audio signals to alter tuning frequencies from standard 440 Hz standard pitch to Pythagorean 432 Hz.",
-    longDescPl: "Program przeliczający nagrania audio ze stroju 440 Hz na uduchowiony strój 432 Hz przy zachowaniu stałego tempa poprzez algorytm FFT.",
-    codeSnippet: {
-      filename: "converter.py",
-      language: "python",
-      code: `import numpy as np
-import scipy.io.wavfile as wav
-
-def shift_pitch(data, rate, target=432, base=440):
-    factor = target / base
-    # Resample or run Phase Vocoder
-    new_length = int(len(data) / factor)
-    return np.interp(np.arange(0, len(data), factor), np.arange(0, len(data)), data)`
-    },
-    isPrivate: true,
-    pushedAt: "2026-03-11T22:34:23Z"
-  },
-  {
-    name: "KUL-2023-API",
-    desc: "Web API project — HTML, JavaScript, TypeScript.",
-    descPl: "Akademickie modelowanie interfejsów sieciowych i walidacji API (KUL 2023).",
-    lang: "HTML",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2023-API",
-    stars: 0,
-    forks: 0,
-    longDescEn: "API documentation structures and sandbox endpoints built during university semester, demonstrating clean REST patterns, schema validations, and mock JSON servers.",
-    longDescPl: "Strony dokumentacji API i piaskownice systemowe stworzone w ramach zajęć uczelnianych, dokumentujące czyste schematy JSON i operacje REST.",
-    codeSnippet: {
-      filename: "index.html",
-      language: "html",
-      code: `<div class="endpoint">
-  <span class="method get">GET</span>
-  <code>/api/v1/students</code>
-  <p>Returns a list of student records in JSON format</p>
-</div>`
-    },
-    isPrivate: true,
-    pushedAt: "2026-06-22T12:46:42Z"
-  },
-  {
-    name: "KUL-2023-PUS",
-    desc: "Python lab exercises for PUS course at KUL, 2023.",
-    descPl: "Bezpieczeństwo i programowanie usług sieciowych (KUL 2023).",
-    lang: "Python",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2023-PUS",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Practical socket communication, remote method invocations (RMI), UDP broadcast setups, and custom multithreaded client-server protocols designed for security courses.",
-    longDescPl: "Projekty gniazd sieciowych, zdalnego wywoływania metod, rozsyłania pakietów UDP oraz wielowątkowych serwerów napisane na przedmioty sieciowe i bezpieczeństwo.",
-    codeSnippet: {
-      filename: "udp_server.py",
-      language: "python",
-      code: `import socket
-server_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-server_sock.bind(('0.0.0.0', 7070))
-while True:
-    data, addr = server_sock.recvfrom(1024)
-    print(f"Packet received from: {addr}")
-    server_sock.sendto(b"ACK_SECURE", addr)`
-    },
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:50:33Z"
-  },
-  {
-    name: "KUL-2023-PO-II",
-    desc: "Java project for OOP II course at KUL, 2023.",
-    descPl: "Zaawansowane paradygmaty programowania obiektowego w Javie (PO-II).",
-    lang: "Java",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2023-PO-II",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Comprehensive implementation of standard OOP design patterns (decorator, singleton, state, observer, strategy) along with concurrency safety, file pipelines, and generic typing.",
-    longDescPl: "Zbiór zadań z Programowania Obiektowego II. Ćwiczenia obejmujące wzorce projektowe, wielowątkowość, generyki i strumienie wejścia/wyjścia (I/O).",
-    codeSnippet: {
-      filename: "DesignPatterns.java",
-      language: "java",
-      code: `public interface Observer {
-    void update(String eventMessage);
-}
-
-public class Subject {
-    private List<Observer> observers = new ArrayList<>();
-    public void notifyAll(String msg) {
-        observers.forEach(o -> o.update(msg));
-    }
-}`
-    },
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:51:17Z"
-  },
-  {
-    name: "KUL-2023-AWRSP",
-    desc: "Java project for AWRSP course at KUL, 2023.",
-    descPl: "Algorytmy i złożoność obliczeniowa — ćwiczenia i struktury danych.",
-    lang: "Java",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2023-AWRSP",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Studies of algorithmic complexity, tree traversals (BST, AVL), graph navigation (Dijkstra, Prim/Kruskal), dynamic programming, and search algorithms.",
-    longDescPl: "Projekty analizujące złożoność czasową i pamięciową. Implementacje struktur takich jak drzewa AVL, algorytmy grafowe (Dijkstra) oraz podziały dynamiczne.",
-    codeSnippet: {
-      filename: "Dijkstra.java",
-      language: "java",
-      code: `public void solveDijkstra(int start) {
-    PriorityQueue<Node> pq = new PriorityQueue<>(Comparator.comparingInt(n -> n.distance));
-    nodes[start].distance = 0;
-    pq.add(nodes[start]);
-    while (!pq.isEmpty()) {
-        Node curr = pq.poll();
-        // check neighbors update...
-    }
-}`
-    },
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:50:27Z"
-  },
-  {
-    name: "KUL-2023-AiSD",
-    desc: "Algorithms and Data Structures course at KUL, 2023. Java and C# implementations.",
-    descPl: "Struktury danych i podstawy algorytmiki (AiSD KUL 2023).",
-    lang: "Java",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2023-AiSD",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Basic structures from queue systems, custom linked lists, hash collisions, sorting procedures (quicksort, mergesort), and classic computer science problems.",
-    longDescPl: "Implementacja podstawowych struktur danych: listy dwukierunkowej, stacji kolejkowych, map mieszających oraz klasycznych algorytmów sortowania bąbelkowego i szybkiego.",
-    codeSnippet: {
-      filename: "QuickSort.java",
-      language: "java",
-      code: `public void quickSort(int[] arr, int low, int high) {
-    if (low < high) {
-        int pi = partition(arr, low, high);
-        quickSort(arr, low, pi - 1);
-        quickSort(arr, pi + 1, high);
-    }
-}`
-    },
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:51:24Z"
-  },
-  {
-    name: "KUL-2024-SQL",
-    desc: "SQL course materials and exercises at KUL, 2024.",
-    descPl: "Relacyjne bazy danych, normalizacja, zapytania DML i widoki (SQL).",
-    lang: "SQL",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2024-SQL",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Coursework focused on schema architecture, ERD design, complex SQL joins, analytical functions, transactional rollbacks, and views optimization.",
-    longDescPl: "Laboratoria z podstaw baz danych. Obejmują projektowanie diagramów ERD, wielokrotne złączenia tabel, agregacje analityczne i optymalizację indeksów.",
-    codeSnippet: {
-      filename: "queries.sql",
-      language: "sql",
-      code: `SELECT e.employee_id, e.last_name, d.department_name,
-       RANK() OVER (PARTITION BY e.department_id ORDER BY e.salary DESC) as salary_rank
-FROM employees e
-INNER JOIN departments d ON e.department_id = d.department_id;`
-    },
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:50:22Z"
-  },
-  {
-    name: "KUL-2024-SQL-II",
-    desc: "SQL course materials and lab exercises (part II) at KUL, 2024.",
-    descPl: "Zaawansowany SQL, procedury wbudowane, wyzwalacze i kursory.",
-    lang: "PLSQL",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2024-SQL-II",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Deep dive into Procedural Extensions (PL/SQL). Focuses on developing automated database rules, record filters, row-level triggers, cursor iteration, and transaction blocks.",
-    longDescPl: "Zaawansowane techniki bazodanowe — procedury składowane, funkcje agregujące, obsługa wyjątków PL/SQL oraz optymalizacyjne klastry indeksów.",
-    codeSnippet: {
-      filename: "trigger.sql",
-      language: "sql",
-      code: `CREATE OR REPLACE TRIGGER audit_salary_change
-BEFORE UPDATE OF salary ON employees
-FOR EACH ROW
-BEGIN
-    INSERT INTO salary_history(emp_id, old_sal, new_sal, change_date)
-    VALUES(:OLD.employee_id, :OLD.salary, :NEW.salary, SYSDATE);
-END;`
-    },
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:50:18Z"
-  },
-  {
-    name: "KUL-2024-Maven",
-    desc: "Java/Maven project for a KUL course, 2024.",
-    descPl: "Systemy budowania projektów Java i automatyzacja cyklu życia aplikacji.",
-    lang: "Java",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2024-Maven",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Modular Java architecture structured using Apache Maven. Covers dependency collision prevention, plugin compilation profiles, unit testing suites with JUnit, and artifact packaging.",
-    longDescPl: "Konfiguracja wielomodułowych projektów Java przy użyciu Mavena. Tworzenie testów jednostkowych JUnit, zarządzanie zasobami i automatyczne pakowanie plików JAR.",
-    codeSnippet: {
-      filename: "pom.xml",
-      language: "xml",
-      code: `<dependency>
-    <groupId>org.junit.jupiter</groupId>
-    <artifactId>junit-jupiter-api</artifactId>
-    <version>5.10.0</version>
-    <scope>test</scope>
-</dependency>`
-    },
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:50:13Z"
-  },
-  {
-    name: "KUL-2024-AWSJ",
-    desc: "Gradle/Java project for AWSJ course at KUL, 2024.",
-    descPl: "Wybrane ramy programowania i struktury w Java Web (AWSJ).",
-    lang: "Java",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2024-AWSJ",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Projects examining full-stack patterns, integrating ORM layers (Hibernate), database transactions, client interfaces, and reactive design patterns.",
-    longDescPl: "Zagadnienia webowe w Java. Tworzenie serwerów, integracja z mapowaniem obiektowo-relacyjnym (Hibernate) oraz dynamiczne serwowanie stron.",
-    codeSnippet: {
-      filename: "Entity.java",
-      language: "java",
-      code: `@Entity
-@Table(name = "items")
-public class Item {
-    @Id @GeneratedValue
-    private Long id;
-    
-    @Column(nullable = false)
-    private String title;
-}`
-    },
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:49:10Z"
-  },
-  {
-    name: "KUL-SQL-III",
-    desc: "Advanced SQL course materials and lab exercises at KUL. PL/SQL, database design.",
-    descPl: "Profilowanie kwerend, optymalizacje indeksów i administracja bazami danych.",
-    lang: "PLSQL",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-SQL-III",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Explores index optimizations, profiling statements with EXPLAIN PLAN, managing database cursors, partition management, and bulk collection processing.",
-    longDescPl: "Optymalizacja czasu wykonywania zapytań (tuning). Obejmuje analizę ścieżek planu, zarządzanie kursorami i zapytania analityczne w systemie Oracle PL/SQL.",
-    codeSnippet: {
-      filename: "explain.sql",
-      language: "sql",
-      code: `EXPLAIN PLAN FOR
-SELECT * FROM orders WHERE customer_id = 9012 AND total_amount > 500;
-SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY);`
-    },
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:48:59Z"
-  },
-  {
-    name: "KUL-ProgrammingWebsites",
-    desc: "Web development course at KUL — CSS, JavaScript, HTML programming.",
-    descPl: "Podstawy tworzenia witryn internetowych, przystosowanie dla osób niepełnosprawnych.",
-    lang: "CSS",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-ProgrammingWebsites",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Semantic HTML markups and custom CSS transitions adhering to Web Content Accessibility Guidelines (WCAG) AAA contrast requirements and responsive screen adaptability.",
-    longDescPl: "Witryny wykonane przy użyciu semantycznego HTML5 oraz czystego CSS. Projekty dostosowane pod kątem czytelności i kontrastu.",
-    codeSnippet: {
-      filename: "style.css",
-      language: "css",
-      code: `@media (prefers-reduced-motion: reduce) {
-  * {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
-}`
-    },
-    isPrivate: true,
-    pushedAt: "2025-05-22T15:10:24Z"
-  },
-  {
-    name: "KUL-2025-Gradle-2",
-    desc: "Gradle-based Java project with HTML frontend. Course project at KUL, 2025.",
-    descPl: "Budowa nowoczesnych potoków budowania systemów Gradle (Kotlin/Groovy DSL).",
-    lang: "Java",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2025-Gradle-2",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Configures Gradle tasks dependencies, custom build src directories, multiproject build pipelines using Kotlin DSL, and dependency management configurations.",
-    longDescPl: "Projekt badający konfiguracje budowania Gradle przy użyciu Kotlin DSL, pre-kompilację tasków oraz zarządzanie repozytoriami zależności.",
-    codeSnippet: {
-      filename: "build.gradle.kts",
-      language: "kotlin",
-      code: `plugins {
-    kotlin("jvm") version "1.9.21"
-}
-
-tasks.test {
-    useJUnitPlatform()
-    testLogging.showStandardStreams = true
-}`
-    },
-    isPrivate: true,
-    pushedAt: "2026-06-22T12:47:25Z"
-  },
-  {
-    name: "KUL-2025-GradeWriterApp",
-    desc: "Kotlin/Android grade management app built with Gradle. Course project at KUL, 2025.",
-    descPl: "Mobilny dzienniczek ocen studenta napisany w języku Kotlin.",
-    lang: "Kotlin",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2025-GradeWriterApp",
-    stars: 0,
-    forks: 0,
-    longDescEn: "A full Android Jetpack Compose utility tracker designed for mobile. Students can create schedules, input midterm results, calculate weighted GPA targets, and store logs in dynamic local files.",
-    longDescPl: "Aplikacja na system Android stworzona w Jetpack Compose. Umożliwia wpisywanie cząstkowych ocen, automatyczne przeliczenie średniej ocen i eksport danych.",
-    codeSnippet: {
-      filename: "MainActivity.kt",
-      language: "kotlin",
-      code: `@Composable
-fun GradeRow(subject: String, grade: Double) {
-    Row(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
-        Text(text = subject, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.weight(1f))
-        Text(text = grade.toString(), color = Color.Green)
-    }
-}`
-    },
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:49:03Z"
-  },
-  {
-    name: "KUL-AWSJ-14-01",
-    desc: "AWSJ lab exercise 14.01 at KUL. Java web development.",
-    descPl: "Walidacja żądań REST i integracja serwisów internetowych.",
-    lang: "HTML",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-AWSJ-14-01",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Responsive student registration web client connecting dynamically to API endpoints with extensive asynchronous error detection.",
-    longDescPl: "Responsywny portal internetowy integrujący się z bazą danych studentów. Obsługuje asynchroniczne zapytania i czytelną prezentację błędów.",
-    codeSnippet: {
-      filename: "app.js",
-      language: "javascript",
-      code: `async function enrollStudent(studentData) {
-    const response = await fetch('/api/v1/students/enroll', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(studentData)
-    });
-    return await response.json();
-}`
-    },
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:49:07Z"
-  },
-  {
-    name: "2023-AI-Project",
-    desc: "Java-based Artificial Intelligence project. Search algorithms, knowledge representation.",
-    descPl: "Akademicki projekt badający sieci neuronowe w języku Java (2023).",
-    lang: "Java",
-    cat: [
-      "ai"
-    ],
-    url: "https://github.com/tomekdot/2023-AI-Project",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Basic multilayer perceptron neural network designed from scratch in core Java without external frameworks. Demonstrates backpropagation, learning rate damping, and bias calculation.",
-    longDescPl: "Sieć neuronowa (perceptor wielowarstwowy) zaimplementowany od zera w czystym języku Java. Ręczne obliczanie wag, propagacja wsteczna i funkcje aktywacji.",
-    codeSnippet: {
-      filename: "NeuralNetwork.java",
-      language: "java",
-      code: `public double sigmoid(double x) {
-    return 1.0 / (1.0 + Math.exp(-x));
-}
-
-public void train(double[] inputs, double[] targets) {
-    // Forward propagation -> Calculate error -> Adjust weights
-    double[] outputs = feedForward(inputs);
-    adjustWeightsBackprop(outputs, targets);
-}`
-    },
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:51:20Z"
-  },
-  {
-    name: "demo21-06",
-    desc: "Java/Maven demo project from session 21.06. Course exercise.",
-    descPl: "Eksperymentalny silnik renderujący w Java Swing z czerwca 2021 roku.",
-    lang: "Java",
-    cat: [
-      "other"
-    ],
-    url: "https://github.com/tomekdot/demo21-06",
-    isPrivate: true,
-    stars: 0,
-    forks: 0,
-    longDescEn: "Java desktop prototype displaying particle physics, custom collision mechanics, and simple vectors rendered on double-buffer Canvas grids.",
-    longDescPl: "Eksperymentalna aplikacja okienkowa w Javie obrazująca ruch cząsteczek fizycznych na płótnie Swing. Wykorzystuje technikę double-buffer.",
-    codeSnippet: {
-      filename: "SandboxPanel.java",
-      language: "java",
-      code: `public void paintComponent(Graphics g) {
-    super.paintComponent(g);
-    Graphics2D g2d = (Graphics2D) g;
-    // Render particles anti-aliased
-    g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-    particles.forEach(p -> p.draw(g2d));
-}`
-    },
-    pushedAt: "2026-06-22T13:49:14Z"
-  },
-  {
-    name: "PAI",
-    desc: "HTML/CSS project for PAI course at KUL.",
-    descPl: "Aplikacje i layouty multimedialne przy użyciu czystych technologii webowych.",
-    lang: "HTML",
-    cat: [
-      "other"
-    ],
-    url: "https://github.com/tomekdot/PAI",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Comprehensive web designs showcasing CSS Grid alignments, vector drawing inside inline Canvas elements, audio loops, and video integrations.",
-    longDescPl: "Strony stworzone na zajęcia Programowania Aplikacji Internetowych. Zawierają integracje odtwarzaczy audio-video i autorskie arkusze CSS.",
-    codeSnippet: {
-      filename: "index.html",
-      language: "html",
-      code: `<canvas id="vectorCanvas" width="400" height="300"></canvas>
-<script>
-  const ctx = document.getElementById('vectorCanvas').getContext('2d');
-  ctx.fillStyle = '#ff6b6b';
-  ctx.arc(200, 150, 50, 0, Math.PI * 2);
-  ctx.fill();
-</script>`
-    },
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:51:27Z"
-  },
-  {
-    name: "KUL-2022-PO-I",
-    desc: "Java object structures, memory allocations, standard schemas (PO-I).",
-    descPl: "Paradygmaty obiektowe I — dziedziczenie, interfejsy i pamięć w Javie.",
-    lang: "Java",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2022-PO-I",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Introductory Java course assignments focusing on structure principles: references management, encapsulation, inheritance boundaries, collections (lists, sets), and unit validations.",
-    longDescPl: "Podstawowe zadania akademickie z Programowania Obiektowego I. Obejmują polimorfizm, rzutowanie klas, obsługę list obiektowych i wyjątków.",
-    codeSnippet: {
-      filename: "Employee.java",
-      language: "java",
-      code: `public class Manager extends Employee {
-    private double bonus;
-    public Manager(String name, double salary, double bonus) {
-        super(name, salary);
-        this.bonus = bonus;
-    }
-    @Override
-    public double getSalary() {
-        return super.getSalary() + bonus;
-    }
-}`
-    },
-    isPrivate: true,
-    pushedAt: "2023-02-09T16:06:25Z"
-  },
-  {
-    name: "KUL-2022-SQL",
-    desc: "Academic SQL database design, joins, normalization courses (KUL 2022).",
-    descPl: "Podstawy inżynierii baz danych i normalizacji trzeciej postaci normalnej.",
-    lang: "PLSQL",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2022-SQL",
-    stars: 0,
-    forks: 0,
-    longDescEn: "First-course database operations. Focuses on writing SELECT structures, basic updates, primary and foreign key alignments, and tables normalization into 3NF forms.",
-    longDescPl: "Pierwsze projekty bazodanowe z poziomu studiów. Tworzenie prostych tabel, złączanie JOIN, klucze główne oraz rozbicia do trzeciej postaci normalnej.",
-    codeSnippet: {
-      filename: "create_tables.sql",
-      language: "sql",
-      code: `CREATE TABLE users (
-    id NUMBER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    username VARCHAR2(50) NOT NULL UNIQUE,
-    email VARCHAR2(100) NOT NULL
-);`
-    },
-    isPrivate: true,
-    pushedAt: "2023-01-16T23:31:29Z"
-  },
-  {
-    name: "Pliki",
-    desc: "Polish content file formatting and parsing utilities.",
-    descPl: "Narzędzia parsujące, analiza i konwersja plików płaskich.",
-    lang: "",
-    cat: [
-      "other"
-    ],
-    url: "https://github.com/tomekdot/Pliki",
-    isPrivate: true,
-    stars: 0,
-    forks: 0,
-    longDescEn: "Simple command line data structures for raw encoding modifications, directory scans, and CSV format mappings.",
-    longDescPl: "Skrypty konsolowe i weryfikatory formatów do szybkiego porządkowania struktury plików na dysku oraz zmiany sposobu kodowania znaków.",
-    codeSnippet: {
-      filename: "parser.py",
-      language: "python",
-      code: `def strip_utf8_bom(filepath):
-    with open(filepath, 'rb') as f:
-        content = f.read()
-    if content.startswith(b'\\xef\\xbb\\xbf'):
-        content = content[3:]
-    with open(filepath, 'wb') as f:
-        f.write(content)`
-    },
-    pushedAt: "2022-06-01T20:41:30Z"
-  },
-  {
-    name: "2022-PAIP-Cpp",
-    desc: "C++ advanced algorithmics and procedural memory blocks (PAIP).",
-    descPl: "Zaawansowane paradygmaty strukturalne i zarządzanie pamięcią w C++ (PAIP).",
-    lang: "C++",
-    cat: [
-      "other"
-    ],
-    url: "https://github.com/tomekdot/2022-PAIP-Cpp",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Rigorous execution of operations in C++. Focuses on direct heap/stack allocations, pointers navigation, smart reference counters, custom destructors, and algorithmic execution speeds.",
-    longDescPl: "Ćwiczenia z optymalnego uwalniania pamięci, wskaźników, referencji i struktur logicznych w języku C++. Obejmuje przeciążanie operatorów.",
-    codeSnippet: {
-      filename: "memory.cpp",
-      language: "cpp",
-      code: `#include <iostream>
-#include <memory>
-
-class Resource {
-public:
-    Resource() { std::cout << "Resource created\\n"; }
-    ~Resource() { std::cout << "Resource freed\\n"; }
-};
-
-int main() {
-    std::unique_ptr<Resource> ptr = std::make_unique<Resource>();
-    return 0;
-}`
-    },
-    isPrivate: true,
-    pushedAt: "2022-06-20T21:09:48Z"
-  },
-  {
-    name: "2022-PAIP-Java",
-    desc: "Java design structures and desktop swing modules (PAIP).",
-    descPl: "Komponenty graficzne i architektury wzorców w Java SE (PAIP).",
-    lang: "Java",
-    cat: [
-      "other"
-    ],
-    url: "https://github.com/tomekdot/2022-PAIP-Java",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Java application architectures built for client systems, integrating basic desktop menus, key binds, multi-view loaders, and dynamic state structures.",
-    longDescPl: "Wzorce projektowe oraz architektura desktopowa w Java SE z wykorzystaniem kontrolek awatara i okien dialogowych JFrame.",
-    codeSnippet: {
-      filename: "AppFrame.java",
-      language: "java",
-      code: `public class AppFrame extends JFrame {
-    public AppFrame() {
-        setTitle("PAIP Java Desktop Client");
-        setSize(800, 600);
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setLocationRelativeTo(null);
-    }
-}`
-    },
-    isPrivate: true,
-    pushedAt: "2022-06-20T19:03:27Z"
-  },
-  {
-    name: "2022-WWW",
-    desc: "Academic responsive static layouts and graphic displays.",
-    descPl: "Semantyczne struktury układów interfejsu i podstawy pisania CSS.",
-    lang: "HTML",
-    cat: [
-      "other"
-    ],
-    url: "https://github.com/tomekdot/2022-WWW",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Static web projects documenting browser configurations, flexbox and grid allocations, and style hierarchies.",
-    longDescPl: "Wielostronicowe, czyste szablony statyczne pisane w ramach nauki podstaw pozycjonowania elementów i formatowania arkusza stylów.",
-    codeSnippet: {
-      filename: "index.html",
-      language: "html",
-      code: `<header class="main-header">
-  <nav class="nav-bar">
-    <ul class="nav-links">
-      <li><a href="#about">About</a></li>
-      <li><a href="#contact">Contact</a></li>
-    </ul>
-  </nav>
-</header>`
-    },
-    isPrivate: true,
-    pushedAt: "2022-06-15T19:58:08Z"
-  },
-  {
-    name: "2022-SO",
-    desc: "Operating systems, memory scheduling, pipe scripts.",
-    descPl: "Systemy operacyjne — skrypty powłoki, przydzielanie czasu procesora.",
-    lang: "Shell",
-    cat: [
-      "other"
-    ],
-    url: "https://github.com/tomekdot/2022-SO",
-    stars: 0,
-    forks: 0,
-    longDescEn: "UNIX script automations with Bash, scheduling simulation charts (FIFO, SJF, Round Robin), multi-process forks, and IPC memory queues.",
-    longDescPl: "Skrypty powłoki BASH, symulatory przydziałów procesora (SJF, rotacyjny) i mechanizmy synchronizacji procesów za pomocą potoków.",
-    codeSnippet: {
-      filename: "scheduler.sh",
-      language: "bash",
-      code: `#!/bin/bash
-# SJF CPU scheduling simulation
-processes=(3 8 2 5)
-sorted_jobs=($(for i in "\${processes[@]}"; do echo "$i"; done | sort -n))
-echo "Optimal SJF Execution Order: \${sorted_jobs[*]}"`
-    },
-    isPrivate: true,
-    pushedAt: "2022-06-02T09:57:54Z"
-  },
-  {
-    name: "2022-Big-Data-VL",
-    desc: "Analytical pipelines and cluster file architectures (Big Data).",
-    descPl: "Systemy analityki dużych wolumenów danych w chmurze obliczeniowej.",
-    lang: "Python",
-    cat: [
-      "other"
-    ],
-    url: "https://github.com/tomekdot/2022-Big-Data-VL",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Hands-on projects with PySpark, cluster map-reduce computations, query allocations on distributed nodes, and analytics modeling.",
-    longDescPl: "Analiza dużych zbiorów danych. Ćwiczenia przy użyciu PySpark, transformacji MapReduce oraz rozproszonych kwerend na plikach logów serwerowych.",
-    codeSnippet: {
-      filename: "spark_job.py",
-      language: "python",
-      code: `from pyspark.sql import SparkSession
-
-spark = SparkSession.builder.appName("LogCounter").getOrCreate()
-df = spark.read.text("hdfs://cluster/logs/*.log")
-errors = df.filter(df.value.contains("ERROR"))
-print(f"Total system failures: {errors.count()}")`
-    },
-    isPrivate: true,
-    pushedAt: "2022-03-24T07:03:22Z"
-  },
-  {
-    name: "2022-PAIP",
-    desc: "Java architectural practices and dynamic multi-threaded threads.",
-    descPl: "Struktury algorytmiczne, wielowątkowość i synchronizacja w Java.",
-    lang: "Java",
-    cat: [
-      "other"
-    ],
-    url: "https://github.com/tomekdot/2022-PAIP",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Concurreny pipelines implemented using classic concepts: thread sleep, thread waits/notify, reentrant locks, and atomic variables.",
-    longDescPl: "Projekty rozwiązań problemu producenta-konsumenta z wykorzystaniem monitorów języka Java, wątków systemowych oraz klas blokujących.",
-    codeSnippet: {
-      filename: "ProducerConsumer.java",
-      language: "java",
-      code: `public synchronized void produce(int item) throws InterruptedException {
-    while (queue.size() == LIMIT) {
-        wait();
-    }
-    queue.add(item);
-    notifyAll();
-}`
-    },
-    isPrivate: true,
-    pushedAt: "2022-03-16T21:18:43Z"
-  },
-  {
-    name: "2021-22-WDI",
-    desc: "Introduction to Computer Science algorithms with procedural C++.",
-    descPl: "Klasyczne algorytmy strukturalne w C++ (Wstęp do Informatyki).",
-    lang: "C++",
-    cat: [
-      "other"
-    ],
-    url: "https://github.com/tomekdot/2021-22-WDI",
-    stars: 0,
-    forks: 0,
-    longDescEn: "First-year computer science problems solving, including numeral systems converter (binary, octal, hex), prime tests, binary search loops, and matrix rotations.",
-    longDescPl: "Projekty z pierwszego semestru studiów WDI. Konwertery systemów liczbowych, algorytm Euklidesa, sita Erastotenesa i wyszukiwanie binarne.",
-    codeSnippet: {
-      filename: "primes.cpp",
-      language: "cpp",
-      code: `bool isPrime(int n) {
-    if (n <= 1) return false;
-    for (int i = 2; i * i <= n; i++) {
-        if (n % i == 0) return false;
-    }
-    return true;
-}`
-    },
-    isPrivate: true,
-    pushedAt: "2022-02-03T20:52:43Z"
-  },
-  {
     name: "tomekdot.github.io",
     desc: "tomekdot's plugins and projects",
     descPl: "Wtyczki Openplanet - wtyczki i projekty autora tomekdot.",
@@ -2385,11 +1518,11 @@ print(f"Total system failures: {errors.count()}")`
       "other"
     ],
     url: "https://github.com/tomekdot/tomekdot.github.io",
-    stars: 0,
+    stars: 1,
     forks: 0,
     longDescEn: "Personal portfolio and plugin showcase page hosted on GitHub Pages. Serves as central directory for Trackmania tools and active Openplanet scripting projects.",
     longDescPl: "Osobiste portfolio i witryna prezentująca wtyczki hostowana na GitHub Pages. Służy jako centralny katalog narzędzi Trackmania i aktywnych projektów Openplanet.",
-    pushedAt: "2026-06-20T18:04:36Z",
+    pushedAt: "2026-12-06T23:25:22Z",
     codeSnippet: {
       filename: "index.html",
       language: "html",
@@ -2407,37 +1540,6 @@ print(f"Total system failures: {errors.count()}")`
     isPrivate: false
   },
   {
-    name: "context-aware-music-recommendation-system",
-    desc: "Context-Aware Music Recommendation System — Master's Thesis (RYM dataset, Apriori, weighted engine) ",
-    descPl: "System rekomendacji muzycznych uwzględniający kontekst — Praca Magisterska (zbiór danych RYM, algorytm Apriori, silnik ważony)",
-    lang: "Jupyter Notebook",
-    cat: [
-      "ai"
-    ],
-    url: "https://github.com/tomekdot/context-aware-music-recommendation-system",
-    isPrivate: true,
-    stars: 0,
-    forks: 0,
-    longDescEn: "A complete Context-Aware Music Recommendation System designed and developed as part of a Master's Thesis. Built around the Rate Your Music (RYM) dataset, utilizing the Apriori association rule mining algorithm and a custom weighted recommendation engine matching user moods, environments, and genres.",
-    longDescPl: "Kompletny system rekomendacji muzyki uwzględniający kontekst (temat pracy magisterskiej). Oparty na zbiorze danych Rate Your Music (RYM), wykorzystujący asocjacyjny algorytm Apriori oraz autorski, ważony silnik rekomendacji dopasowujący utwory do nastroju, otoczenia i gatunków użytkownika.",
-    codeSnippet: {
-      filename: "recommendation_engine.ipynb",
-      language: "python",
-      code: `def get_recommendations(user_profile, context_tags, top_n=10):
-    # Load RYM association rules mined with Apriori
-    rules = load_apriori_rules()
-    
-    # Calculate weighted similarity scores matching genre profiles & mood contexts
-    scored_items = []
-    for item in candidate_tracks:
-        score = calculate_weighted_score(item, user_profile, context_tags)
-        scored_items.append((item, score))
-        
-    return sorted(scored_items, key=lambda x: x[1], reverse=True)[:top_n]`
-    },
-    pushedAt: "2026-06-22T13:12:21Z"
-  },
-  {
     name: "tomekdot",
     desc: "README.md page",
     descPl: "Strona profilowa README.md na GitHub.",
@@ -2453,102 +1555,6 @@ print(f"Total system failures: {errors.count()}")`
     longDescPl: "Automatyczny wpis dla tomekdot. To repozytorium posiada 0 gwiazdek i 0 forków.",
     pushedAt: "2024-01-04T17:49:12Z",
     isPrivate: false
-  },
-  {
-    name: "KUL-2024-PP-II",
-    desc: "Gradle/Java project for Programming Project II at KUL, 2024.",
-    descPl: "Projekt Gradle/Java na przedmiot Projekt Programistyczny II na KUL (2024).",
-    lang: "",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2024-PP-II",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Automatic entry for KUL-2024-PP-II. This utility has 0 stars and 0 forks on Github.",
-    longDescPl: "Automatyczny wpis dla KUL-2024-PP-II. To repozytorium posiada 0 gwiazdek i 0 forków.",
-    pushedAt: "2026-06-22T13:48:04Z",
-    isPrivate: true
-  },
-  {
-    name: "KUL-2024-AWSJ-Fizz",
-    desc: "Gradle Kotlin DSL project for AWSJ course at KUL, 2024. FizzBuzz exercise.",
-    descPl: "Projekt Gradle Kotlin DSL na przedmiot AWSJ na KUL (2024) — zadanie FizzBuzz.",
-    lang: "Java",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2024-AWSJ-Fizz",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Automatic entry for KUL-2024-AWSJ-Fizz. This utility has 0 stars and 0 forks on Github.",
-    longDescPl: "Automatyczny wpis dla KUL-2024-AWSJ-Fizz. To repozytorium posiada 0 gwiazdek i 0 forków.",
-    pushedAt: "2026-06-22T13:48:11Z",
-    isPrivate: true
-  },
-  {
-    name: "KUL-2024-AWSJ-Project",
-    desc: "Gradle/Java project for AWSJ course at KUL, 2024.",
-    descPl: "Projekt Gradle/Java na przedmiot AWSJ na KUL (2024).",
-    lang: "Java",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2024-AWSJ-Project",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Automatic entry for KUL-2024-AWSJ-Project. This utility has 0 stars and 0 forks on Github.",
-    longDescPl: "Automatyczny wpis dla KUL-2024-AWSJ-Project. To repozytorium posiada 0 gwiazdek i 0 forków.",
-    pushedAt: "2026-06-22T13:48:08Z",
-    isPrivate: true
-  },
-  {
-    name: "KUL-2025-Python",
-    desc: "Python programming course exercises at KUL, 2025.",
-    descPl: "Ćwiczenia z kursu programowania w Pythonie na KUL (2025).",
-    lang: "Python",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2025-Python",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Automatic entry for KUL-2025-Python. This utility has 0 stars and 0 forks on Github.",
-    longDescPl: "Automatyczny wpis dla KUL-2025-Python. To repozytorium posiada 0 gwiazdek i 0 forków.",
-    pushedAt: "2026-06-22T13:47:59Z",
-    isPrivate: true
-  },
-  {
-    name: "KUL-2024-AWSJ-Maven",
-    desc: "Java/Maven project for AWSJ course at KUL, 2024.",
-    descPl: "Projekt Java/Maven na przedmiot AWSJ na KUL (2024).",
-    lang: "Java",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2024-AWSJ-Maven",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Automatic entry for KUL-2024-AWSJ-Maven. This utility has 0 stars and 0 forks on Github.",
-    longDescPl: "Automatyczny wpis dla KUL-2024-AWSJ-Maven. To repozytorium posiada 0 gwiazdek i 0 forków.",
-    pushedAt: "2026-06-22T13:47:54Z",
-    isPrivate: true
-  },
-  {
-    name: "KUL-2025-R",
-    desc: "Data Analysis in R — KUL 2025 course labs and projects. R scripts, data processing, visualization, and Python vs R ML comparison.",
-    descPl: "Analiza danych w R — laboratoria i projekty na KUL (2025). Skrypty R, przetwarzanie danych, wizualizacja oraz porównanie ML w Pythonie i R.",
-    lang: "HTML",
-    cat: [
-      "kul"
-    ],
-    url: "https://github.com/tomekdot/KUL-2025-R",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Automatic entry for KUL-2025-R. This utility has 0 stars and 0 forks on Github.",
-    longDescPl: "Automatyczny wpis dla KUL-2025-R. To repozytorium posiada 0 gwiazdek i 0 forków.",
-    pushedAt: "2026-06-22T13:13:29Z",
-    isPrivate: true
   },
   {
     name: "tm-green-timer",
@@ -2571,228 +1577,6 @@ print(f"Total system failures: {errors.count()}")`
     isPrivate: false
   },
   {
-    name: "awaredotloc",
-    desc: "Django-based music tracker web application — Python, HTML, CSS.",
-    descPl: "Aplikacja webowa do śledzenia muzyki stworzona w Django — Python, HTML, CSS.",
-    lang: "Python",
-    cat: [
-      "web"
-    ],
-    url: "https://github.com/tomekdot/awaredotloc",
-    stars: 0,
-    forks: 0,
-    isPrivate: true,
-    longDescEn: "Django-based music tracker web application featuring playlist tracking, music statistics, responsive UI, and structured database models built with Python, HTML, and CSS.",
-    longDescPl: "Aplikacja webowa do śledzenia muzyki oparta o framework Django. Oferuje śledzenie list odtwarzania, statystyki muzyczne, responsywny interfejs oraz modele bazodanowe stworzone w Pythonie, HTML i CSS.",
-    pushedAt: "2026-07-23T12:00:00Z"
-  },
-  {
-    name: "DjangoMusicTracker",
-    desc: "Django-based music tracker web application — Python, HTML, CSS.",
-    descPl: "Aplikacja webowa do śledzenia muzyki stworzona w Django — Python, HTML, CSS.",
-    lang: "Python",
-    cat: [
-      "other"
-    ],
-    url: "https://github.com/tomekdot/DjangoMusicTracker",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Automatic entry for DjangoMusicTracker. This utility has 0 stars and 0 forks on Github.",
-    longDescPl: "Automatyczny wpis dla DjangoMusicTracker. To repozytorium posiada 0 gwiazdek i 0 forków.",
-    pushedAt: "2026-06-22T12:46:37Z",
-    isPrivate: true
-  },
-  {
-    name: "TMMapGen",
-    desc: "Personal TrackMania map generator. Generates playable .Map.gbx files.",
-    descPl: "Osobisty generator map do TrackManii. Generuje grywalne pliki .Map.gbx.",
-    lang: "Python",
-    cat: [
-      "trackmania"
-    ],
-    url: "https://github.com/tomekdot/TMMapGen",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Automatic entry for TMMapGen. This utility has 0 stars and 0 forks on Github.",
-    longDescPl: "Automatyczny wpis dla TMMapGen. To repozytorium posiada 0 gwiazdek i 0 forków.",
-    pushedAt: "2026-06-22T12:48:12Z",
-    isPrivate: true
-  },
-  {
-    name: "ContextAwareMusicRecommendationSystem",
-    desc: "Context-Aware Music Recommendation System — RYM dataset, Apriori algorithm, weighted engine.",
-    descPl: "Kontekstowy system rekomendacji muzycznych — zbiór danych RYM, algorytm Apriori, silnik ważony.",
-    lang: "TeX",
-    cat: [
-      "ai"
-    ],
-    url: "https://github.com/tomekdot/ContextAwareMusicRecommendationSystem",
-    stars: 0,
-    forks: 0,
-    longDescEn: "Automatic entry for ContextAwareMusicRecommendationSystem. This utility has 0 stars and 0 forks on Github.",
-    longDescPl: "Automatyczny wpis dla ContextAwareMusicRecommendationSystem. To repozytorium posiada 0 gwiazdek i 0 forków.",
-    pushedAt: "2026-06-22T12:53:59Z",
-    isPrivate: true
-  },
-  {
-    name: "pursuit-support-agent",
-    desc: "Automated TrackMania Pursuit Map Moderation Assistant for Hermes Agent",
-    descPl: "Automatyczny asystent moderacji map TrackMania Pursuit dla platformy Hermes Agent.",
-    lang: "Python",
-    cat: [
-      "ai",
-      "trackmania"
-    ],
-    url: "https://github.com/tomekdot/pursuit-support-agent",
-    stars: 0,
-    forks: 0,
-    isPrivate: true,
-    longDescEn: "Automated moderation assistant for TrackMania Pursuit maps integrated with Hermes Agent. Validates map integrity, tracks spawn configurations, and assists server admins in reviewing submitted tracks.",
-    longDescPl: "Automatyczny asystent moderacji map trybu Pursuit dla TrackManii współpracujący z agentem Hermes. Weryfikuje poprawność map, sprawdza punkty startowe i wspiera administratorów w weryfikacji dodawanych tras.",
-    pushedAt: "2026-08-15T10:00:00Z"
-  },
-  {
-    name: "rag-ai-bot",
-    desc: "MAOS - multi-agent orchestration with a sentiment-aware RAG tone-adaptive support pipeline",
-    descPl: "MAOS – wieloagentowa orkiestracja z potokiem RAG adaptującym ton odpowiedzi na podstawie analizy sentymentu.",
-    lang: "Python",
-    cat: [
-      "ai"
-    ],
-    url: "https://github.com/tomekdot/rag-ai-bot",
-    stars: 0,
-    forks: 0,
-    isPrivate: true,
-    longDescEn: "MAOS (Multi-Agent Orchestration System) with sentiment-aware RAG tone-adaptive support pipeline. Utilizes ChromaDB vector store, Ollama local LLMs, and multi-agent coordination for responsive, context-aware conversational assistance.",
-    longDescPl: "System MAOS – wieloagentowa orkiestracja z potokiem RAG adaptującym ton odpowiedzi na podstawie analizy sentymentu. Wykorzystuje wektorową bazę ChromaDB, lokalne modele LLM przez Ollama oraz koordynację agentów do zaawansowanej pomocy konwersacyjnej.",
-    pushedAt: "2026-08-20T14:00:00Z"
-  },
-  {
-    name: "mapgit",
-    desc: "Git-style changelog for \".Map.Gbx\" files. Auto-diffs added, edited, or removed maps down to exact block and item changes.",
-    descPl: "Generator changelogów w stylu Gita dla plików .Map.Gbx. Automatyczny diff dodanych, zmodyfikowanych i usuniętych bloków oraz itemów.",
-    lang: "Python",
-    cat: [
-      "trackmania",
-      "tools"
-    ],
-    url: "https://github.com/tomekdot/mapgit",
-    stars: 0,
-    forks: 0,
-    isPrivate: true,
-    longDescEn: "Git-style version control and changelog engine for TrackMania .Map.Gbx binary files. Analyzes binary map headers, calculates visual and structural diffs, and automatically tracks additions, modifications, and removals of blocks and custom items.",
-    longDescPl: "System kontroli wersji i generator changelogów w stylu Gita dla binarnych plików map .Map.Gbx gry TrackMania. Dokonuje automatycznego diffowania dodanych, zmienionych lub usuniętych bloków i itemów na mapach.",
-    pushedAt: "2026-08-10T09:00:00Z"
-  },
-  {
-    name: "KUL-WWW",
-    desc: "HTML and CSS lab exercises for the WWW (Web Technologies) course at KUL, 2022 — basic HTML/CSS, forms, media queries, transforms and a final website project.",
-    descPl: "Ćwiczenia laboratoryjne HTML i CSS dla kursu WWW na KUL, 2022 — formularze, zapytania mediów i transformacje.",
-    lang: "HTML",
-    cat: ["kul"],
-    url: "https://github.com/tomekdot/KUL-WWW",
-    stars: 0,
-    forks: 0,
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:51:00Z"
-  },
-  {
-    name: "KUL-PAIP-Cpp",
-    desc: "C++ lab exercises for PAIP (Basics of Algorithms and Programming) at KUL, 2022 — classes, objects, geometry and student records.",
-    descPl: "Laboratoria C++ dla PAIP na KUL, 2022 — klasy, obiekty, geometria i rekordy studentów.",
-    lang: "C++",
-    cat: ["kul"],
-    url: "https://github.com/tomekdot/KUL-PAIP-Cpp",
-    stars: 0,
-    forks: 0,
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:51:05Z"
-  },
-  {
-    name: "KUL-PAIP-Java",
-    desc: "Java lab exercises for PAIP at KUL, 2022 — variables, control flow, classes, arrays, functions and recursion.",
-    descPl: "Laboratoria Java dla PAIP na KUL, 2022 — zmienne, przepływ sterowania, tablice i rekurencja.",
-    lang: "Java",
-    cat: ["kul"],
-    url: "https://github.com/tomekdot/KUL-PAIP-Java",
-    stars: 0,
-    forks: 0,
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:51:08Z"
-  },
-  {
-    name: "KUL-SQL",
-    desc: "SQL lab exercises at KUL, 2022 (Oracle HR schema) — SELECT, joins, subqueries, DDL, DML and transactions.",
-    descPl: "Zadania laboratoryjne SQL na KUL, 2022 (schemat Oracle HR) — złączenia, podzapytania i DML.",
-    lang: "PLSQL",
-    cat: ["kul"],
-    url: "https://github.com/tomekdot/KUL-SQL",
-    stars: 0,
-    forks: 0,
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:51:10Z"
-  },
-  {
-    name: "KUL-PO-I",
-    desc: "Java object-oriented programming lab exercises and exam solutions at KUL, 2022 — classes, inheritance, interfaces, generics, exceptions and collections.",
-    descPl: "Programowanie obiektowe w Javie — laboratoria i kolokwia, KUL 2022 — dziedziczenie, interfejsy i kolekcje.",
-    lang: "Java",
-    cat: ["kul"],
-    url: "https://github.com/tomekdot/KUL-PO-I",
-    stars: 0,
-    forks: 0,
-    isPrivate: true,
-    pushedAt: "2026-06-22T13:51:12Z"
-  },
-  {
-    name: "skills-arena",
-    desc: "Python simulation arena and skills testbed for autonomous agents.",
-    descPl: "Arena symulacji i testowania umiejętności agentów autonomicznych w Pythonie.",
-    lang: "Python",
-    cat: ["ai", "tools"],
-    url: "https://github.com/tomekdot/skills-arena",
-    stars: 0,
-    forks: 0,
-    isPrivate: true,
-    pushedAt: "2026-06-20T12:00:00Z"
-  },
-  {
-    name: "KUL-SO",
-    desc: "Operating Systems (SO) coursework at KUL, 2022 — Linux console, processes, shell scripts and PowerShell.",
-    descPl: "Systemy Operacyjne (SO) na KUL, 2022 — konsola Linux, procesy i skrypty powłoki.",
-    lang: "Shell",
-    cat: ["kul"],
-    url: "https://github.com/tomekdot/KUL-SO",
-    stars: 0,
-    forks: 0,
-    isPrivate: true,
-    pushedAt: "2026-06-20T10:00:00Z"
-  },
-  {
-    name: "KUL-PAIP",
-    desc: "Java lab exercises for PAIP at KUL, 2022 — lab1, lab2 and lab4.",
-    descPl: "Laboratoria Java dla PAIP na KUL, 2022 — lab1, lab2 i lab4.",
-    lang: "Java",
-    cat: ["kul"],
-    url: "https://github.com/tomekdot/KUL-PAIP",
-    stars: 0,
-    forks: 0,
-    isPrivate: true,
-    pushedAt: "2026-06-20T09:00:00Z"
-  },
-  {
-    name: "KUL-WDI",
-    desc: "C++ lab exercises and exam solutions for WDI (Wstęp do Informatyki), KUL 2021/2022 — basics, variables, loops, arrays, functions and pointers.",
-    descPl: "Wstęp do Informatyki (WDI) — laboratoria C++, KUL 2021/2022 — pętle, tablice i wskaźniki.",
-    lang: "C++",
-    cat: ["kul"],
-    url: "https://github.com/tomekdot/KUL-WDI",
-    stars: 0,
-    forks: 0,
-    isPrivate: true,
-    pushedAt: "2026-06-20T08:00:00Z"
-  },
-  {
     name: "hermes-my-github-plugin",
     desc: "Hermes Agent dashboard plugin: list and open your GitHub repos via the gh CLI",
     descPl: "Wtyczka do dashboardu Hermes Agent: zarządzanie repozytoriami przez CLI GitHub.",
@@ -2805,40 +1589,16 @@ print(f"Total system failures: {errors.count()}")`
     pushedAt: "2026-06-08T14:00:00Z"
   },
   {
-    name: "data-visualization-app",
-    desc: "PyQt6 data visualization app (charts from CSV)",
-    descPl: "Aplikacja do wizualizacji danych w PyQt6 — wykresy z plików CSV.",
-    lang: "Python",
-    cat: ["tools"],
-    url: "https://github.com/tomekdot/data-visualization-app",
-    stars: 0,
-    forks: 0,
-    isPrivate: true,
-    pushedAt: "2026-08-07T11:00:00Z"
-  },
-  {
-    name: "KUL-2025-Gradle",
-    desc: "IoT Connectivity Inspector - Java CLI app",
-    descPl: "Inspektor łączności IoT — aplikacja CLI w Javie (Gradle).",
-    lang: "Java",
-    cat: ["kul"],
-    url: "https://github.com/tomekdot/KUL-2025-Gradle",
-    stars: 0,
-    forks: 0,
-    isPrivate: true,
-    pushedAt: "2026-06-28T10:00:00Z"
-  },
-  {
     name: "opencode-github-repos-panel",
-    desc: "A GitHub repositories panel for OpenCode Desktop — sidebar tab with last push, language, stars, forks and live filtering.",
+    desc: "GitHub repositories sidebar panel for OpenCode Desktop",
     descPl: "Boczny panel repozytoriów GitHub dla OpenCode Desktop — dedykowana zakładka z ostatnim pushem, gwiazdkami i filtrowaniem.",
-    lang: "TypeScript",
+    lang: "JavaScript",
     cat: ["tools"],
     url: "https://github.com/tomekdot/opencode-github-repos-panel",
     stars: 1,
     forks: 0,
     isPrivate: false,
-    pushedAt: "2026-09-01T12:00:00Z",
+    pushedAt: "2026-12-01T23:37:27Z",
     longDescEn: "A GitHub repositories panel for OpenCode Desktop. It puts your repos in a dedicated sidebar tab instead of a chat tool result, with the details that actually tell you where you left off: last push, primary language, stars, forks, topics and archived state.",
     longDescPl: "Panel repozytoriów GitHub dla OpenCode Desktop. Umieszcza repozytoria w dedykowanej zakładce paska bocznego zamiast wyniku w oknie czatu, ze szczegółowymi informacjami: data ostatniego pusha, główny język, gwiazdki, forki, tematy i status archiwum.",
     featuresEn: [

@@ -476,8 +476,9 @@ export default function ConstellationPreview({
         return;
       }
 
-      // Cap redraw frequency cleanly at <= 60fps even on 120Hz+ panels
-      if (nowMs - lastDrawMs < 15.5) return;
+      // Cap redraw frequency cleanly (30fps on small mobile viewports, 60fps on desktop)
+      const minFrameMs = w < 768 ? 32 : 15.5;
+      if (nowMs - lastDrawMs < minFrameMs) return;
       const dtSec = Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) / 1000));
       lastFrameMs = nowMs;
       lastDrawMs = nowMs;
@@ -565,9 +566,16 @@ export default function ConstellationPreview({
       }
     };
 
-    readThemeColors();
-    resize();
-    watchDpr();
+    let initRafId = 0;
+    const init = () => {
+      readThemeColors();
+      resize();
+      watchDpr();
+      if (!reduce) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    initRafId = window.requestAnimationFrame(init);
 
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(plotEl);
@@ -593,11 +601,8 @@ export default function ConstellationPreview({
     document.addEventListener('visibilitychange', handleVisibilityChange);
     reduceMotionQuery?.addEventListener?.('change', handleReduceChange);
 
-    if (!reduce) {
-      rafId = window.requestAnimationFrame(tick);
-    }
-
     return () => {
+      window.cancelAnimationFrame(initRafId);
       window.cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       intersectionObserver?.disconnect();

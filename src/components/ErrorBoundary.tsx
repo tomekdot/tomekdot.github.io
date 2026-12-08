@@ -72,7 +72,7 @@ export default class ErrorBoundary extends React.Component<ErrorBoundaryProps, E
       return (
         <div
           role="alert"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#050a19]/80 backdrop-blur-[4px] font-mono"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--backdrop)] backdrop-blur-[4px] font-mono"
         >
           <div className="max-w-md w-full bg-theme-bg1 border border-rose-500/70 p-5 space-y-4 text-xs shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)]">
             <div className="flex items-center gap-2.5 text-rose-400 font-bold uppercase tracking-wider">

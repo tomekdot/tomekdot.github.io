@@ -12,6 +12,7 @@ import remarkGfm from 'remark-gfm';
 import { BlogPost } from '../types';
 import { calculateReadingTime } from '../data';
 import MarqueeText from './MarqueeText';
+import { MarkdownAlertBlockquote } from './MarkdownAlertBlockquote';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 
 interface BlogModalProps {
@@ -188,7 +189,7 @@ export default function BlogModal({
           <div
             id="blog_modal_backdrop"
             onClick={onClose}
-            className="fixed inset-0 bg-[#050a19]/75 backdrop-blur-[4px] touch-none overscroll-none"
+            className="fixed inset-0 bg-[var(--backdrop)] backdrop-blur-[4px] touch-none overscroll-none"
           />
 
           {/* Modal Window Container */}
@@ -350,8 +351,13 @@ export default function BlogModal({
                     em: ({ node, ...props }) => (
                       <em className="text-[var(--text-dim)] italic" {...props} />
                     ),
-                    blockquote: ({ node, ...props }) => (
-                      <blockquote className="border-l-[3px] border-theme-accent/70 bg-theme-bg2 pl-3.5 pr-3 py-2 my-4 italic text-[var(--text)] text-[14px] sm:text-[15px] font-sans rounded-[8px] max-w-[70ch]" {...props} />
+                    blockquote: ({ children }) => (
+                      <MarkdownAlertBlockquote
+                        lang={lang}
+                        blockquoteClassName="border-l-[3px] border-theme-accent/70 bg-theme-bg2 pl-3.5 pr-3 py-2 my-4 italic text-[var(--text)] text-[14px] sm:text-[15px] font-sans rounded-[8px] max-w-[70ch]"
+                      >
+                        {children}
+                      </MarkdownAlertBlockquote>
                     ),
                     a: ({ node, href, children, ...props }) => {
                       const safeHref = (href && !href.startsWith('file:') && !href.startsWith('file:///')) ? href : '#';

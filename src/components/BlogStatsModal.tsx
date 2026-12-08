@@ -39,7 +39,8 @@ import {
   setSavedQuotaStatus,
   QuotaCheckStatus
 } from '../lib/apiKeyStorage';
-import { handleClientSideBlogAiFallback, localizeQuotaCheckStatus, streamAiChat, StreamAiError, HAS_BACKEND } from '../lib/clientAi';
+import { MarkdownAlertBlockquote } from './MarkdownAlertBlockquote';
+import { handleClientSideBlogAiFallback, localizeQuotaCheckStatus, formatAiErrorChatMarkdown, streamAiChat, StreamAiError, isGeminiApiKey, HAS_BACKEND } from '../lib/clientAi';
 import { isClaudeRequest } from '../lib/claude';
 import { SavedChatSession } from '../lib/savedChatsStorage';
 
@@ -526,8 +527,13 @@ export default function BlogStatsModal({
 
     const isClaudeActive = isClaudeRequest(activeProviderChoice, activeKey, activeModelChoice);
     const hasMatchingServerKey = isClaudeActive ? serverHasAnthropicKey : serverHasKey;
+    const canStreamDirectBrowser =
+      !HAS_BACKEND &&
+      Boolean(activeKey) &&
+      activeKey !== 'local' &&
+      (isClaudeActive || isGeminiApiKey(activeKey, activeProviderChoice));
 
-    if (!HAS_BACKEND || isSessionQuotaExhausted() || (!isLocalEngine && !activeKey && !hasMatchingServerKey)) {
+    if ((!HAS_BACKEND && !canStreamDirectBrowser) || isSessionQuotaExhausted() || (!isLocalEngine && !activeKey && !hasMatchingServerKey)) {
       await runBlogFallback();
       return;
     }
@@ -725,6 +731,8 @@ Instructions:
             const invalidStatus: QuotaCheckStatus = {
               valid: false,
               status: 'invalid_key',
+              lang,
+              apiDisabled: Boolean(err.apiDisabled),
               message: err.message,
               hint: err.hint,
               checkedAt: new Date().toISOString(),
@@ -738,10 +746,10 @@ Instructions:
               id: (Date.now() + 1).toString(),
               sender: 'assistant',
               role: 'assistant',
-              text: `⚠️ **${lang === 'en' ? 'API Key Error' : 'Błąd Klucza API'} (${err.code}):** ${err.message || 'Invalid API key.'}\n\n${err.hint ? `💡 *${err.hint}*` : ''}`,
+              text: formatAiErrorChatMarkdown(err, lang),
               time: errTs,
               timestamp: errTs,
-              provider: `${isClaudeActive ? 'CLAUDE' : 'GEMINI'} ERROR (${err.code})`,
+              provider: `${isClaudeActive ? 'CLAUDE' : 'GEMINI'} ${err.apiDisabled ? 'API DISABLED' : 'ERROR'} (${err.code})`,
             },
           ]);
           return;
@@ -771,7 +779,7 @@ Instructions:
           {/* Backdrop */}
           <div
             onClick={onClose}
-            className="fixed inset-0 bg-[#050a19]/75 backdrop-blur-[4px] touch-none overscroll-none"
+            className="fixed inset-0 bg-[var(--backdrop)] backdrop-blur-[4px] touch-none overscroll-none"
           />
 
           {/* Modal Window Container */}
@@ -1375,8 +1383,13 @@ Instructions:
                                 em: ({ node, ...props }) => (
                                   <em className="text-[var(--text-dim)] italic" {...props} />
                                 ),
-                                blockquote: ({ node, ...props }) => (
-                                  <blockquote className="border-l-[3px] border-theme-accent/70 bg-theme-bg2 pl-4 pr-3 py-2.5 my-4 italic text-[var(--text)] text-[15px] font-sans rounded-[8px]" {...props} />
+                                blockquote: ({ children }) => (
+                                  <MarkdownAlertBlockquote
+                                    lang={lang}
+                                    blockquoteClassName="border-l-[3px] border-theme-accent/70 bg-theme-bg2 pl-4 pr-3 py-2.5 my-4 italic text-[var(--text)] text-[15px] font-sans rounded-[8px]"
+                                  >
+                                    {children}
+                                  </MarkdownAlertBlockquote>
                                 ),
                                 code: ({ node, inline, className, children, ...props }: any) => {
                                   const isInline = inline || (!className && typeof children === 'string' && !children.includes('\n'));

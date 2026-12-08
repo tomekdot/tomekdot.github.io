@@ -229,3 +229,458 @@ export function pickBestError<T>(errors: T[], rank: (err: T) => number): T | und
   }
   return best;
 }
+
+// ---------------------------------------------------------------------------
+// Unified AI Error Parsing & Formatting (shared by server.ts & browser client)
+// ---------------------------------------------------------------------------
+
+export interface CleanAiErrorResult {
+  code: number;
+  message: string;
+  hint?: string;
+  quotaExhausted?: boolean;
+  invalidKey?: boolean;
+  apiDisabled?: boolean;
+  modelNotFound?: boolean;
+  isTimeout?: boolean;
+}
+
+export function scrubErrorSecrets(text: string): string {
+  if (!text) return '';
+  return String(text)
+    .replace(/\bAIza[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_KEY]')
+    .replace(/\bAQ\.[A-Za-z0-9_.-]{8,}\b/g, '[REDACTED_KEY]')
+    .replace(/\bsk-ant-[A-Za-z0-9_-]{8,}\b/gi, '[REDACTED_KEY]')
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/gi, '[REDACTED_KEY]')
+    .replace(/\bgsk_[A-Za-z0-9_-]{8,}\b/gi, '[REDACTED_KEY]')
+    .replace(/\b(?:ghp|gho|ghs|ghr)_[A-Za-z0-9]{8,}\b/gi, '[REDACTED_KEY]')
+    .replace(/\bgithub_pat_[A-Za-z0-9_]{8,}\b/gi, '[REDACTED_KEY]');
+}
+
+/**
+ * Truncates long upstream error text without ever slicing an http(s):// URL in half.
+ */
+export function safeErrorSummary(rawText: string, maxLen = 240): string {
+  const normalized = String(rawText || '').replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  if (normalized.length <= maxLen) return normalized;
+
+  // Never split inside an https://... URL token
+  const urlRegex = /https?:\/\/[^\s"'<>)\]]+/gi;
+  let match: RegExpExecArray | null;
+  while ((match = urlRegex.exec(normalized)) !== null) {
+    const start = match.index;
+    const end = start + match[0].length;
+    if (start < maxLen && end > maxLen) {
+      if (end <= maxLen + 180) {
+        return end < normalized.length ? `${normalized.slice(0, end)}...` : normalized.slice(0, end);
+      }
+      const beforeUrl = normalized.slice(0, start).replace(/[\s:,-]+$/, '').trim();
+      if (beforeUrl.length >= 24) return `${beforeUrl}...`;
+      return normalized.slice(0, end);
+    }
+  }
+
+  const cut = normalized.slice(0, maxLen);
+  const lastSpace = cut.lastIndexOf(' ');
+  const cleanCut = lastSpace > maxLen * 0.6 ? cut.slice(0, lastSpace) : cut;
+  return `${cleanCut.trim()}...`;
+}
+
+function cleanConsoleUrl(rawUrl: string): string {
+  return rawUrl.replace(/[.,;!?]+$/, '');
+}
+
+export function formatCleanAiError(
+  err: any,
+  siteLang: 'en' | 'pl' = 'pl',
+  providerHint?: 'gemini' | 'claude' | 'openai'
+): CleanAiErrorResult {
+  const isEn = siteLang === 'en';
+  const provider = providerHint || (err?.provider === 'claude' ? 'claude' : 'gemini');
+  const isClaude = provider === 'claude';
+  const serviceLabel = isClaude ? 'Anthropic Claude API' : 'Gemini API';
+
+  let code = Number(err?.status || err?.code || 500) || 500;
+  let rawText = '';
+  let gcpServiceFromDetails = '';
+  let gcpServiceTitle = '';
+
+  if (typeof err === 'string') {
+    rawText = err;
+  } else if (err?.message) {
+    rawText = String(err.message);
+  } else {
+    try {
+      rawText = JSON.stringify(err);
+    } catch {
+      rawText = 'Unknown API error';
+    }
+  }
+
+  const inspectParsedDetails = (obj: any) => {
+    const details = Array.isArray(obj?.details) ? obj.details : Array.isArray(obj?.error?.details) ? obj.error.details : [];
+    for (const d of details) {
+      if (d?.metadata?.service && !gcpServiceFromDetails) {
+        gcpServiceFromDetails = String(d.metadata.service);
+      }
+      if (d?.metadata?.serviceTitle && !gcpServiceTitle) {
+        gcpServiceTitle = String(d.metadata.serviceTitle);
+      }
+      if (d?.reason === 'API_KEY_SERVICE_BLOCKED' && !gcpServiceFromDetails && d?.metadata?.service) {
+        gcpServiceFromDetails = String(d.metadata.service);
+      }
+    }
+  };
+
+  try {
+    const parsed = JSON.parse(rawText);
+    inspectParsedDetails(parsed);
+    if (parsed?.error) {
+      if (parsed.error.code) code = Number(parsed.error.code) || code;
+      if (typeof parsed.error.message === 'string') {
+        try {
+          const inner = JSON.parse(parsed.error.message);
+          inspectParsedDetails(inner);
+          if (inner?.error?.message) rawText = inner.error.message;
+          if (inner?.error?.code) code = Number(inner.error.code) || code;
+        } catch {
+          rawText = parsed.error.message;
+        }
+      }
+    } else if (parsed?.code) {
+      code = Number(parsed.code) || code;
+      if (parsed.message) rawText = parsed.message;
+    }
+  } catch {
+    // rawText is already plain string
+  }
+
+  rawText = scrubErrorSecrets(rawText);
+  const lower = rawText.toLowerCase();
+
+  // 1. Quota / Rate limit (429)
+  if (
+    code === 429 ||
+    lower.includes('429') ||
+    lower.includes('resource_exhausted') ||
+    lower.includes('quota') ||
+    lower.includes('rate limit') ||
+    lower.includes('rate_limit') ||
+    lower.includes('credit balance')
+  ) {
+    return {
+      code: 429,
+      quotaExhausted: true,
+      message: isEn
+        ? `${serviceLabel} request or token quota exhausted (429 Quota Exceeded).`
+        : `Wyczerpano limit zapytań lub tokenów ${serviceLabel} (429 Quota Exceeded).`,
+      hint: isEn
+        ? 'Token/request quota for this key is exhausted. Offline Mode (Autonomous Knowledge) will take over automatically, or use another key.'
+        : 'Limit tokenów/zapytań dla tego klucza został wyczerpany. Tryb Offline (Autonomous Knowledge) przejmie obsługę lub użyj innego klucza.',
+    };
+  }
+
+  // 2. Google Cloud Disabled API (403 SERVICE_DISABLED / "has not been used in project ... before or it is disabled")
+  const disabledProjectMatch = rawText.match(/has not been used in project\s+([a-z0-9-]+)(?:\s+before)?/i);
+  const apiDisabledSignal =
+    !isClaude &&
+    (Boolean(disabledProjectMatch) ||
+      lower.includes('service_disabled') ||
+      (lower.includes('is disabled') &&
+        (lower.includes('api') ||
+          lower.includes('service') ||
+          lower.includes('console.developers.google.com') ||
+          lower.includes('console.cloud.google.com'))));
+
+  if (apiDisabledSignal) {
+    const apiNameMatch = rawText.match(/([A-Za-z0-9 ._-]+?API)\s+(?:has not been used|is disabled)/i);
+    const knownServiceName =
+      gcpServiceTitle ||
+      apiNameMatch?.[1]?.trim() ||
+      (lower.includes('aiplatform')
+        ? 'Agent Platform / Vertex AI API'
+        : lower.includes('generativelanguage')
+          ? 'Generative Language API'
+          : 'Google Cloud AI API');
+    const projectId = disabledProjectMatch?.[1] || '';
+    const urlMatch = rawText.match(/https:\/\/console\.[a-z0-9.-]+\/[^\s"'<>)\]]+/i);
+    const serviceSlug =
+      gcpServiceFromDetails ||
+      (lower.includes('generativelanguage') ? 'generativelanguage.googleapis.com' : 'aiplatform.googleapis.com');
+    const activationUrl = urlMatch?.[0]
+      ? cleanConsoleUrl(urlMatch[0])
+      : `https://console.cloud.google.com/apis/api/${serviceSlug}/overview${projectId ? `?project=${encodeURIComponent(projectId)}` : ''}`;
+
+    return {
+      code: 403,
+      invalidKey: true,
+      apiDisabled: true,
+      message: isEn
+        ? `${knownServiceName} is disabled in Google Cloud project ${projectId ? `#${projectId}` : '(your project)'} (403).`
+        : `${knownServiceName} jest wyłączone w projekcie Google Cloud ${projectId ? `#${projectId}` : '(Twój projekt)'} (403).`,
+      hint: isEn
+        ? `1. Enable it here: [${knownServiceName} in Google Cloud Console](${activationUrl}) (takes ~1 min to activate).\n2. Or switch to a free Google AI Studio key (\`AIza...\`) from [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) in **AI Settings**.`
+        : `1. Włącz tę usługę tutaj: [${knownServiceName} w Google Cloud Console](${activationUrl}) (aktywacja trwa ~1 min).\n2. Lub użyj darmowego klucza Google AI Studio (\`AIza...\`) z [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) w **Ustawieniach AI**.`,
+    };
+  }
+
+  // 3. Google Cloud API Key Referrer / Service / IP Restrictions (403)
+  if (
+    !isClaude &&
+    (code === 403 || lower.includes('permission_denied')) &&
+    (lower.includes('referer') || lower.includes('referrer') || lower.includes('api_key_http_referrer_blocked'))
+  ) {
+    return {
+      code: 403,
+      invalidKey: true,
+      message: isEn
+        ? 'API key HTTP referrer restrictions blocked this request (403).'
+        : 'Ograniczenia domeny (HTTP referrer) dla tego klucza API zablokowały zapytanie (403).',
+      hint: isEn
+        ? 'Allow this domain under Website Restrictions in [Google Cloud Credentials](https://console.cloud.google.com/apis/credentials), or use a free unrestricted Google AI Studio key (`AIza...`).'
+        : 'Dodaj tę domenę w ograniczeniach witryn w [Google Cloud Credentials](https://console.cloud.google.com/apis/credentials) lub użyj darmowego klucza Google AI Studio (`AIza...`).',
+    };
+  }
+
+  if (
+    !isClaude &&
+    (code === 403 || lower.includes('permission_denied')) &&
+    (lower.includes('api_key_service_blocked') || /requests to this api .+ are blocked/i.test(lower))
+  ) {
+    const blockedApiMatch = rawText.match(/requests to this api\s+([^\s]+)\s+method/i);
+    const blockedService = gcpServiceFromDetails || blockedApiMatch?.[1] || 'generativelanguage.googleapis.com';
+    return {
+      code: 403,
+      invalidKey: true,
+      apiDisabled: true,
+      message: isEn
+        ? `API key lacks permission to call \`${blockedService}\` (403).`
+        : `Twój klucz API nie ma uprawnień do wywołania \`${blockedService}\` (403).`,
+      hint: isEn
+        ? `1. Allow \`${blockedService}\` under API Restrictions in [Google Cloud Credentials](https://console.cloud.google.com/apis/credentials).\n2. Or create a new Google AI Studio key at [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey).`
+        : `1. Zezwól na \`${blockedService}\` w ograniczeniach API w [Google Cloud Credentials](https://console.cloud.google.com/apis/credentials).\n2. Lub utwórz nowy klucz Google AI Studio na [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey).`,
+    };
+  }
+
+  // 4. Generic Auth / Permissions (401 / 403)
+  if (
+    code === 401 ||
+    code === 403 ||
+    lower.includes('api_key_invalid') ||
+    lower.includes('api key not valid') ||
+    lower.includes('invalid x-api-key') ||
+    lower.includes('authentication_error') ||
+    lower.includes('permission_denied') ||
+    lower.includes('unauthenticated') ||
+    lower.includes('invalid authentication')
+  ) {
+    const normCode = code === 403 ? 403 : 401;
+    const summary = safeErrorSummary(rawText, 300);
+    return {
+      code: normCode,
+      invalidKey: true,
+      message: isEn
+        ? normCode === 403
+          ? `Permission denied for ${serviceLabel} (403): ${summary}`
+          : `Invalid or expired ${serviceLabel} key (401): ${summary}`
+        : normCode === 403
+          ? `Brak uprawnień dla ${serviceLabel} (403): ${summary}`
+          : `Nieprawidłowy lub wygasły klucz ${serviceLabel} (401): ${summary}`,
+      hint: isClaude
+        ? (isEn
+            ? 'Verify your Anthropic Claude key (`sk-ant-...`) at [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys) and update it in **AI Settings**.'
+            : 'Sprawdź swój klucz Anthropic Claude (`sk-ant-...`) w [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys) i zaktualizuj go w **Ustawieniach AI**.')
+        : (isEn
+            ? 'Check your key in **AI Settings** (supports Google AI Studio `AIza...` from [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) and Vertex AI Express `AQ....`).'
+            : 'Sprawdź klucz w **Ustawieniach AI** (obsługiwane są klucze Google AI Studio `AIza...` z [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) oraz Vertex AI Express `AQ....`).'),
+    };
+  }
+
+  // 5. Model not found (404)
+  if (
+    code === 404 ||
+    lower.includes('404') ||
+    lower.includes('not_found') ||
+    lower.includes('not found') ||
+    lower.includes('no longer available')
+  ) {
+    return {
+      code: 404,
+      modelNotFound: true,
+      message: isEn
+        ? `Model not found (404): ${safeErrorSummary(rawText, 160)}`
+        : `Model nie został znaleziony (404): ${safeErrorSummary(rawText, 160)}`,
+      hint: isClaude
+        ? (isEn
+            ? `Switch to \`${CLAUDE_DEFAULT_MODEL}\` in **AI Settings**.`
+            : `Użyj modelu \`${CLAUDE_DEFAULT_MODEL}\` w **Ustawieniach AI**.`)
+        : (isEn
+            ? `Switch to \`${GEMINI_HINT_MODELS[0]}\` or \`${GEMINI_HINT_MODELS[1]}\` in **AI Settings**.`
+            : `Użyj modelu \`${GEMINI_HINT_MODELS[0]}\` lub \`${GEMINI_HINT_MODELS[1]}\` w **Ustawieniach AI**.`),
+    };
+  }
+
+  // 6. Overloaded (503 / 529)
+  if (
+    code === 503 ||
+    code === 529 ||
+    lower.includes('503') ||
+    lower.includes('529') ||
+    lower.includes('overloaded') ||
+    lower.includes('unavailable') ||
+    lower.includes('high demand')
+  ) {
+    return {
+      code: code === 529 ? 529 : 503,
+      message: isClaude
+        ? (isEn
+            ? `Anthropic Claude is temporarily overloaded (${code} Overloaded).`
+            : `Model Anthropic Claude jest chwilowo przeciążony (${code} Overloaded).`)
+        : (isEn
+            ? 'Google Gemini model is temporarily overloaded (503 Service Unavailable).'
+            : 'Model Google Gemini jest chwilowo przeciążony (503 Service Unavailable).'),
+      hint: isEn
+        ? 'Wait a few seconds and try again.'
+        : 'Odczekaj kilka sekund i ponów zapytanie.',
+    };
+  }
+
+  // 7. Bad request (400)
+  if (code === 400 || lower.includes('400') || lower.includes('invalid_argument') || lower.includes('invalid_request_error')) {
+    return {
+      code: 400,
+      invalidKey: lower.includes('api key') || lower.includes('x-api-key'),
+      message: isEn
+        ? `Invalid request parameters (400): ${safeErrorSummary(rawText, 220)}`
+        : `Nieprawidłowe parametry zapytania (400): ${safeErrorSummary(rawText, 220)}`,
+      hint: isEn
+        ? 'Verify your API key, model name, and message payload.'
+        : 'Sprawdź poprawność klucza API, nazwy modelu i treści wiadomości.',
+    };
+  }
+
+  // 8. Timeout (504)
+  if (
+    code === 504 ||
+    lower.includes('deadline expired') ||
+    lower.includes('deadline_exceeded') ||
+    lower.includes('timed out') ||
+    lower.includes('timeout')
+  ) {
+    const defaultHintModel = isClaude ? CLAUDE_DEFAULT_MODEL : GEMINI_DEFAULT_MODEL;
+    return {
+      code: 504,
+      isTimeout: true,
+      message: isEn
+        ? `Model response timed out (504): ${safeErrorSummary(rawText, 160)}`
+        : `Upłynął limit czasu odpowiedzi modelu (504): ${safeErrorSummary(rawText, 160)}`,
+      hint: isEn
+        ? `Retry or switch to default model \`${defaultHintModel}\`.`
+        : `Spróbuj ponownie lub użyj domyślnego modelu \`${defaultHintModel}\`.`,
+    };
+  }
+
+  return {
+    code: typeof code === 'number' ? code : 500,
+    message: safeErrorSummary(rawText, 260),
+    hint: isEn
+      ? `A connection error occurred while communicating with ${serviceLabel}.`
+      : `Wystąpił problem z połączeniem z serwerem ${serviceLabel}.`,
+  };
+}
+
+export function geminiErrorRank(err: any): number {
+  const clean = formatCleanAiError(err, 'en', 'gemini');
+  if (clean.apiDisabled || clean.code === 403) return 110;
+  if (clean.invalidKey || clean.code === 401) return 100;
+  if (clean.quotaExhausted || clean.code === 429) return 80;
+  if (clean.code === 503) return 60;
+  if (clean.isTimeout || clean.code === 504) return 50;
+  if (clean.modelNotFound || clean.code === 404) return 45;
+  if (clean.code === 400) return 30;
+  return 10;
+}
+
+export function formatAiErrorChatMarkdown(
+  params: {
+    code?: number;
+    message?: string;
+    hint?: string;
+    apiDisabled?: boolean;
+  },
+  lang: 'en' | 'pl'
+): string {
+  const isEn = lang === 'en';
+  const code = params.code || 500;
+  const msg = (params.message || '').trim() || (isEn ? 'Request failed.' : 'Zapytanie nie powiodło się.');
+  const hint = (params.hint || '').trim();
+
+  const looksDisabled =
+    Boolean(params.apiDisabled) ||
+    /has not been used in project|is disabled|api_key_service_blocked|wyłączone w projekcie/i.test(msg);
+
+  const heading = looksDisabled
+    ? isEn
+      ? `⚠️ **Google Cloud API Disabled (${code})**`
+      : `⚠️ **API w Google Cloud jest wyłączone (${code})**`
+    : code === 401 || code === 403
+      ? isEn
+        ? `⚠️ **API Key / Permission Error (${code})**`
+        : `⚠️ **Błąd klucza lub uprawnień API (${code})**`
+      : isEn
+        ? `⚠️ **API Error (${code})**`
+        : `⚠️ **Błąd API (${code})**`;
+
+  if (!hint) {
+    return `${heading}\n\n${msg}`;
+  }
+  return `${heading}\n\n${msg}\n\n${hint}`;
+}
+
+// ---------------------------------------------------------------------------
+// Pure SSE Stream Parsing Helpers (shared by streaming clients & unit tests)
+// ---------------------------------------------------------------------------
+
+export interface ServerSseEvent {
+  eventType: string;
+  data: any;
+}
+
+/**
+ * Splits a streaming SSE text buffer into complete lines plus any trailing partial line.
+ */
+export function splitCompleteSseLines(buffer: string): { lines: string[]; rest: string } {
+  const parts = String(buffer || '').split(/\r?\n/);
+  const rest = parts.pop() ?? '';
+  return { lines: parts, rest };
+}
+
+/**
+ * Parses a single double-newline-delimited SSE event block from `/api/ai/chat/stream`.
+ * Returns null for empty, heartbeat, `[DONE]`, or invalid JSON blocks.
+ */
+export function parseServerSseBlock(block: string): ServerSseEvent | null {
+  const lines = String(block || '').split(/\r?\n/);
+  let eventType = 'message';
+  const dataLines: string[] = [];
+
+  for (const rawLine of lines) {
+    const line = rawLine.trimEnd();
+    if (line.startsWith('event:')) {
+      eventType = line.slice(6).trim() || 'message';
+    } else if (line.startsWith('data:')) {
+      dataLines.push(line.slice(5).trim());
+    }
+  }
+
+  if (dataLines.length === 0) return null;
+  const dataStr = dataLines.join('\n').trim();
+  if (!dataStr || dataStr === '[DONE]') return null;
+
+  try {
+    const data = JSON.parse(dataStr);
+    return { eventType, data };
+  } catch {
+    return null;
+  }
+}

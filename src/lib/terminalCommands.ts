@@ -116,11 +116,11 @@ export const TERMINAL_I18N = {
     pomodoroCompleteLog: "🍅 [POMODORO] Focus session completed! Great job taking care of your craft.",
     pomodoroWorkLabel: "Work Session",
     
-    pyplanetBoot: "[pyplanet:loader] Booting local dynamic environment...",
-    pyplanetSocket: "[pyplanet:socket] Connection established with ManiaPlanet server client @ 127.0.0.1:5000",
-    pyplanetDb: "[pyplanet:clanspirits] Successfully integrated local database records.",
-    pyplanetHook: "[pyplanet:github-installer] Custom /ghinstall commands successfully registered.",
-    pyplanetDone: "[pyplanet:app] Active game server loaded. Running happily inside container with zero anomalies.",
+    pyplanetBoot: "[pyplanet/loader] Booting local dynamic environment...",
+    pyplanetSocket: "[pyplanet/socket] Connection established with ManiaPlanet server client @ 127.0.0.1:5000",
+    pyplanetDb: "[pyplanet/clanspirits] Successfully integrated local database records.",
+    pyplanetHook: "[pyplanet/github-installer] Custom /ghinstall commands successfully registered.",
+    pyplanetDone: "[pyplanet/app] Active game server loaded. Running happily inside container with zero anomalies.",
     
     gitUsage: "Git commands: git status // git remote // git log // git clone <repo> // git search <query> // git open <repo>",
     gitStatusBranch: "On branch main\nYour branch is up to date with 'origin/main'.",
@@ -210,11 +210,11 @@ export const TERMINAL_I18N = {
     pomodoroCompleteLog: "🍅 [POMODORO] Sesja skupienia zakończona! Gratulacje, dobra robota.",
     pomodoroWorkLabel: "Skupienie",
     
-    pyplanetBoot: "[pyplanet:loader] Uruchamianie lokalnego środowiska wtyczek...",
-    pyplanetSocket: "[pyplanet:socket] Ustanowiono połączenie z serwerem ManiaPlanet @ 127.0.0.1:5000",
-    pyplanetDb: "[pyplanet:clanspirits] Pomyślnie zsynchronizowano lokalne rekordy bazy danych.",
-    pyplanetHook: "[pyplanet:github-installer] Zarejestrowano niestandardowe polecenia /ghinstall.",
-    pyplanetDone: "[pyplanet:app] Serwer gry aktywny. Aplikacja działa stabilnie w kontenerze bez błędów.",
+    pyplanetBoot: "[pyplanet/loader] Uruchamianie lokalnego środowiska wtyczek...",
+    pyplanetSocket: "[pyplanet/socket] Ustanowiono połączenie z serwerem ManiaPlanet @ 127.0.0.1:5000",
+    pyplanetDb: "[pyplanet/clanspirits] Pomyślnie zsynchronizowano lokalne rekordy bazy danych.",
+    pyplanetHook: "[pyplanet/github-installer] Zarejestrowano niestandardowe polecenia /ghinstall.",
+    pyplanetDone: "[pyplanet/app] Serwer gry aktywny. Aplikacja działa stabilnie w kontenerze bez błędów.",
     
     gitUsage: "Sposób użycia: git status // git remote // git log // git clone <repo> // git search <fraza> // git open <repo>",
     gitStatusBranch: "Na gałęzi main\nTwój oddział jest aktualny z 'origin/main'.",
@@ -809,119 +809,156 @@ export async function executeTerminalCommand(rawInput: string, ctx: TerminalCont
       // Check for cached README
       const cachedReadme = targetRepo ? getCachedReadme(targetRepo.name) : null;
 
-      const runFallback = async () => {
-        try {
-          const { handleClientSideAiFallback } = await import('./clientAi');
-          const fallbackResult = await handleClientSideAiFallback({
-            query: effectiveUserMessage,
-            repo: targetRepo || undefined,
-            repoName: repoName || undefined,
-            repoDesc,
-            repoLang,
-            readme: cachedReadme,
-            category: repoCategory,
-            repos: ctx.repos,
-            lang: ctx.lang,
-            signal: controller.signal
-          });
+      const executeTerminalAi = async () => {
+        let liveContextBlock = '';
+        let liveSourceLabels: string[] = [];
 
-          if (controller.signal.aborted) {
-            ctx.addOutput(t.aiCancelled, 'comment');
-            return;
+        if (targetRepo) {
+          try {
+            const { fetchLiveRepoChatContext } = await import('./repoLiveContext');
+            const liveCtx = await fetchLiveRepoChatContext({
+              repo: targetRepo,
+              query: effectiveUserMessage,
+              signal: controller.signal,
+            });
+            liveContextBlock = liveCtx.contextBlock;
+            liveSourceLabels = liveCtx.sourceLabels;
+          } catch {
+            // Optional enrichment
           }
-
-          ctx.addOutput(`🤖 [AI // ${fallbackResult.provider}]:\n${fallbackResult.reply || t.aiNoResponse}`, 'success');
-          if (fallbackResult.sourcesUsed && fallbackResult.sourcesUsed.length > 0) {
-            ctx.addOutput(`🔍 [${t.aiKnowledgeSources}]: ${fallbackResult.sourcesUsed.join(' • ')}`, 'comment');
-          }
-        } catch (fbErr: any) {
-          if (fbErr?.name === 'AbortError' || controller.signal.aborted) {
-            ctx.addOutput(t.aiCancelled, 'comment');
-          } else {
-            ctx.addOutput(t.aiError(fbErr?.message || String(fbErr)), 'error');
-          }
-        } finally {
-          ctx.setIsAiLoading(false);
         }
+
+        if (controller.signal.aborted) {
+          ctx.addOutput(t.aiCancelled, 'comment');
+          ctx.setIsAiLoading(false);
+          return;
+        }
+
+        const runFallback = async () => {
+          try {
+            const { handleClientSideAiFallback } = await import('./clientAi');
+            const fallbackResult = await handleClientSideAiFallback({
+              query: effectiveUserMessage,
+              repo: targetRepo || undefined,
+              repoName: repoName || undefined,
+              repoDesc,
+              repoLang,
+              readme: cachedReadme,
+              liveContextBlock,
+              liveSourceLabels,
+              enableSearch: true,
+              category: repoCategory,
+              repos: ctx.repos,
+              lang: ctx.lang,
+              signal: controller.signal
+            });
+
+            if (controller.signal.aborted) {
+              ctx.addOutput(t.aiCancelled, 'comment');
+              return;
+            }
+
+            ctx.addOutput(`🤖 [AI // ${fallbackResult.provider}]:\n${fallbackResult.reply || t.aiNoResponse}`, 'success');
+            if (fallbackResult.sourcesUsed && fallbackResult.sourcesUsed.length > 0) {
+              ctx.addOutput(`🔍 [${t.aiKnowledgeSources}]: ${fallbackResult.sourcesUsed.join(' • ')}`, 'comment');
+            }
+          } catch (fbErr: any) {
+            if (fbErr?.name === 'AbortError' || controller.signal.aborted) {
+              ctx.addOutput(t.aiCancelled, 'comment');
+            } else {
+              ctx.addOutput(t.aiError(fbErr?.message || String(fbErr)), 'error');
+            }
+          } finally {
+            ctx.setIsAiLoading(false);
+          }
+        };
+
+        if (IS_STATIC_GITHUB_HOST || isSessionQuotaExhausted()) {
+          await runFallback();
+          return;
+        }
+
+        const maxOutputTokens = getMaxOutputTokens();
+
+        // Use backend proxy endpoint
+        fetch('/api/ai/chat-repo', {
+          method: 'POST',
+          headers: { 
+            'Content-Type': 'application/json',
+            'x-ai-api-key': customApiKey || '',
+            'x-gemini-api-key': customApiKey || '',
+            'x-ai-base-url': customBaseUrl || '',
+            'x-ai-provider': customProvider || '',
+            'x-ai-model': customModel || '',
+          },
+          body: JSON.stringify({
+            repoName: repoName || 'tomekdot-workspace',
+            description: repoDesc,
+            lang: repoLang,
+            readme: cachedReadme || '',
+            liveContextBlock,
+            enableSearch: true,
+            userMessage: effectiveUserMessage,
+            category: repoCategory,
+            customModel: customModel || detectedProvider.defaultModel,
+            customBaseUrl,
+            customProvider,
+            maxOutputTokens,
+            siteLang: ctx.lang,
+          }),
+          signal: controller.signal
+        })
+          .then(async res => {
+            const ct = res.headers.get('content-type') || '';
+            const data = ct.includes('application/json') ? await res.json().catch(() => ({})) : {};
+            return { res, data };
+          })
+          .then(({ res, data }) => {
+            if (controller.signal.aborted) {
+              ctx.addOutput(t.aiCancelled, 'comment');
+              return;
+            }
+
+            if (res.ok && data.reply) {
+              if (data.usage?.totalTokens) {
+                addSessionTokensUsed(data.usage.totalTokens);
+              }
+              const sourceLabel = data.provider || 'GEMINI';
+              const tokSuffix = data.usage?.totalTokens ? ` [${data.usage.totalTokens} tok]` : '';
+              ctx.addOutput(`🤖 [AI // ${sourceLabel}${tokSuffix}]:\n${data.reply}`, 'success');
+              const mergedSources = Array.from(new Set([
+                ...(Array.isArray(data.sourcesUsed) ? data.sourcesUsed : []),
+                ...liveSourceLabels,
+              ]));
+              if (mergedSources.length > 0) {
+                ctx.addOutput(`🔍 [${t.aiKnowledgeSources}]: ${mergedSources.join(' • ')}`, 'comment');
+              }
+              ctx.setIsAiLoading(false);
+            } else if (res.status === 429 || data.quotaExhausted) {
+              runFallback();
+            } else if ((data.invalidKey || res.status === 401 || res.status === 403 || res.status === 400) && !data.missingKey) {
+              ctx.addOutput(`⚠️ [API KEY ERROR ${res.status}]: ${data.error || 'Invalid API key'}${data.hint ? ` (${data.hint})` : ''}`, 'error');
+              ctx.setIsAiLoading(false);
+            } else {
+              runFallback();
+            }
+          })
+          .catch(async err => {
+            if (err.name === 'AbortError' || controller.signal.aborted) {
+              ctx.addOutput(t.aiCancelled, 'comment');
+              ctx.setIsAiLoading(false);
+            } else {
+              try {
+                await runFallback();
+              } catch (fallbackError: any) {
+                ctx.addOutput(t.aiError(fallbackError?.message || err?.message || 'AI request failed'), 'error');
+                ctx.setIsAiLoading(false);
+              }
+            }
+          });
       };
 
-      if (IS_STATIC_GITHUB_HOST || isSessionQuotaExhausted()) {
-        runFallback();
-        break;
-      }
-
-      const maxOutputTokens = getMaxOutputTokens();
-
-      // Use backend proxy endpoint
-      fetch('/api/ai/chat-repo', {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'x-ai-api-key': customApiKey || '',
-          'x-gemini-api-key': customApiKey || '',
-          'x-ai-base-url': customBaseUrl || '',
-          'x-ai-provider': customProvider || '',
-          'x-ai-model': customModel || '',
-        },
-        body: JSON.stringify({
-          repoName: repoName || 'tomekdot-workspace',
-          description: repoDesc,
-          lang: repoLang,
-          readme: cachedReadme || '',
-          userMessage: effectiveUserMessage,
-          category: repoCategory,
-          customModel: customModel || detectedProvider.defaultModel,
-          customBaseUrl,
-          customProvider,
-          maxOutputTokens,
-          siteLang: ctx.lang,
-        }),
-        signal: controller.signal
-      })
-        .then(async res => {
-          const ct = res.headers.get('content-type') || '';
-          const data = ct.includes('application/json') ? await res.json().catch(() => ({})) : {};
-          return { res, data };
-        })
-        .then(({ res, data }) => {
-          if (controller.signal.aborted) {
-            ctx.addOutput(t.aiCancelled, 'comment');
-            return;
-          }
-
-          if (res.ok && data.reply) {
-            if (data.usage?.totalTokens) {
-              addSessionTokensUsed(data.usage.totalTokens);
-            }
-            const sourceLabel = data.provider || 'GEMINI';
-            const tokSuffix = data.usage?.totalTokens ? ` [${data.usage.totalTokens} tok]` : '';
-            ctx.addOutput(`🤖 [AI // ${sourceLabel}${tokSuffix}]:\n${data.reply}`, 'success');
-            if (data.sourcesUsed && Array.isArray(data.sourcesUsed) && data.sourcesUsed.length > 0) {
-              ctx.addOutput(`🔍 [${t.aiKnowledgeSources}]: ${data.sourcesUsed.join(' • ')}`, 'comment');
-            }
-            ctx.setIsAiLoading(false);
-          } else if (res.status === 429 || data.quotaExhausted) {
-            runFallback();
-          } else if ((data.invalidKey || res.status === 401 || res.status === 403 || res.status === 400) && !data.missingKey) {
-            ctx.addOutput(`⚠️ [API KEY ERROR ${res.status}]: ${data.error || 'Invalid API key'}${data.hint ? ` (${data.hint})` : ''}`, 'error');
-            ctx.setIsAiLoading(false);
-          } else {
-            runFallback();
-          }
-        })
-        .catch(async err => {
-          if (err.name === 'AbortError' || controller.signal.aborted) {
-            ctx.addOutput(t.aiCancelled, 'comment');
-            ctx.setIsAiLoading(false);
-          } else {
-            try {
-              await runFallback();
-            } catch (fallbackError: any) {
-              ctx.addOutput(t.aiError(fallbackError?.message || err?.message || 'AI request failed'), 'error');
-              ctx.setIsAiLoading(false);
-            }
-          }
-        });
+      void executeTerminalAi();
       break;
     }
 

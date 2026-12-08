@@ -48,8 +48,8 @@ const RepoCard = React.memo(function RepoCard({ repo, onSelect, lang, compact }:
           <div className="flex items-start gap-2.5 min-w-0 w-full">
             <FolderGit2 size={16} className="text-[var(--text-dim)] group-hover:text-theme-accent transition-colors shrink-0 mt-0.5" />
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-bold font-mono text-[var(--text)] group-hover:text-theme-accent transition-colors truncate" translate="no">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <span className="text-sm font-bold font-mono text-[var(--text)] group-hover:text-theme-accent transition-colors break-words min-w-0" translate="no">
                   {repo.name}
                 </span>
                 {repo.isPrivate && (
@@ -120,26 +120,37 @@ const RepoCard = React.memo(function RepoCard({ repo, onSelect, lang, compact }:
     >
       <div className="repo-card__inner justify-between">
         <div>
-          <h3 className="text-base sm:text-lg font-bold font-mono text-[var(--text)] mb-2 group-hover:text-theme-accent transition-colors flex flex-wrap items-center gap-2 break-all leading-snug">
-            <FolderGit2 size={16} className="text-[var(--text-dim)] group-hover:text-theme-accent transition-colors shrink-0" />
-            <span translate="no" className="notranslate">{repo.name}</span>
-            {repo.isPrivate && (
-              <span className="inline-flex items-center gap-1 h-[22px] bg-theme-bg2 text-[var(--text-dim)] border border-theme-border-strong px-1.5 text-[11px] font-mono uppercase tracking-wider font-semibold shrink-0 whitespace-nowrap rounded-[6px]">
-                <Lock size={10} />
-                {lang === 'en' ? 'Private' : 'Prywatne'}
-              </span>
-            )}
-            {repo.isFork && (
-              <span className="inline-flex items-center gap-1 h-[22px] bg-[#93c5fd]/[0.1] text-[#bfdbfe] border border-[#93c5fd]/45 px-1.5 text-[11px] font-mono uppercase tracking-wider font-semibold shrink-0 whitespace-nowrap rounded-[6px]">
-                <GitFork size={10} className="text-[#93c5fd] shrink-0" />
-                <span>
-                  {repo.isContributed
-                    ? (lang === 'en' ? 'Contributed fork' : 'Wkład własny (Fork)')
-                    : (repo.forkParent ? `forked from ${repo.forkParent}` : 'Fork')}
-                </span>
-              </span>
-            )}
-          </h3>
+          <div className="flex items-start gap-2.5 min-w-0 mb-2">
+            <FolderGit2 size={16} className="text-[var(--text-dim)] group-hover:text-theme-accent transition-colors shrink-0 mt-[3px] sm:mt-[4px]" />
+            <div className="min-w-0 flex-1">
+              <h3
+                translate="no"
+                className="text-[15px] sm:text-base lg:text-[17px] font-bold font-mono text-[var(--text)] group-hover:text-theme-accent transition-colors leading-snug break-words notranslate"
+              >
+                {repo.name}
+              </h3>
+              {(repo.isPrivate || repo.isFork) && (
+                <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                  {repo.isPrivate && (
+                    <span className="inline-flex items-center gap-1 h-[22px] bg-theme-bg2 text-[var(--text-dim)] border border-theme-border-strong px-1.5 text-[11px] font-mono uppercase tracking-wider font-semibold shrink-0 whitespace-nowrap rounded-[6px]">
+                      <Lock size={10} />
+                      {lang === 'en' ? 'Private' : 'Prywatne'}
+                    </span>
+                  )}
+                  {repo.isFork && (
+                    <span className="inline-flex items-center gap-1 h-[22px] bg-[#93c5fd]/[0.1] text-[#bfdbfe] border border-[#93c5fd]/45 px-1.5 text-[11px] font-mono uppercase tracking-wider font-semibold shrink-0 whitespace-nowrap rounded-[6px]">
+                      <GitFork size={10} className="text-[#93c5fd] shrink-0" />
+                      <span>
+                        {repo.isContributed
+                          ? (lang === 'en' ? 'Contributed fork' : 'Wkład własny (Fork)')
+                          : (repo.forkParent ? `forked from ${repo.forkParent}` : 'Fork')}
+                      </span>
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
 
           <p className={`text-sm leading-[1.6] min-h-[2.8rem] mb-4 max-w-[70ch] font-sans line-clamp-3 ${resolvedDesc ? 'text-[var(--text-dim)]' : 'text-[var(--text-dim)]/85 not-italic'}`}>
             {resolvedDesc || (lang === 'en' ? 'No description yet' : 'Brak opisu')}

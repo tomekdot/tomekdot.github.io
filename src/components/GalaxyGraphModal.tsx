@@ -134,14 +134,14 @@ function getPlotLayout(width: number, height: number) {
   const captionBox: ScreenBox = isHorizontalZoom
     ? {
         x1: 0,
-        x2: Math.max(110, controlsBox.x1 - 6),
-        y1: Math.max(0, safeH - 42),
+        x2: Math.max(210, controlsBox.x1 - 8),
+        y1: Math.max(0, safeH - 56),
         y2: safeH,
       }
     : {
         x1: 0,
-        x2: Math.max(120, controlsBox.x1 - 8),
-        y1: Math.max(0, safeH - 40),
+        x2: Math.max(240, controlsBox.x1 - 8),
+        y1: Math.max(0, safeH - 52),
         y2: safeH,
       };
 
@@ -197,22 +197,32 @@ function computeRingDateLabels(params: {
     y2: cy + sunScreenR,
   };
 
-  // Prefer top arc first, then alternate gently left/right/bottom angles so all 4 ring dates stay visible cleanly
+  // Prefer top/side arcs with 24 candidate angles so all ring dates sit cleanly on their rings without touching nodes
   const candidateAngles = [
     -Math.PI / 2,
-    -Math.PI / 2 + 0.36,
-    -Math.PI / 2 - 0.36,
-    -Math.PI / 2 + 0.72,
-    -Math.PI / 2 - 0.72,
-    -Math.PI / 2 + 1.08,
-    -Math.PI / 2 - 1.08,
+    -Math.PI / 2 + 0.34,
+    -Math.PI / 2 - 0.34,
+    -Math.PI / 2 + 0.68,
+    -Math.PI / 2 - 0.68,
+    -Math.PI / 2 + 1.02,
+    -Math.PI / 2 - 1.02,
+    -Math.PI / 2 + 1.36,
+    -Math.PI / 2 - 1.36,
+    0.16,
+    Math.PI - 0.16,
+    -0.24,
+    -Math.PI + 0.24,
+    0.52,
+    Math.PI - 0.52,
+    0.88,
+    Math.PI - 0.88,
+    Math.PI / 2 + 0.36,
+    Math.PI / 2 - 0.36,
     Math.PI / 2,
-    Math.PI / 2 - 0.4,
-    Math.PI / 2 + 0.4,
-    0.18,
-    Math.PI - 0.18,
-    -0.25,
-    -Math.PI + 0.25,
+    Math.PI / 2 + 0.72,
+    Math.PI / 2 - 0.72,
+    Math.PI / 2 + 1.08,
+    Math.PI / 2 - 1.08,
   ];
 
   const ordered = [...orbitalRings].sort((a, b) => b.radius - a.radius);
@@ -386,8 +396,8 @@ function getNodeLabelMetricsForViewport(
   maxBoxWidth: number
 ) {
   const rawText = lang === 'en' ? n.labelEn : n.labelPl;
-  const charW = isMobile ? 6.4 : 6.9;
-  const padX = isMobile ? 12 : 16;
+  const charW = isMobile ? 7.2 : 7.4;
+  const padX = isMobile ? 14 : 18;
   const widthChars = Math.max(10, Math.floor((maxBoxWidth - padX) / charW));
   const targetCharsPerLine = n.type === 'tag'
     ? Math.min(isMobile ? 16 : 22, widthChars)
@@ -395,42 +405,95 @@ function getNodeLabelMetricsForViewport(
 
   const lines = wrapLabelLines(rawText, targetCharsPerLine, n.type === 'tag' ? 1 : 2);
   const longestLine = lines.reduce((m, l) => Math.max(m, l.length), 0);
-  const bw = Math.min(maxBoxWidth, Math.max(44, longestLine * charW + padX));
-  const bh = lines.length > 1 ? (isMobile ? 34 : 38) : (isMobile ? 20 : 22);
+  const bw = Math.min(maxBoxWidth, Math.max(50, longestLine * charW + padX));
+  const bh = lines.length > 1 ? 38 : 24;
   return { lines, displayText: lines.join(' '), bw, bh };
 }
 
-const SolarCoreLite = React.memo(function SolarCoreLite({ animated = false }: { animated?: boolean }) {
+interface GalaxyThemeColors {
+  bg1: string;
+  bg2: string;
+  accent: string;
+  glow: string;
+  border: string;
+  borderStrong: string;
+  text: string;
+  textDim: string;
+}
+
+function readGalaxyThemeColors(): GalaxyThemeColors {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return {
+      bg1: '#0e172a',
+      bg2: '#132039',
+      accent: '#3b82f6',
+      glow: '#4f46e5',
+      border: '#1e293b',
+      borderStrong: '#334155',
+      text: '#ebf3ff',
+      textDim: '#9fb3d9',
+    };
+  }
+  const s = getComputedStyle(document.documentElement);
+  const glH = s.getPropertyValue('--gl-h').trim() || '245';
+  const glS = s.getPropertyValue('--gl-s').trim() || '80%';
+  const glL = s.getPropertyValue('--gl-l').trim() || '60%';
+  return {
+    bg1: s.getPropertyValue('--bg-1').trim() || '#0e172a',
+    bg2: s.getPropertyValue('--bg-2').trim() || '#132039',
+    accent: s.getPropertyValue('--accent').trim() || '#3b82f6',
+    glow: `hsl(${glH} ${glS} ${glL})`,
+    border: s.getPropertyValue('--border').trim() || '#1e293b',
+    borderStrong: s.getPropertyValue('--border-strong').trim() || '#334155',
+    text: s.getPropertyValue('--text').trim() || '#ebf3ff',
+    textDim: s.getPropertyValue('--text-dim').trim() || '#9fb3d9',
+  };
+}
+
+const SolarCoreLite = React.memo(function SolarCoreLite({
+  animated = false,
+  themeColors,
+}: {
+  animated?: boolean;
+  themeColors: GalaxyThemeColors;
+}) {
   return (
     <g className="pointer-events-none select-none">
-      <circle r="90" fill="url(#sunCoreGlow)" opacity="0.8" />
+      <circle r="84" fill="url(#sunCoreGlow)" opacity="0.72" />
       <circle
-        r="64"
+        r="58"
         fill="none"
-        stroke="#f59e0b"
-        strokeWidth="1.5"
-        strokeDasharray="12,6"
-        opacity="0.8"
+        stroke={themeColors.borderStrong}
+        strokeWidth="1.2"
+        strokeDasharray="10,6"
+        opacity="0.7"
         className={animated ? 'galaxy-spin-ccw' : undefined}
       />
-      <circle r="48" fill="#170d04" stroke="#fbbf24" strokeWidth="2" />
-      <circle r="20" fill="#fbbf24" />
-      <circle r="5" fill="#ffffff" />
+      <circle r="38" fill={themeColors.bg2} fillOpacity="0.88" stroke={themeColors.borderStrong} strokeWidth="1.5" />
+      <circle r="22" fill={themeColors.accent} fillOpacity="0.24" stroke={themeColors.accent} strokeOpacity="0.55" strokeWidth="1.2" />
+      <circle r="11" fill={themeColors.accent} fillOpacity="0.78" />
+      <circle r="3.5" fill={themeColors.text} fillOpacity="0.7" />
     </g>
   );
 });
 
-const SolarCore = React.memo(function SolarCore({ animated = true }: { animated?: boolean }) {
+const SolarCore = React.memo(function SolarCore({
+  animated = true,
+  themeColors,
+}: {
+  animated?: boolean;
+  themeColors: GalaxyThemeColors;
+}) {
   return (
     <g className="pointer-events-none select-none">
-      <circle cx="0" cy="0" r="64" fill="url(#sunCoreGlow)" filter="url(#sunGlow)" opacity="0.85" />
+      <circle cx="0" cy="0" r="64" fill="url(#sunCoreGlow)" opacity="0.82" />
 
       <g className={animated ? 'galaxy-spin-cw' : undefined}>
-        <circle cx="0" cy="0" r="56" fill="none" stroke="none" />
+        <circle cx="0" cy="0" r="54" fill="none" stroke="none" />
         {[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((deg, i) => {
           const rad = (deg * Math.PI) / 180;
-          const x2 = Math.cos(rad) * 56;
-          const y2 = Math.sin(rad) * 56;
+          const x2 = Math.cos(rad) * 54;
+          const y2 = Math.sin(rad) * 54;
           return (
             <line
               key={i}
@@ -438,9 +501,9 @@ const SolarCore = React.memo(function SolarCore({ animated = true }: { animated?
               y1="0"
               x2={x2}
               y2={y2}
-              stroke={i % 2 === 0 ? '#fbbf24' : 'var(--accent)'}
-              strokeWidth={i % 3 === 0 ? '2' : '1'}
-              opacity={i % 2 === 0 ? '0.65' : '0.4'}
+              stroke={i % 2 === 0 ? themeColors.borderStrong : themeColors.border}
+              strokeWidth={i % 3 === 0 ? '1.3' : '0.9'}
+              opacity={i % 2 === 0 ? '0.52' : '0.35'}
               strokeDasharray={i % 2 === 0 ? 'none' : '3,5'}
             />
           );
@@ -448,20 +511,19 @@ const SolarCore = React.memo(function SolarCore({ animated = true }: { animated?
       </g>
 
       <g className={animated ? 'galaxy-spin-ccw' : undefined}>
-        <circle cx="0" cy="0" r="44" fill="none" stroke="#f59e0b" strokeWidth="1.2" strokeDasharray="10,5" opacity="0.75" />
-        <circle cx="0" cy="0" r="36" fill="none" stroke="var(--accent)" strokeWidth="0.9" strokeDasharray="5,6" opacity="0.65" />
+        <circle cx="0" cy="0" r="44" fill="none" stroke={themeColors.borderStrong} strokeWidth="1" strokeDasharray="10,5" opacity="0.68" />
+        <circle cx="0" cy="0" r="36" fill="none" stroke={themeColors.border} strokeWidth="0.9" strokeDasharray="5,6" opacity="0.72" />
       </g>
 
-      <circle cx="0" cy="0" r="30" fill="#170d04" stroke="#fbbf24" strokeWidth="1.8" filter="url(#glow)" />
-      <circle cx="0" cy="0" r="20" fill="#d97706" opacity="0.4" />
-      <circle cx="0" cy="0" r="13" fill="#fbbf24" filter="url(#glow)" />
-      <circle cx="0" cy="0" r="7" fill="#fffbebe6" />
-      <circle cx="0" cy="0" r="3.5" fill="#ffffff" />
+      <circle cx="0" cy="0" r="28" fill={themeColors.bg2} fillOpacity="0.9" stroke={themeColors.borderStrong} strokeWidth="1.3" />
+      <circle cx="0" cy="0" r="19" fill={themeColors.accent} opacity="0.18" />
+      <circle cx="0" cy="0" r="11" fill={themeColors.accent} fillOpacity="0.72" stroke={themeColors.accent} strokeOpacity="0.85" strokeWidth="1" />
+      <circle cx="0" cy="0" r="4" fill={themeColors.text} fillOpacity="0.72" />
     </g>
   );
 });
 
-const RadialSpokes = React.memo(function RadialSpokes() {
+const RadialSpokes = React.memo(function RadialSpokes({ strokeColor }: { strokeColor: string }) {
   return (
     <g className="pointer-events-none select-none">
       {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
@@ -475,10 +537,10 @@ const RadialSpokes = React.memo(function RadialSpokes() {
             y1="0"
             x2={x2}
             y2={y2}
-            stroke="var(--border)"
+            stroke={strokeColor}
             strokeWidth="0.75"
             strokeDasharray="2,8"
-            opacity="0.45"
+            opacity="0.4"
           />
         );
       })}
@@ -486,8 +548,19 @@ const RadialSpokes = React.memo(function RadialSpokes() {
   );
 });
 
+interface DimCutoutRect {
+  key: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rx: number;
+}
+
 const OrbitalRingsBackdropLayer = React.memo(function OrbitalRingsBackdropLayer({
   orbitalRings,
+  strokeColor,
+  dimCutouts,
 }: {
   orbitalRings: Array<{
     dateStr: string;
@@ -496,24 +569,45 @@ const OrbitalRingsBackdropLayer = React.memo(function OrbitalRingsBackdropLayer(
     label: string;
     shortLabel: string;
   }>;
+  strokeColor: string;
+  dimCutouts: DimCutoutRect[];
 }) {
   return (
     <g className="pointer-events-none select-none">
+      <defs>
+        <mask id="orbitalRingDimMask" maskUnits="userSpaceOnUse" x="-1400" y="-1400" width="2800" height="2800">
+          <rect x="-1400" y="-1400" width="2800" height="2800" fill="#ffffff" />
+          {dimCutouts.map((c) => (
+            <rect
+              key={c.key}
+              x={c.x}
+              y={c.y}
+              width={c.w}
+              height={c.h}
+              rx={c.rx}
+              fill="#2e2e2e"
+            />
+          ))}
+        </mask>
+      </defs>
+
       <circle cx="0" cy="0" r="245" fill="url(#galaxyCoreGlow)" />
 
-      {orbitalRings.map((ring, idx) => (
-        <circle
-          key={ring.dateStr}
-          cx="0"
-          cy="0"
-          r={ring.radius}
-          fill="none"
-          stroke="var(--border)"
-          strokeWidth="0.9"
-          strokeDasharray={idx % 2 === 0 ? '4,4' : '2,6'}
-          opacity="0.75"
-        />
-      ))}
+      <g mask="url(#orbitalRingDimMask)">
+        {orbitalRings.map((ring, idx) => (
+          <circle
+            key={ring.dateStr}
+            cx="0"
+            cy="0"
+            r={ring.radius}
+            fill="none"
+            stroke={strokeColor}
+            strokeWidth="0.95"
+            strokeDasharray={idx % 2 === 0 ? '4,4' : '2,6'}
+            opacity="0.72"
+          />
+        ))}
+      </g>
     </g>
   );
 });
@@ -523,6 +617,8 @@ interface ConstellationEdgesProps {
   reachedNodeIds: Set<string>;
   allowedNodeIds: Set<string>;
   activeFocusNode: GalaxyNode | null;
+  accentColor: string;
+  borderStrongColor: string;
   invZoom?: number;
 }
 
@@ -531,6 +627,8 @@ const ConstellationEdges = React.memo(function ConstellationEdges({
   reachedNodeIds,
   allowedNodeIds,
   activeFocusNode,
+  accentColor,
+  borderStrongColor,
   invZoom = 1,
 }: ConstellationEdgesProps) {
   const { normalPath, focusedPath } = useMemo(() => {
@@ -565,10 +663,10 @@ const ConstellationEdges = React.memo(function ConstellationEdges({
       {normalPath && (
         <path
           d={normalPath}
-          stroke="#60a5fa"
+          stroke={borderStrongColor}
           strokeWidth={(1 * invZoom).toFixed(2)}
           strokeDasharray={`${(3 * invZoom).toFixed(2)},${(3 * invZoom).toFixed(2)}`}
-          opacity={activeFocusNode ? 0.1 : 0.28}
+          opacity={activeFocusNode ? 0.16 : 0.42}
           fill="none"
         />
       )}
@@ -576,7 +674,7 @@ const ConstellationEdges = React.memo(function ConstellationEdges({
       {focusedPath && (
         <path
           d={focusedPath}
-          stroke="var(--accent)"
+          stroke={accentColor}
           strokeWidth={(2 * invZoom).toFixed(2)}
           opacity="0.95"
           fill="none"
@@ -644,10 +742,27 @@ export default function GalaxyGraphModal({
   const [isCanvasReady, setIsCanvasReady] = useState(false);
   const [showShortcutsPopover, setShowShortcutsPopover] = useState(false);
   const [showGestureHint, setShowGestureHint] = useState(false);
-  const [isLegendOpen, setIsLegendOpen] = useState<boolean>(false);
-  const legendWrapRef = useRef<HTMLDivElement | null>(null);
+  const [themeColors, setThemeColors] = useState<GalaxyThemeColors>(() => readGalaxyThemeColors());
   const [isMobileTimelineMenuOpen, setIsMobileTimelineMenuOpen] = useState(false);
   const mobileTimelineMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined' || typeof document === 'undefined') return;
+    const syncThemeColors = () => {
+      setThemeColors(readGalaxyThemeColors());
+    };
+    syncThemeColors();
+    window.addEventListener('themechange', syncThemeColors);
+    const mo = new MutationObserver(syncThemeColors);
+    mo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'style'],
+    });
+    return () => {
+      window.removeEventListener('themechange', syncThemeColors);
+      mo.disconnect();
+    };
+  }, [isOpen]);
 
   // Sheet swipe-to-dismiss state
   const [sheetDragY, setSheetDragY] = useState(0);
@@ -1045,7 +1160,7 @@ export default function GalaxyGraphModal({
       const usableH = Math.max(90, usableRect.bottom - usableRect.top);
       const targetCenterX = (usableRect.left + usableRect.right) / 2;
       const targetCenterY = (usableRect.top + usableRect.bottom) / 2;
-      const maxLabelW = isMobile ? Math.min(156, usableW * 0.46) : Math.min(228, usableW * 0.48);
+      const maxLabelW = isMobile ? Math.min(168, usableW * 0.48) : Math.min(242, usableW * 0.50);
       const outerRingR = orbitalRings.length > 0 ? orbitalRings[orbitalRings.length - 1].radius : maxOrbitalRadius;
 
       const precomputed = targetNodes.map((n) => ({
@@ -1388,41 +1503,12 @@ export default function GalaxyGraphModal({
     };
   }, [isMobileTimelineMenuOpen]);
 
-  // Close desktop legend popover on outside tap
-  useEffect(() => {
-    if (!isLegendOpen) return;
-    const handleOutside = (e: MouseEvent | TouchEvent) => {
-      if (
-        legendWrapRef.current &&
-        !legendWrapRef.current.contains(e.target as Node) &&
-        !(mobileTimelineMenuRef.current && mobileTimelineMenuRef.current.contains(e.target as Node))
-      ) {
-        setIsLegendOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('touchstart', handleOutside);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('touchstart', handleOutside);
-    };
-  }, [isLegendOpen]);
-
-  // Toggle timeline legend popover
-  const toggleLegend = useCallback(() => {
-    setIsLegendOpen((prev) => !prev);
-  }, []);
-
   // Keyboard shortcuts: Esc closes overlays/panel -> modal; + / - / 0 zoom & fit; arrows pan graph (while slider keeps scrubbing)
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        if (isLegendOpen) {
-          setIsLegendOpen(false);
-          return;
-        }
         if (isMobileTimelineMenuOpen) {
           setIsMobileTimelineMenuOpen(false);
           return;
@@ -1505,7 +1591,6 @@ export default function GalaxyGraphModal({
     mobileSearchOpen,
     showShortcutsPopover,
     isMobileTimelineMenuOpen,
-    isLegendOpen,
     chooserNodes,
     selectedNodeId,
     dismissGestureHint,
@@ -2125,7 +2210,7 @@ export default function GalaxyGraphModal({
     const cx = dimensions.width / 2 + panOffset.x;
     const cy = dimensions.height / 2 + panOffset.y;
     const usableW = Math.max(100, usableRect.right - usableRect.left);
-    const maxBoxWidth = isMobile ? Math.min(156, usableW * 0.46) : Math.min(228, usableW * 0.48);
+    const maxBoxWidth = isMobile ? Math.min(168, usableW * 0.48) : Math.min(242, usableW * 0.50);
 
     const activeNodes = allowedNodes.filter((n) => reachedNodeIds.has(n.id));
 
@@ -2260,7 +2345,7 @@ export default function GalaxyGraphModal({
         rectH,
         textX: localX1 + rectW / 2,
         textY: localY1 + rectH / 2,
-        fontSizePx: isMobile ? 10.5 : 11.5,
+        fontSizePx: 12,
         isFocused: c.isFocused,
         isNeighbor: c.isNeighbor,
         isDimmed: c.isDimmed,
@@ -2306,7 +2391,7 @@ export default function GalaxyGraphModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={reducedMotion ? { duration: 0 } : { duration: 0.12 }}
-          className="modal-overlay z-50 bg-[#050a19]/75 backdrop-blur-[4px] select-none"
+          className="modal-overlay z-50 bg-[var(--backdrop)] backdrop-blur-[4px] select-none"
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
         >
@@ -2320,7 +2405,7 @@ export default function GalaxyGraphModal({
             animate={{ opacity: 1, scale: 1 }}
             exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97 }}
             transition={reducedMotion ? { duration: 0 } : { duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="galaxy modal-window bg-theme-bg1 border border-theme-border shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)] overscroll-contain"
+            className="galaxy modal-window bg-theme-bg1 border border-theme-border shadow-[0_0_0_1px_hsl(var(--bg-h)_var(--bg-s)_12%/0.55),0_24px_60px_-12px_hsl(var(--bg-h)_var(--bg-s)_6%/0.75)] overscroll-contain"
           >
             {/* 1) HEADER (56px on mobile): single-line title + search button (44px) + close button (44px); inline search replaces title row on mobile */}
             <div className="galaxy__header flex items-center justify-between bg-theme-bg1 border-b border-theme-border relative z-30 gap-2">
@@ -2348,7 +2433,7 @@ export default function GalaxyGraphModal({
                         }
                       }}
                       placeholder={lang === 'en' ? 'Search posts or tags...' : 'Szukaj wpisów lub tagów...'}
-                      className="w-full h-11 bg-theme-bg2 border border-theme-accent/70 rounded-[8px] pl-9 pr-24 text-base text-[var(--text)] font-mono placeholder:text-[var(--text-dim)] outline-none"
+                      className="w-full h-11 bg-theme-bg2 border border-theme-accent/70 rounded-[8px] pl-9 pr-24 text-base text-[var(--text)] font-mono placeholder:text-[var(--text-dim)] focus-visible:outline-2 focus-visible:outline-theme-accent focus-visible:outline-offset-2"
                     />
                     {searchQuery.trim() && (
                       <span
@@ -2437,27 +2522,27 @@ export default function GalaxyGraphModal({
                         <div className="space-y-1.5 text-[11px] text-[var(--text-dim)]">
                           <div className="flex justify-between gap-2">
                             <span>{lang === 'en' ? 'Play / Pause' : 'Start / Pauza'}</span>
-                            <kbd className="px-1.5 py-0.5 bg-[var(--bg-0)] border border-[var(--border)] rounded text-[var(--text)]">Space</kbd>
+                            <kbd className="px-1.5 py-0.5 bg-[var(--bg-1)] border border-[var(--border)] rounded text-[var(--text)]">Space</kbd>
                           </div>
                           <div className="flex justify-between gap-2">
                             <span>{lang === 'en' ? 'Step timeline' : 'Krok osi czasu'}</span>
-                            <kbd className="px-1.5 py-0.5 bg-[var(--bg-0)] border border-[var(--border)] rounded text-[var(--text)]">← / →</kbd>
+                            <kbd className="px-1.5 py-0.5 bg-[var(--bg-1)] border border-[var(--border)] rounded text-[var(--text)]">← / →</kbd>
                           </div>
                           <div className="flex justify-between gap-2">
                             <span>{lang === 'en' ? 'Zoom / Fit' : 'Powiększ / Dopasuj'}</span>
-                            <kbd className="px-1.5 py-0.5 bg-[var(--bg-0)] border border-[var(--border)] rounded text-[var(--text)]">+ / - / 0</kbd>
+                            <kbd className="px-1.5 py-0.5 bg-[var(--bg-1)] border border-[var(--border)] rounded text-[var(--text)]">+ / - / 0</kbd>
                           </div>
                           <div className="flex justify-between gap-2">
                             <span>{lang === 'en' ? 'Pan graph' : 'Przesuń graf'}</span>
-                            <kbd className="px-1.5 py-0.5 bg-[var(--bg-0)] border border-[var(--border)] rounded text-[var(--text)]">← ↑ → ↓</kbd>
+                            <kbd className="px-1.5 py-0.5 bg-[var(--bg-1)] border border-[var(--border)] rounded text-[var(--text)]">← ↑ → ↓</kbd>
                           </div>
                           <div className="flex justify-between gap-2">
                             <span>{lang === 'en' ? 'Cycle matches' : 'Następny wynik'}</span>
-                            <kbd className="px-1.5 py-0.5 bg-[var(--bg-0)] border border-[var(--border)] rounded text-[var(--text)]">Enter</kbd>
+                            <kbd className="px-1.5 py-0.5 bg-[var(--bg-1)] border border-[var(--border)] rounded text-[var(--text)]">Enter</kbd>
                           </div>
                           <div className="flex justify-between gap-2">
                             <span>{lang === 'en' ? 'Close panel / view' : 'Zamknij panel / widok'}</span>
-                            <kbd className="px-1.5 py-0.5 bg-[var(--bg-0)] border border-[var(--border)] rounded text-[var(--text)]">Esc</kbd>
+                            <kbd className="px-1.5 py-0.5 bg-[var(--bg-1)] border border-[var(--border)] rounded text-[var(--text)]">Esc</kbd>
                           </div>
                         </div>
                       </div>
@@ -2482,7 +2567,7 @@ export default function GalaxyGraphModal({
               <div
                 role="tablist"
                 aria-label={lang === 'en' ? 'Graph filter' : 'Filtr grafu'}
-                className="grid grid-cols-3 sm:inline-flex items-center gap-1 bg-theme-bg0 p-0.5 sm:p-1 rounded-[6px] border border-theme-border w-full sm:w-auto shrink-0 h-[44px] sm:h-auto"
+                className="grid grid-cols-3 sm:inline-flex items-center gap-1 bg-theme-bg2 p-0.5 sm:p-1 rounded-[6px] border border-theme-border w-full sm:w-auto shrink-0 h-[44px] sm:h-auto"
               >
                 <button
                   type="button"
@@ -2492,7 +2577,7 @@ export default function GalaxyGraphModal({
                   onClick={() => setFilterType('all')}
                   className={`h-full sm:h-7 px-2 sm:px-2.5 rounded-[4px] text-[11px] uppercase font-bold cursor-pointer select-none touch-manipulation whitespace-nowrap flex items-center justify-center truncate transition-colors ${
                     filterType === 'all'
-                      ? 'bg-theme-accent/[0.14] text-[var(--text)] border border-theme-accent/60'
+                      ? 'bg-theme-accent/[0.18] text-[var(--text)] border border-theme-accent'
                       : 'text-[var(--text-dim)] hover:text-[var(--text)] border border-transparent'
                   }`}
                 >
@@ -2508,7 +2593,7 @@ export default function GalaxyGraphModal({
                   onClick={() => setFilterType('posts')}
                   className={`h-full sm:h-7 px-2 sm:px-2.5 rounded-[4px] text-[11px] uppercase font-bold cursor-pointer select-none touch-manipulation whitespace-nowrap flex items-center justify-center gap-1 truncate transition-colors ${
                     filterType === 'posts'
-                      ? 'bg-[#4ade80]/[0.14] text-[#4ade80] border border-[#4ade80]/60'
+                      ? 'bg-theme-accent/[0.18] text-[var(--text)] border border-theme-accent'
                       : 'text-[var(--text-dim)] hover:text-[var(--text)] border border-transparent'
                   }`}
                 >
@@ -2525,7 +2610,7 @@ export default function GalaxyGraphModal({
                   onClick={() => setFilterType('tags')}
                   className={`h-full sm:h-7 px-2 sm:px-2.5 rounded-[4px] text-[11px] uppercase font-bold cursor-pointer select-none touch-manipulation whitespace-nowrap flex items-center justify-center gap-1 truncate transition-colors ${
                     filterType === 'tags'
-                      ? 'bg-[#a78bfa]/[0.16] text-[#ddd6fe] border border-[#a78bfa]/60'
+                      ? 'bg-theme-accent/[0.18] text-[var(--text)] border border-theme-accent'
                       : 'text-[var(--text-dim)] hover:text-[var(--text)] border border-transparent'
                   }`}
                 >
@@ -2554,7 +2639,7 @@ export default function GalaxyGraphModal({
                   placeholder={lang === 'en' ? 'Search posts or tags (Enter)...' : 'Szukaj wpisów lub tagów (Enter)...'}
                   className={`w-full h-9 short:h-8 bg-theme-bg2 border border-theme-border rounded-[6px] pl-8 ${
                     searchQuery.trim() ? 'pr-20' : 'pr-3'
-                  } text-xs text-[var(--text)] font-mono placeholder:text-[var(--text-dim)] focus:border-theme-accent outline-none`}
+                  } text-xs text-[var(--text)] font-mono placeholder:text-[var(--text-dim)] focus:border-theme-accent focus-visible:outline-2 focus-visible:outline-theme-accent focus-visible:outline-offset-2`}
                 />
                 {searchQuery.trim() && (
                   <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-1">
@@ -2583,10 +2668,14 @@ export default function GalaxyGraphModal({
             </div>
 
             {/* 3) GRAPH PLOT STAGE + DOCKED NODE DETAIL / CLUSTER CHOOSER SHEET */}
-            <div className="relative min-h-0 flex flex-col sm:flex-row overflow-hidden bg-theme-bg0">
+            <div className="relative min-h-0 flex flex-col sm:flex-row overflow-hidden bg-theme-bg1">
               <div
                 ref={canvasRef}
-                className="galaxy__plot flex-1 bg-theme-bg0 cursor-grab active:cursor-grabbing select-none touch-none"
+                className="galaxy__plot flex-1 bg-theme-bg1 cursor-grab active:cursor-grabbing select-none touch-none"
+                style={{
+                  backgroundImage:
+                    'radial-gradient(circle at 50% 50%, hsl(var(--gl-h) var(--gl-s) var(--gl-l) / 0.14) 0%, hsl(var(--ac-h) var(--ac-s) var(--ac-l) / 0.05) 45%, transparent 74%)',
+                }}
                 onMouseDown={handleMouseDown}
                 onDoubleClick={(e) => {
                   const target = e.target as HTMLElement;
@@ -2608,15 +2697,15 @@ export default function GalaxyGraphModal({
                   className="pointer-events-none absolute inset-0 w-full h-full"
                   viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
                   style={{
-                    WebkitMaskImage: 'radial-gradient(ellipse 92% 92% at 50% 50%, #000 58%, transparent 98%)',
-                    maskImage: 'radial-gradient(ellipse 92% 92% at 50% 50%, #000 58%, transparent 98%)',
+                    WebkitMaskImage: 'radial-gradient(ellipse 94% 94% at 50% 50%, #000 66%, transparent 98%)',
+                    maskImage: 'radial-gradient(ellipse 94% 94% at 50% 50%, #000 66%, transparent 98%)',
                   }}
                 >
                   <defs>
                     <radialGradient id="galaxyCoreGlow" cx="50%" cy="50%" r="50%">
-                      <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.2" />
-                      <stop offset="40%" stopColor="#a78bfa" stopOpacity="0.09" />
-                      <stop offset="100%" stopColor="var(--bg-0)" stopOpacity="0" />
+                      <stop offset="0%" stopColor={themeColors.accent} stopOpacity="0.13" />
+                      <stop offset="48%" stopColor={themeColors.glow} stopOpacity="0.06" />
+                      <stop offset="100%" stopColor={themeColors.bg1} stopOpacity="0" />
                     </radialGradient>
                   </defs>
                   <g
@@ -2624,8 +2713,37 @@ export default function GalaxyGraphModal({
                     transform={`translate(${dimensions.width / 2 + panOffset.x}, ${dimensions.height / 2 + panOffset.y}) scale(${zoomLevel})`}
                     style={{ opacity: isCanvasReady ? 1 : 0 }}
                   >
-                    <OrbitalRingsBackdropLayer orbitalRings={orbitalRings} />
-                    <RadialSpokes />
+                    <OrbitalRingsBackdropLayer
+                      orbitalRings={orbitalRings}
+                      strokeColor={themeColors.border}
+                      dimCutouts={[
+                        ...ringDateLabelsScreen.ticks.map((tick) => {
+                          const invZ = ringDateLabelsScreen.invZ;
+                          const pillW = (ringDateLabelsScreen.isMobile ? 54 : 80) * invZ;
+                          const pillH = (ringDateLabelsScreen.isMobile ? 16 : 18) * invZ;
+                          return {
+                            key: `ring-${tick.dateStr}`,
+                            x: tick.worldX - pillW / 2 - 2 * invZ,
+                            y: tick.worldY - pillH / 2 - 2 * invZ,
+                            w: pillW + 4 * invZ,
+                            h: pillH + 4 * invZ,
+                            rx: 5 * invZ,
+                          };
+                        }),
+                        ...placedLabels.map((lbl) => {
+                          const invZ = 1 / Math.max(0.2, zoomLevel);
+                          return {
+                            key: `lbl-${lbl.node.id}`,
+                            x: lbl.node.x + lbl.rectX - 2 * invZ,
+                            y: lbl.node.y + lbl.rectY - 2 * invZ,
+                            w: lbl.rectW + 4 * invZ,
+                            h: lbl.rectH + 4 * invZ,
+                            rx: 6 * invZ,
+                          };
+                        }),
+                      ]}
+                    />
+                    <RadialSpokes strokeColor={themeColors.border} />
                   </g>
                 </svg>
 
@@ -2638,25 +2756,10 @@ export default function GalaxyGraphModal({
                 >
                   <defs>
                     <radialGradient id="sunCoreGlow" cx="50%" cy="50%" r="50%">
-                      <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.85" />
-                      <stop offset="25%" stopColor="var(--accent)" stopOpacity="0.4" />
-                      <stop offset="60%" stopColor="#a855f7" stopOpacity="0.15" />
-                      <stop offset="100%" stopColor="var(--bg-0)" stopOpacity="0" />
+                      <stop offset="0%" stopColor={themeColors.glow} stopOpacity="0.24" />
+                      <stop offset="42%" stopColor={themeColors.accent} stopOpacity="0.11" />
+                      <stop offset="100%" stopColor={themeColors.bg1} stopOpacity="0" />
                     </radialGradient>
-                    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
-                      <feGaussianBlur in="SourceGraphic" stdDeviation="3" result="blur" />
-                      <feMerge>
-                        <feMergeNode in="blur" />
-                        <feMergeNode in="SourceGraphic" />
-                      </feMerge>
-                    </filter>
-                    <filter id="sunGlow" x="-50%" y="-50%" width="200%" height="200%">
-                      <feGaussianBlur in="SourceGraphic" stdDeviation="4" result="blur" />
-                      <feMerge>
-                        <feMergeNode in="blur" />
-                        <feMergeNode in="SourceGraphic" />
-                      </feMerge>
-                    </filter>
                   </defs>
 
                   <g
@@ -2664,13 +2767,19 @@ export default function GalaxyGraphModal({
                     transform={`translate(${dimensions.width / 2 + panOffset.x}, ${dimensions.height / 2 + panOffset.y}) scale(${zoomLevel})`}
                     style={{ opacity: isCanvasReady ? 1 : 0 }}
                   >
-                    {isLowEnd ? <SolarCoreLite animated={!reducedMotion && !isPageHidden} /> : <SolarCore animated={!reducedMotion && !isPageHidden} />}
+                    {isLowEnd ? (
+                      <SolarCoreLite animated={!reducedMotion && !isPageHidden} themeColors={themeColors} />
+                    ) : (
+                      <SolarCore animated={!reducedMotion && !isPageHidden} themeColors={themeColors} />
+                    )}
 
                     <ConstellationEdges
                       edges={edges}
                       reachedNodeIds={reachedNodeIds}
                       allowedNodeIds={allowedNodeIds}
                       activeFocusNode={activeFocusNode}
+                      accentColor={themeColors.accent}
+                      borderStrongColor={themeColors.borderStrong}
                       invZoom={1 / Math.max(0.2, zoomLevel)}
                     />
 
@@ -2695,6 +2804,7 @@ export default function GalaxyGraphModal({
                         const visualR = (isHovered || isSelected ? node.size * 1.28 : node.size) * invZ;
                         const hitR = Math.max(22, node.size * 2.5) * invZ;
                         const nodeOpacity = !isReached ? 0.15 : isDimmed ? 0.25 : 1;
+                        const fullLabelTitle = lang === 'en' ? node.labelEn : node.labelPl;
 
                         return (
                           <g
@@ -2706,7 +2816,7 @@ export default function GalaxyGraphModal({
                             tabIndex={isReached ? 0 : -1}
                             aria-label={
                               isReached
-                                ? `${lang === 'en' ? node.labelEn : node.labelPl}${node.dateStr ? ` (${formatDisplayDate(node.dateStr, lang)})` : ''}`
+                                ? `${fullLabelTitle}${node.dateStr ? ` (${formatDisplayDate(node.dateStr, lang)})` : ''}`
                                 : undefined
                             }
                             transform={`translate(${node.x}, ${node.y})`}
@@ -2730,9 +2840,10 @@ export default function GalaxyGraphModal({
                                 setSelectedNodeId((prev) => (prev === node.id ? null : node.id));
                               }
                             }}
-                            className={isReached ? 'cursor-pointer transition-opacity duration-150 focus:outline-none' : 'pointer-events-none'}
+                            className={isReached ? 'cursor-pointer transition-opacity duration-150 focus-visible:outline-2 focus-visible:outline-theme-accent focus-visible:outline-offset-2' : 'pointer-events-none'}
                             opacity={nodeOpacity}
                           >
+                            {isReached && <title>{fullLabelTitle}</title>}
                             <circle cx="0" cy="0" r={hitR} fill="transparent" />
                             {!isLowEnd && !reducedMotion && !isPageHidden && isReached && (isHovered || isSelected || isSearchMatch) && (
                               <circle
@@ -2740,7 +2851,7 @@ export default function GalaxyGraphModal({
                                 cy="0"
                                 r={visualR * 1.9}
                                 fill="none"
-                                stroke={isSearchMatch ? 'var(--accent)' : node.color}
+                                stroke={isSearchMatch ? themeColors.accent : node.color}
                                 strokeWidth={(1.6 * invZ).toFixed(2)}
                                 className="animate-ping"
                                 style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
@@ -2752,7 +2863,7 @@ export default function GalaxyGraphModal({
                               <polygon
                                 points={`0,${-visualR} ${visualR},0 0,${visualR} ${-visualR},0`}
                                 fill={isHovered || isSelected ? '#ddd6fe' : node.color}
-                                stroke={isSearchMatch ? 'var(--accent)' : '#ffffff'}
+                                stroke={isSearchMatch ? themeColors.accent : themeColors.text}
                                 strokeWidth={((isHovered || isSelected || isSearchMatch ? 2 : 1.1) * invZ).toFixed(2)}
                               />
                             ) : (
@@ -2761,7 +2872,7 @@ export default function GalaxyGraphModal({
                                 cy="0"
                                 r={visualR}
                                 fill={isHovered || isSelected ? '#86efac' : node.color}
-                                stroke={isSearchMatch ? 'var(--accent)' : '#ffffff'}
+                                stroke={isSearchMatch ? themeColors.accent : themeColors.text}
                                 strokeWidth={((isHovered || isSelected || isSearchMatch ? 2.2 : 1.2) * invZ).toFixed(2)}
                               />
                             )}
@@ -2776,29 +2887,31 @@ export default function GalaxyGraphModal({
                         const safeZoom = Math.max(0.2, zoomLevel);
                         const invZ = 1 / safeZoom;
                         const lineHeightWorld = lbl.fontSizePx * 1.28 * invZ;
+                        const fullTitle = lang === 'en' ? lbl.node.labelEn : lbl.node.labelPl;
                         return (
                           <g
                             key={`lbl-${lbl.node.id}`}
                             transform={`translate(${lbl.node.x}, ${lbl.node.y})`}
-                            opacity={lbl.isDimmed ? 0.25 : 1}
+                            opacity={lbl.isDimmed ? 0.28 : 1}
                           >
+                            <title>{fullTitle}</title>
                             <rect
                               x={lbl.rectX}
                               y={lbl.rectY}
                               width={lbl.rectW}
                               height={lbl.rectH}
-                              rx={4 * invZ}
-                              fill="var(--bg-0)"
-                              fillOpacity="0.92"
-                              stroke={lbl.isFocused ? 'var(--accent)' : 'var(--border)'}
-                              strokeWidth={(1 * invZ).toFixed(2)}
+                              rx={6 * invZ}
+                              fill={themeColors.bg2}
+                              fillOpacity="0.90"
+                              stroke={lbl.isFocused ? themeColors.accent : themeColors.border}
+                              strokeWidth={((lbl.isFocused ? 1.5 : 1) * invZ).toFixed(2)}
                             />
                             <text
                               x={lbl.textX}
                               y={lbl.lines.length > 1 ? lbl.textY - lineHeightWorld * 0.5 : lbl.textY}
                               textAnchor="middle"
                               dominantBaseline="central"
-                              fill={lbl.isFocused ? '#ffffff' : lbl.isNeighbor ? '#e8f0ff' : 'var(--text)'}
+                              fill={themeColors.text}
                               fontSize={(lbl.fontSizePx * invZ).toFixed(2)}
                               fontFamily="monospace"
                               fontWeight={lbl.isFocused || lbl.node.type === 'post' ? '600' : '500'}
@@ -2818,7 +2931,7 @@ export default function GalaxyGraphModal({
                       })}
                     </g>
 
-                    {/* WORLD-LOCKED CONCENTRIC RING DATE LABELS INSIDE groupRef (all visible rings at least-crowded angles with backdrop) */}
+                    {/* WORLD-LOCKED CONCENTRIC RING DATE LABELS INSIDE groupRef (all visible rings at least-crowded angles with surface-matching pill) */}
                     {isCanvasReady && ringDateLabelsScreen.ticks.length > 0 && (
                       <g data-layer="ring-date-axis" className="pointer-events-none select-none">
                         {ringDateLabelsScreen.ticks.map((tick) => {
@@ -2832,8 +2945,8 @@ export default function GalaxyGraphModal({
                                 cx={tick.dotWorldX}
                                 cy={tick.dotWorldY}
                                 r={(2.3 * invZ).toFixed(2)}
-                                fill="var(--text-dim)"
-                                stroke="var(--bg-0)"
+                                fill={themeColors.textDim}
+                                stroke={themeColors.bg1}
                                 strokeWidth={(1.2 * invZ).toFixed(2)}
                               />
                               <rect
@@ -2841,10 +2954,10 @@ export default function GalaxyGraphModal({
                                 y={tick.worldY - pillH / 2}
                                 width={pillW}
                                 height={pillH}
-                                rx={4 * invZ}
-                                fill="var(--bg-0)"
-                                fillOpacity="0.92"
-                                stroke="var(--border)"
+                                rx={5 * invZ}
+                                fill={themeColors.bg1}
+                                fillOpacity="0.94"
+                                stroke={themeColors.border}
                                 strokeWidth={(0.8 * invZ).toFixed(2)}
                               />
                               <text
@@ -2852,11 +2965,10 @@ export default function GalaxyGraphModal({
                                 y={tick.worldY}
                                 textAnchor="middle"
                                 dominantBaseline="central"
-                                fill="var(--text-dim)"
+                                fill={themeColors.textDim}
                                 fontSize={fontPx.toFixed(2)}
                                 fontFamily="monospace"
                                 fontWeight="600"
-                                opacity="0.95"
                               >
                                 {tick.label}
                               </text>
@@ -2872,7 +2984,7 @@ export default function GalaxyGraphModal({
                 {showGestureHint && !hudNode && !chooserNodes && (
                   <div
                     role="status"
-                    className="pointer-events-none select-none absolute top-2.5 left-1/2 -translate-x-1/2 max-w-[calc(100%-24px)] px-3 py-1 rounded-[6px] bg-[var(--bg-1)]/90 border border-[var(--border-strong)] font-mono text-[11px] text-[var(--text)] whitespace-nowrap truncate shadow-md z-20"
+                    className="pointer-events-none select-none absolute top-2.5 left-1/2 -translate-x-1/2 max-w-[calc(100%-24px)] px-3 py-1 rounded-[6px] bg-[var(--bg-2)]/95 border border-[var(--border-strong)] font-mono text-[11px] text-[var(--text)] whitespace-nowrap truncate shadow-md z-20"
                   >
                     {lang === 'en'
                       ? 'Pinch to zoom · drag to move · tap a node'
@@ -2880,9 +2992,24 @@ export default function GalaxyGraphModal({
                   </div>
                 )}
 
-                {/* Bottom-left Graph Scale Caption */}
-                <div className={`galaxy__caption ${plotLayout.isHorizontalZoom && dimensions.width < 440 ? 'galaxy__caption--compact' : ''}`}>
-                  {lang === 'en' ? 'Center = oldest · outer = newest' : 'Środek = najstarsze · zewnątrz = najnowsze'}
+                {/* Bottom-left Visible Read-Only Legend Row */}
+                <div
+                  role="note"
+                  aria-label={lang === 'en' ? 'Graph legend' : 'Legenda grafu'}
+                  className={`galaxy__caption ${plotLayout.isHorizontalZoom && dimensions.width < 460 ? 'galaxy__caption--compact' : ''}`}
+                >
+                  <span className="inline-flex items-center gap-1.5 text-[var(--text)]">
+                    <span className="text-[#4ade80]" aria-hidden="true">●</span>
+                    <span>{lang === 'en' ? 'Posts' : 'Wpisy'}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[var(--text)]">
+                    <span className="text-[#a78bfa]" aria-hidden="true">◆</span>
+                    <span>{lang === 'en' ? 'Tags' : 'Tagi'}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[var(--text-dim)]">
+                    <span aria-hidden="true">◦</span>
+                    <span>{lang === 'en' ? 'Centre = oldest, outer = newest' : 'Środek = najstarsze, zewnątrz = najnowsze'}</span>
+                  </span>
                 </div>
 
                 {/* Floating Zoom Controls inside Graph Bottom-Right (+, -, fit); horizontal when usable width < 340px */}
@@ -2941,7 +3068,7 @@ export default function GalaxyGraphModal({
                       <button
                         type="button"
                         onClick={() => setChooserNodes(null)}
-                        className="w-11 h-11 sm:w-8 sm:h-8 flex items-center justify-center rounded-[6px] text-[var(--text-dim)] hover:text-[#f87171] hover:border-[#f87171] bg-theme-bg0 border border-theme-border cursor-pointer shrink-0 touch-manipulation"
+                        className="w-11 h-11 sm:w-8 sm:h-8 flex items-center justify-center rounded-[6px] text-[var(--text-dim)] hover:text-[#f87171] hover:border-[#f87171] bg-theme-bg2 border border-theme-border cursor-pointer shrink-0 touch-manipulation"
                         aria-label={lang === 'en' ? 'Close chooser' : 'Zamknij wybór'}
                       >
                         <X size={15} />
@@ -3017,7 +3144,7 @@ export default function GalaxyGraphModal({
                           setSelectedNodeId(null);
                           setHoveredNodeId(null);
                         }}
-                        className="w-11 h-11 sm:w-8 sm:h-8 flex items-center justify-center rounded-[6px] sm:rounded-[4px] text-[var(--text-dim)] hover:text-[#f87171] hover:border-[#f87171] bg-theme-bg0 hover:bg-theme-bg3 transition-colors cursor-pointer border border-theme-border shrink-0 touch-manipulation"
+                        className="w-11 h-11 sm:w-8 sm:h-8 flex items-center justify-center rounded-[6px] sm:rounded-[4px] text-[var(--text-dim)] hover:text-[#f87171] hover:border-[#f87171] bg-theme-bg2 hover:bg-theme-bg3 transition-colors cursor-pointer border border-theme-border shrink-0 touch-manipulation"
                         aria-label={lang === 'en' ? 'Close node details' : 'Zamknij szczegóły węzła'}
                       >
                         <X size={15} />
@@ -3040,7 +3167,7 @@ export default function GalaxyGraphModal({
                               key={t}
                               type="button"
                               onClick={() => setSelectedNodeId(`tag-${t}`)}
-                              className="px-2 py-1 rounded-[4px] bg-theme-bg0 border border-theme-border hover:border-[#a78bfa]/70 text-[11px] font-mono text-[var(--text-dim)] hover:text-[#ddd6fe] cursor-pointer touch-manipulation"
+                              className="px-2 py-1 rounded-[4px] bg-theme-bg2 border border-theme-border hover:border-[#a78bfa]/70 text-[11px] font-mono text-[var(--text-dim)] hover:text-[var(--text)] cursor-pointer touch-manipulation"
                             >
                               #{t.toLowerCase()}
                             </button>
@@ -3084,7 +3211,7 @@ export default function GalaxyGraphModal({
                     </div>
                   </div>
 
-                  <div className="shrink-0 px-3.5 py-2.5 border-t border-theme-border bg-theme-bg0 flex gap-2">
+                  <div className="shrink-0 px-3.5 py-2.5 border-t border-theme-border bg-theme-bg1 flex gap-2">
                     {hudNode.type === 'post' && hudNode.rawPost && (
                       <>
                         <button
@@ -3112,7 +3239,7 @@ export default function GalaxyGraphModal({
                                 onClose();
                               }
                             }}
-                            className="h-11 w-11 sm:h-9 sm:w-10 rounded-[6px] bg-[#a78bfa]/[0.14] hover:bg-[#a78bfa]/25 border border-[#a78bfa] text-[#ddd6fe] hover:text-white flex items-center justify-center cursor-pointer transition-colors touch-manipulation shrink-0"
+                            className="h-11 w-11 sm:h-9 sm:w-10 rounded-[6px] bg-theme-bg2 hover:bg-theme-bg3 border border-[#a78bfa] text-[var(--text)] flex items-center justify-center cursor-pointer transition-colors touch-manipulation shrink-0"
                             aria-label={lang === 'en' ? 'Discuss with AI' : 'Dyskutuj z AI'}
                           >
                             <Bot size={16} />
@@ -3131,7 +3258,7 @@ export default function GalaxyGraphModal({
                             onClose();
                           }
                         }}
-                        className="w-full h-11 sm:h-9 rounded-[6px] bg-[#a78bfa]/[0.14] hover:bg-[#a78bfa]/25 border border-[#a78bfa] text-[#ddd6fe] hover:text-white font-bold uppercase tracking-wider text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors touch-manipulation"
+                        className="w-full h-11 sm:h-9 rounded-[6px] bg-theme-bg2 hover:bg-theme-bg3 border border-[#a78bfa] text-[var(--text)] font-bold uppercase tracking-wider text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors touch-manipulation"
                       >
                         <TagIcon size={14} />
                         <span>{lang === 'en' ? `Filter posts by #${hudNode.rawTag.toLowerCase()}` : `Filtruj wpisy #${hudNode.rawTag.toLowerCase()}`}</span>
@@ -3247,53 +3374,22 @@ export default function GalaxyGraphModal({
                         <span>{lang === 'en' ? 'Playback speed' : 'Prędkość'}</span>
                         <span className="font-bold text-theme-accent tabular-nums">{timelineSpeed}×</span>
                       </button>
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={toggleLegend}
-                        aria-pressed={isLegendOpen}
-                        className="w-full min-h-[44px] px-3 rounded-[6px] bg-theme-bg2 border border-theme-border hover:border-theme-accent/60 text-xs text-[var(--text)] flex items-center justify-between cursor-pointer touch-manipulation"
-                      >
-                        <span>{lang === 'en' ? 'Legend' : 'Legenda'}</span>
-                        <span className="text-[11px] text-[var(--text-dim)]">{isLegendOpen ? 'ON' : 'OFF'}</span>
-                      </button>
-
-                      {isLegendOpen && (
-                        <div className="px-2.5 py-2 rounded-[6px] bg-theme-bg0 border border-theme-border flex items-center justify-around text-[11px] text-[var(--text-dim)] select-none">
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2 h-2 rounded-full bg-[#4ade80]" aria-hidden="true" />
-                            <span>{lang === 'en' ? 'POST' : 'WPIS'}</span>
-                          </span>
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2 h-2 rotate-45 bg-[#a78bfa]" aria-hidden="true" />
-                            <span>TAG</span>
-                          </span>
-                        </div>
-                      )}
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* Static day counter: centered between controls on mobile, fixed-width inline before slider on desktop */}
-              <div
-                id="galaxy_timeline_counter"
-                className="timeline__counter"
-                aria-label={lang === 'en' ? 'Selected timeline date' : 'Wybrana data na osi czasu'}
-              >
-                {currentTimelineDateLabel}
-              </div>
-
-              {/* Aligned single-axis slider track flanked symmetrically by start & end dates */}
+              {/* Single-source timeline track: active date in thumb bubble above track, bounds in --text-dim below track (hiding bound matching active bubble so dates never duplicate) */}
               <div className="timeline__bar">
-                <span className="timeline__end">
-                  <span className="md:hidden">{earliestPostDateShort}</span>
-                  <span className="hidden md:inline">{earliestPostDateLabel}</span>
-                </span>
-
                 <div className="timeline__slider-wrap">
                   <div className="timeline__track-pad">
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-5 -translate-x-1/2 px-2 py-0.5 rounded-[5px] bg-theme-bg2 border border-theme-accent/60 text-[11px] font-mono font-semibold text-[var(--text)] whitespace-nowrap tabular-nums shadow-sm z-20"
+                      style={{ left: `clamp(44px, ${timelineProgress * 100}%, calc(100% - 44px))` }}
+                    >
+                      {currentTimelineDateLabel}
+                    </div>
                     <div className="relative w-full h-1.5 rounded-full bg-theme-border">
                       <div
                         className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#2563eb] to-theme-accent"
@@ -3368,47 +3464,27 @@ export default function GalaxyGraphModal({
                   </div>
                 </div>
 
-                <span className="timeline__end">
-                  <span className="md:hidden">{latestPostDateShort}</span>
-                  <span className="hidden md:inline">{latestPostDateLabel}</span>
-                </span>
-              </div>
-
-              {/* Desktop Read-Only Legend Toggle */}
-              <div ref={legendWrapRef} className="timeline__legend-wrap">
-                <button
-                  type="button"
-                  id="galaxy_legend_btn"
-                  onClick={toggleLegend}
-                  aria-expanded={isLegendOpen}
-                  aria-label={lang === 'en' ? 'Graph legend' : 'Legenda grafu'}
-                  className={`h-9 px-2.5 rounded-[8px] border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
-                    isLegendOpen
-                      ? 'border-theme-accent/60 bg-theme-accent/[0.12] text-[var(--text)]'
-                      : 'border-theme-border bg-theme-bg2 text-[var(--text-dim)] hover:text-[var(--text)] hover:border-theme-accent/50'
-                  }`}
-                >
-                  <span className="text-[#4ade80]">●</span>
-                  <span className="text-[#a78bfa]">◆</span>
-                  <span className="hidden lg:inline">{lang === 'en' ? 'Legend' : 'Legenda'}</span>
-                </button>
-
-                {isLegendOpen && (
-                  <div
-                    role="note"
-                    aria-label={lang === 'en' ? 'Graph legend' : 'Legenda grafu'}
-                    className="absolute bottom-[calc(100%+10px)] right-0 flex items-center gap-3.5 px-3.5 h-9 rounded-[8px] bg-theme-bg1 border border-[var(--border-strong)] shadow-[0_12px_28px_rgba(2,6,23,0.88)] text-[11px] text-[var(--text)] whitespace-nowrap select-none z-40"
+                <div className="flex items-center justify-between w-full px-[10px]">
+                  <span
+                    className={`timeline__end transition-opacity duration-150 ${
+                      currentTimelineDateLabel === earliestPostDateLabel ? 'opacity-0 select-none' : ''
+                    }`}
+                    aria-hidden={currentTimelineDateLabel === earliestPostDateLabel ? true : undefined}
                   >
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-[#4ade80] shrink-0" aria-hidden="true" />
-                      <span>{lang === 'en' ? 'Post (article)' : 'Wpis (artykuł)'}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-2 h-2 rotate-45 bg-[#a78bfa] shrink-0" aria-hidden="true" />
-                      <span>{lang === 'en' ? 'Tag (topic)' : 'Tag (temat)'}</span>
-                    </span>
-                  </div>
-                )}
+                    <span className="md:hidden">{earliestPostDateShort}</span>
+                    <span className="hidden md:inline">{earliestPostDateLabel}</span>
+                  </span>
+
+                  <span
+                    className={`timeline__end transition-opacity duration-150 ${
+                      currentTimelineDateLabel === latestPostDateLabel ? 'opacity-0 select-none' : ''
+                    }`}
+                    aria-hidden={currentTimelineDateLabel === latestPostDateLabel ? true : undefined}
+                  >
+                    <span className="md:hidden">{latestPostDateShort}</span>
+                    <span className="hidden md:inline">{latestPostDateLabel}</span>
+                  </span>
+                </div>
               </div>
             </div>
           </motion.div>

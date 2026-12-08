@@ -369,7 +369,7 @@ export default function MinimizedDock({ items, lang }: MinimizedDockProps) {
       {typeof document !== 'undefined' && isMobileSheetOpen && mobileOthers.length > 0 && createPortal(
         <div
           onClick={() => setIsMobileSheetOpen(false)}
-          className="fixed inset-0 z-50 bg-[#050a19]/75 backdrop-blur-xs flex items-end md:hidden"
+          className="fixed inset-0 z-50 bg-[var(--backdrop)] backdrop-blur-xs flex items-end md:hidden"
         >
           <div
             id="mobile_dock_sheet"

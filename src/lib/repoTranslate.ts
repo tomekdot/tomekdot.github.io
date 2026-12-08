@@ -4,12 +4,6 @@
  */
 
 import { Repository } from '../types';
-import {
-  getLocalAIBaseUrl,
-  getLocalAIKey,
-  getLocalAIModel,
-  getLocalAIProvider,
-} from './apiKeyStorage';
 
 const REPO_PL_CACHE_STORAGE_KEY = 'tomekdot_repo_pl_cache_v1';
 
@@ -308,19 +302,6 @@ export function translateRepoDescInstantPl(rawDesc: string, repoName?: string): 
     return `Analiza danych w języku R — laboratoria i projekty na KUL (${year}).${translatedRest ? ` ${translatedRest}` : ''}`;
   }
 
-  if (/^Personal TrackMania map generator\.\s*Generates playable \.Map\.gbx files\.?$/i.test(clean)) {
-    return 'Osobisty generator map do TrackManii. Generuje grywalne pliki .Map.gbx.';
-  }
-
-  if (/^Context-Aware Music Recommendation System\s*[—–-]\s*RYM dataset,\s*Apriori algorithm,\s*weighted engine\.?$/i.test(clean)) {
-    return 'Kontekstowy system rekomendacji muzycznych — zbiór danych RYM, algorytm Apriori, silnik ważony.';
-  }
-
-  const djangoMatch = clean.match(/^Django-based music tracker web application\s*[—–-]\s*(.+)$/i);
-  if (djangoMatch) {
-    return `Aplikacja webowa do śledzenia muzyki stworzona w Django — ${djangoMatch[1].trim()}`;
-  }
-
   const goalAdventMatch = clean.match(
     /^GoalAdvent\s*(\d{4})?\s*[-–—]\s*(\d+)-day Goal Hunt checkpoint advent for ManiaPlanet 4 \(Openplanet\)(?:,\s*with\s+(.+))?$/i
   );
@@ -423,6 +404,12 @@ export async function translateReposBatchViaAi(
 
   if (candidates.length === 0) return {};
 
+  const {
+    getLocalAIBaseUrl,
+    getLocalAIKey,
+    getLocalAIModel,
+    getLocalAIProvider,
+  } = await import('./apiKeyStorage');
   const localKey = getLocalAIKey();
   const localProvider = getLocalAIProvider();
   const localModel = getLocalAIModel();

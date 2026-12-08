@@ -72,7 +72,7 @@ export default function LanguageChart({ repos, lang, selectedLang, onSelectLang 
               type="button"
               id="clear_language_chart_filter_btn"
               onClick={() => onSelectLang && onSelectLang('all')}
-              className="text-[11px] font-mono font-bold text-[var(--text)] hover:text-[#f87171] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-[#f87171]/60 px-2 py-0.5 flex items-center gap-1 cursor-pointer transition-colors"
+              className="min-h-[28px] text-[11px] font-mono font-bold text-[var(--text)] hover:text-[#f87171] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-[#f87171]/60 px-2.5 py-1 flex items-center gap-1 cursor-pointer transition-colors"
               title={lang === 'en' ? 'Clear language filter' : 'Wyczyść filtr języka'}
               aria-label={lang === 'en' ? 'Clear language filter' : 'Wyczyść filtr języka'}
             >
@@ -89,11 +89,10 @@ export default function LanguageChart({ repos, lang, selectedLang, onSelectLang 
         )}
       </div>
 
-      {/* Interactive Spectrum Bar */}
+      {/* Visual Proportional Spectrum Bar (keyboard & touch filtering uses the spacious 54px tiles below) */}
       <div
         className="w-full h-3.5 overflow-hidden flex bg-theme-bg2 mb-3 rounded-none border border-theme-border shadow-inner"
-        role="group"
-        aria-label={lang === 'en' ? 'Language breakdown filter bar' : 'Interaktywny pasek języków'}
+        aria-hidden="true"
       >
         {languageStats.map((stat) => {
           const isSelected =
@@ -105,12 +104,9 @@ export default function LanguageChart({ repos, lang, selectedLang, onSelectLang 
           const tip = `${displayName} · ${stat.percentage}% · ${stat.count} ${stat.count === 1 ? 'repo' : 'repos'}`;
 
           return (
-            <button
+            <div
               key={stat.name}
-              type="button"
               onClick={() => onSelectLang && onSelectLang(isSelected ? 'all' : stat.name)}
-              aria-pressed={isSelected}
-              aria-label={tip}
               data-tip={tip}
               title={tip}
               style={{
@@ -119,7 +115,7 @@ export default function LanguageChart({ repos, lang, selectedLang, onSelectLang 
                 flexBasis: 0,
                 backgroundColor: stat.color,
               }}
-              className={`lang-bar__seg h-full cursor-pointer transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-white ${
+              className={`lang-bar__seg h-full cursor-pointer transition-opacity ${
                 isSelected ? 'ring-1 ring-inset ring-white opacity-100' : isDimmed ? 'opacity-30 hover:opacity-75' : 'opacity-100 hover:brightness-110'
               }`}
             />
@@ -133,7 +129,7 @@ export default function LanguageChart({ repos, lang, selectedLang, onSelectLang 
           type="button"
           onClick={() => setShowMobileBreakdown((prev) => !prev)}
           aria-expanded={showMobileBreakdown}
-          className="w-full min-h-[38px] px-2.5 py-1.5 border border-theme-border bg-theme-bg2 hover:bg-theme-bg3 text-xs font-mono text-[var(--text)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          className="w-full min-h-[44px] px-3 py-2 border border-theme-border bg-theme-bg2 hover:bg-theme-bg3 text-xs font-mono text-[var(--text)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
         >
           <span>
             {showMobileBreakdown

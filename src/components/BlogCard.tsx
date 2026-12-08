@@ -84,7 +84,7 @@ const BlogCard = React.memo(function BlogCard({
                     e.stopPropagation();
                     onSelectTag?.(tag);
                   }}
-                  className={`${idx > 0 ? 'hidden sm:inline-flex' : 'inline-flex'} items-center h-[24px] gap-1 text-[11px] font-mono px-2 rounded-[6px] border transition-colors cursor-pointer min-w-0 max-w-full truncate ${
+                  className={`${idx > 0 ? 'hidden sm:inline-flex' : 'inline-flex'} items-center min-h-[26px] gap-1 text-[11px] font-mono px-2 rounded-[6px] border transition-colors cursor-pointer min-w-0 max-w-full truncate ${
                     isActive
                       ? 'bg-theme-accent/[0.14] border-theme-accent text-[var(--text)] font-semibold'
                       : 'border-theme-border bg-theme-bg2 text-[var(--text-dim)] hover:text-[var(--text)] hover:border-theme-border-strong'
@@ -129,7 +129,7 @@ const BlogCard = React.memo(function BlogCard({
                 e.stopPropagation();
                 onSelectTag?.(primaryTag);
               }}
-              className={`inline-flex items-center h-[24px] px-2 rounded-[6px] border min-w-0 max-w-full truncate transition-colors cursor-pointer ${
+              className={`inline-flex items-center min-h-[26px] px-2 rounded-[6px] border min-w-0 max-w-full truncate transition-colors cursor-pointer ${
                 normalizedActive !== '' && normalizedActive === primaryTag.toLowerCase()
                   ? 'bg-theme-accent/[0.14] border-theme-accent text-[var(--text)] font-semibold'
                   : 'bg-theme-bg2 border-theme-border text-[var(--text-dim)] hover:border-theme-border-strong hover:text-[var(--text)]'
@@ -174,7 +174,7 @@ const BlogCard = React.memo(function BlogCard({
                     e.stopPropagation();
                     onSelectTag?.(tag);
                   }}
-                  className={`inline-flex items-center h-[24px] gap-1 border px-2 rounded-[6px] text-[11px] font-medium tracking-wide transition-colors cursor-pointer min-w-0 max-w-full ${
+                  className={`inline-flex items-center min-h-[26px] gap-1 border px-2 rounded-[6px] text-[11px] font-medium tracking-wide transition-colors cursor-pointer min-w-0 max-w-full ${
                     isActive
                       ? 'border-theme-accent bg-theme-accent/[0.14] text-[var(--text)] font-semibold'
                       : 'border-theme-border bg-theme-bg2 text-[var(--text-dim)] hover:border-theme-border-strong hover:text-[var(--text)]'

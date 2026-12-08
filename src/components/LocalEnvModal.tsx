@@ -14,6 +14,7 @@ import {
   Eye,
   EyeOff,
   HardDrive,
+  Info,
   KeyRound,
   Lock,
   RefreshCw,
@@ -22,6 +23,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { InlineRichText } from './MarkdownAlertBlockquote';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import {
   AIProviderId,
@@ -117,7 +119,7 @@ export default function LocalEnvModal({
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
 
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
-  const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err' | 'info'; text: string } | null>(null);
+  const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err' | 'info'; text: string; hint?: string } | null>(null);
   const [undoState, setUndoState] = useState<{ snapshot: DeletedSnapshot; label: string } | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
   const [serverKeyInfo, setServerKeyInfo] = useState<{ gemini: boolean; claude: boolean } | null>(null);
@@ -506,7 +508,17 @@ export default function LocalEnvModal({
       });
       try {
         const res = await verifyGithubIdentity(normalized, HAS_BACKEND);
-        if (res.ok) {
+        if (res.ok && res.login && res.login.toLowerCase() !== 'tomekdot') {
+          clearStoredGithubToken();
+          setSnapshotTick((t) => t + 1);
+          setStatusMsg({
+            kind: 'err',
+            text: lang === 'en'
+              ? "Access denied. Only the portfolio owner ('tomekdot') can unlock private repositories."
+              : "Brak dostępu. Tylko właściciel portfolio ('tomekdot') może odblokować prywatne repozytoria.",
+          });
+          onConfigChanged?.({ githubTokenChanged: true });
+        } else if (res.ok) {
           setStatusMsg({
             kind: 'ok',
             text: lang === 'en'
@@ -587,6 +599,7 @@ export default function LocalEnvModal({
           (localized.valid
             ? (lang === 'en' ? 'Key verified and ready.' : 'Klucz zweryfikowany i gotowy.')
             : (lang === 'en' ? 'Could not verify key.' : 'Nie udało się zweryfikować klucza.')),
+        hint: !localized.valid ? localized.hint : undefined,
       });
     } finally {
       setIsVerifying(false);
@@ -761,7 +774,7 @@ export default function LocalEnvModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
           onClick={requestSafeClose}
-          className="ai-key-backdrop fixed inset-0 z-[1050] bg-[#050a19]/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overscroll-contain"
+          className="ai-key-backdrop fixed inset-0 z-[1050] bg-[var(--backdrop)] backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overscroll-contain"
         >
           <motion.div
             ref={modalRef}
@@ -1055,11 +1068,11 @@ export default function LocalEnvModal({
                         className="w-full h-11 sm:h-10 bg-theme-bg0 border border-theme-border focus:border-theme-accent rounded-[6px] pl-3 pr-9 text-sm sm:text-xs font-mono text-[var(--text)] appearance-none focus:outline-none cursor-pointer"
                       >
                         {modelOptions.map((m) => (
-                          <option key={m.id} value={m.id} className="bg-[#0b1220] text-white">
+                          <option key={m.id} value={m.id} className="bg-theme-bg1 text-[var(--text)]">
                             {lang === 'en' ? m.labelEn : m.labelPl}
                           </option>
                         ))}
-                        <option value={CUSTOM_MODEL_SENTINEL} className="bg-[#0b1220] text-white">
+                        <option value={CUSTOM_MODEL_SENTINEL} className="bg-theme-bg1 text-[var(--text)]">
                           {lang === 'en' ? 'Custom model ID...' : 'Własne ID modelu...'}
                         </option>
                       </select>
@@ -1129,16 +1142,29 @@ export default function LocalEnvModal({
                 {statusMsg && (
                   <div
                     role="status"
-                    className={`p-3 rounded-[8px] border font-sans text-xs flex items-start gap-2 ${
+                    className={`p-3 rounded-[8px] border font-sans text-xs flex items-start gap-2.5 ${
                       statusMsg.kind === 'ok'
                         ? 'bg-emerald-950/30 border-emerald-700/60 text-emerald-300'
                         : statusMsg.kind === 'err'
-                          ? 'bg-red-950/35 border-red-800/70 text-red-300'
+                          ? 'bg-red-950/35 border-red-800/70 text-red-200'
                           : 'bg-theme-bg2 border-theme-border-strong text-[var(--text)]'
                     }`}
                   >
-                    <CheckCircle2 size={15} className="shrink-0 mt-0.5" />
-                    <span>{statusMsg.text}</span>
+                    {statusMsg.kind === 'ok' ? (
+                      <CheckCircle2 size={15} className="shrink-0 mt-0.5 text-emerald-400" />
+                    ) : statusMsg.kind === 'err' ? (
+                      <AlertTriangle size={15} className="shrink-0 mt-0.5 text-red-400" />
+                    ) : (
+                      <Info size={15} className="shrink-0 mt-0.5 text-theme-accent" />
+                    )}
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="font-medium break-words leading-relaxed">{statusMsg.text}</div>
+                      {statusMsg.hint && (
+                        <div className="text-[11px] text-[var(--text)]/90 border-t border-white/10 pt-1.5">
+                          <InlineRichText text={statusMsg.hint} />
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 

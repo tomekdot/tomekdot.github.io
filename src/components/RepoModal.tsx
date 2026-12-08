@@ -50,6 +50,7 @@ import MarqueeText from './MarqueeText';
 import ChatPanel, { ChatPromptAction } from './ChatPanel';
 import ReadmeContentsPicker from './ReadmeContentsPicker';
 import { ChatMessageItem } from './ChatMessageView';
+import { MarkdownAlertBlockquote } from './MarkdownAlertBlockquote';
 import { safeIsoDate, formatRelativeDate, formatCompactRelativeDate, formatExactLocalDate, slugifyHeading } from '../lib/repoUtils';
 import { SavedChatSession } from '../lib/savedChatsStorage';
 import { buildGithubHeaders, clearStoredGithubToken, getStoredGithubToken } from '../lib/githubAuth';
@@ -65,14 +66,17 @@ import {
   handleClientSideAiFallback, 
   generateClientSideSummary, 
   localizeQuotaCheckStatus,
+  formatAiErrorChatMarkdown,
   streamAiChat,
   StreamAiError,
   classifyWithDecisionModel,
   DecisionRouteResult,
   TokenUsage,
+  isGeminiApiKey,
   HAS_BACKEND 
 } from '../lib/clientAi';
 import { isClaudeRequest } from '../lib/claude';
+import { fetchLiveRepoChatContext, LiveRepoChatContext } from '../lib/repoLiveContext';
 
 import AnimatedNumber from './AnimatedNumber';
 import { formatGitHubStars, pluralizePolish } from '../lib/pluralize';
@@ -197,45 +201,173 @@ interface ReadmeImageProps {
   [key: string]: any;
 }
 
-const InAnchorContext = React.createContext<boolean>(false);
+interface ReadmeRenderContextValue {
+  repo: Repository | null;
+  lang: 'en' | 'pl';
+  scrollToHeading: (id: string) => void;
+}
 
-function ReadmeImageRenderer({ src, alt, width, height, repo, lang, ...props }: ReadmeImageProps) {
+const InAnchorContext = React.createContext<boolean>(false);
+const ReadmeRenderContext = React.createContext<ReadmeRenderContextValue>({
+  repo: null,
+  lang: 'en',
+  scrollToHeading: () => {},
+});
+
+function inferSafeImageBlob(
+  bytes: Uint8Array,
+  headerContentType: string,
+  pathHint: string
+): Blob | null {
+  if (!bytes || bytes.length === 0 || bytes.length > 20 * 1024 * 1024) return null;
+  const ct = (headerContentType || '').toLowerCase().split(';')[0].trim();
+  if (ct.includes('text/html') || ct.includes('application/json') || ct.includes('javascript')) {
+    return null;
+  }
+
+  // Sniff magic bytes to ensure this is a genuine, safe image payload
+  const isPng = bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const isGif = bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38;
+  const isBmp = bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d;
+  const isIco = bytes.length >= 4 && bytes[0] === 0x00 && bytes[1] === 0x00 && (bytes[2] === 0x01 || bytes[2] === 0x02) && bytes[3] === 0x00;
+  const isWebp =
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+
+  let resolvedMime = '';
+  if (isPng) resolvedMime = 'image/png';
+  else if (isJpeg) resolvedMime = 'image/jpeg';
+  else if (isGif) resolvedMime = 'image/gif';
+  else if (isWebp) resolvedMime = 'image/webp';
+  else if (isBmp) resolvedMime = 'image/bmp';
+  else if (isIco) resolvedMime = 'image/x-icon';
+
+  const cleanExt = (pathHint.split('?')[0].split('#')[0].split('.').pop() || '').toLowerCase();
+
+  if (!resolvedMime) {
+    const headStr = new TextDecoder('utf-8', { fatal: false }).decode(bytes.slice(0, 4096)).trim();
+    const headLower = headStr.toLowerCase();
+    if (headLower.startsWith('<!doctype') || headLower.startsWith('<html')) {
+      return null;
+    }
+    const looksSvg = ct === 'image/svg+xml' || cleanExt === 'svg' || /^<\?xml[^>]*>[\s\S]*<svg[\s>]|^<svg[\s>]/i.test(headStr);
+    if (looksSvg) {
+      const fullSvg = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+      // Defense-in-depth: block SVG with active script tags or inline event handlers
+      if (/<script[\s>]|javascript:|vbscript:|\son[a-z]+\s*=/i.test(fullSvg)) {
+        return null;
+      }
+      resolvedMime = 'image/svg+xml';
+    } else if (ct.startsWith('image/') && !ct.includes('svg')) {
+      resolvedMime = ct;
+    } else if (bytes.length >= 12 && cleanExt === 'avif' && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+      resolvedMime = 'image/avif';
+    }
+  }
+
+  if (!resolvedMime) return null;
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return new Blob([copy], { type: resolvedMime });
+}
+
+const ReadmeImageRenderer = React.memo(function ReadmeImageRenderer({ src, alt, width, height, repo, lang, ...props }: ReadmeImageProps) {
   const isInAnchor = React.useContext(InAnchorContext);
   const [hasError, setHasError] = useState(false);
   const [candidateIndex, setCandidateIndex] = useState(0);
+  const [safeBlobUrl, setSafeBlobUrl] = useState<string | null>(null);
+  const [isLoadingInline, setIsLoadingInline] = useState(false);
+  const [inlineLoadNote, setInlineLoadNote] = useState<string | null>(null);
+  const activeBlobUrlRef = useRef<string | null>(null);
+  const apiAttemptedRef = useRef<boolean>(false);
+  const attemptSafeInlineLoadRef = useRef<(userTriggered?: boolean) => Promise<boolean>>(async () => false);
 
   const match = repo?.url?.match(/github\.com\/([^/]+)\/([^/]+)/);
   const owner = match ? match[1] : (repo?.forkParent ? repo.forkParent.split('/')[0] : 'tomekdot');
   const actualName = match ? match[2] : (repo?.forkParent ? repo.forkParent.split('/')[1] : repo?.name || '');
 
+  const preferredBranch = repo?.defaultBranch || (
+    ['tm-green-timer', 'pomodoro-plugin-dev', 'pursuit-maps'].includes(actualName.toLowerCase()) ? 'master' :
+    actualName.toLowerCase() === 'tomekdot' ? 'dev' : 'main'
+  );
+
+  // Extract structured GitHub target info if this image points to a repo file
+  const githubFileTarget = React.useMemo(() => {
+    if (!src) return null;
+    const trimmed = src.trim();
+    if (/^\s*(file|javascript|vbscript|data|blob):/i.test(trimmed)) return null;
+
+    const noHash = trimmed.split('#')[0];
+    const noQuery = noHash.split('?')[0];
+
+    const webMatch = noQuery.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^/]+)\/(.+)$/i);
+    if (webMatch) {
+      return {
+        owner: webMatch[1],
+        repoName: webMatch[2],
+        branch: decodeURIComponent(webMatch[3]),
+        path: decodeURIComponent(webMatch[4]).replace(/^\/+/, ''),
+      };
+    }
+
+    const rawMatch = noQuery.match(/^https?:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/i);
+    if (rawMatch) {
+      return {
+        owner: rawMatch[1],
+        repoName: rawMatch[2],
+        branch: decodeURIComponent(rawMatch[3]),
+        path: decodeURIComponent(rawMatch[4]).replace(/^\/+/, ''),
+      };
+    }
+
+    if (!/^https?:\/\//i.test(noQuery) && actualName) {
+      const cleanRel = noQuery.replace(/^\.?\/+/, '');
+      if (!cleanRel) return null;
+      return {
+        owner,
+        repoName: actualName,
+        branch: preferredBranch,
+        path: cleanRel,
+      };
+    }
+
+    return null;
+  }, [src, owner, actualName, preferredBranch]);
+
   // Calculate candidate source URLs across branches and forks
   const candidateUrls = React.useMemo(() => {
     if (!src) return [];
-    
-    // Prevent any local file:// attempts which trigger browser security errors on https://
-    if (src.startsWith('file:') || src.startsWith('file:///')) {
+    const trimmed = src.trim();
+
+    // Prevent unsafe schemes (file://, javascript:, vbscript:)
+    if (/^\s*(file|javascript|vbscript):/i.test(trimmed)) {
       return [];
     }
 
-    if (src.startsWith('data:') || src.startsWith('blob:')) {
-      return [src];
+    if (trimmed.startsWith('data:image/') || trimmed.startsWith('blob:')) {
+      return [trimmed];
+    }
+    if (trimmed.startsWith('data:')) {
+      return [];
     }
 
-    const cleanPath = src.replace(/^\.?\/+/, '');
+    const hashPart = trimmed.includes('#') ? `#${trimmed.split('#')[1]}` : '';
+    const cleanPathNoHash = trimmed.split('#')[0].split('?')[0].replace(/^\.?\/+/, '');
 
-    if (src.startsWith('http://') || src.startsWith('https://')) {
-      if (src.includes('github.com') && src.includes('/blob/')) {
-        const rawGithub = src.replace('github.com', 'raw.githubusercontent.com').replace('/blob/', '/');
-        return [rawGithub, src];
+    if (/^https?:\/\//i.test(trimmed)) {
+      const webMatch = trimmed.split('#')[0].split('?')[0].match(
+        /^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^/]+)\/(.+)$/i
+      );
+      if (webMatch) {
+        const rawGithub = `https://raw.githubusercontent.com/${webMatch[1]}/${webMatch[2]}/${webMatch[3]}/${webMatch[4]}${hashPart}`;
+        return [rawGithub];
       }
-      return [src];
+      return [trimmed];
     }
 
-    const preferredBranch = repo?.defaultBranch || (
-      ['tm-green-timer', 'pomodoro-plugin-dev', 'pursuit-maps'].includes(actualName.toLowerCase()) ? 'master' :
-      actualName.toLowerCase() === 'tomekdot' ? 'dev' : 'main'
-    );
-    const branches = preferredBranch === 'master' 
+    const branches = preferredBranch === 'master'
       ? ['master', 'main', 'dev', 'develop', 'HEAD']
       : preferredBranch === 'dev'
         ? ['dev', 'main', 'master', 'develop', 'HEAD']
@@ -243,12 +375,12 @@ function ReadmeImageRenderer({ src, alt, width, height, repo, lang, ...props }: 
 
     const list: string[] = [];
     for (const b of branches) {
-      list.push(`https://raw.githubusercontent.com/${owner}/${actualName}/${b}/${cleanPath}`);
+      list.push(`https://raw.githubusercontent.com/${owner}/${actualName}/${b}/${cleanPathNoHash}`);
     }
 
     if (owner !== 'tomekdot') {
       for (const b of branches) {
-        list.push(`https://raw.githubusercontent.com/tomekdot/${actualName}/${b}/${cleanPath}`);
+        list.push(`https://raw.githubusercontent.com/tomekdot/${actualName}/${b}/${cleanPathNoHash}`);
       }
     }
 
@@ -256,45 +388,186 @@ function ReadmeImageRenderer({ src, alt, width, height, repo, lang, ...props }: 
       const parts = repo.forkParent.split('/');
       if (parts.length === 2) {
         for (const b of branches) {
-          list.push(`https://raw.githubusercontent.com/${parts[0]}/${parts[1]}/${b}/${cleanPath}`);
+          list.push(`https://raw.githubusercontent.com/${parts[0]}/${parts[1]}/${b}/${cleanPathNoHash}`);
         }
       }
     }
 
     return list;
-  }, [src, owner, actualName, repo?.forkParent, repo?.defaultBranch]);
+  }, [src, owner, actualName, repo?.forkParent, preferredBranch]);
 
-  // Compute direct GitHub web link to view the image
+  // Direct GitHub web link to view the image
   const githubFileUrl = React.useMemo(() => {
-    if (!src || src.startsWith('file:') || src.startsWith('file:///')) return repo?.url || '#';
-    if (src.startsWith('data:') || src.startsWith('blob:')) return repo?.url || '#';
-    if (src.startsWith('http://') || src.startsWith('https://')) return src;
-    const cleanPath = src.replace(/^\.?\/+/, '');
-    const preferredBranch = repo?.defaultBranch || (
-      ['tm-green-timer', 'pomodoro-plugin-dev', 'pursuit-maps'].includes(actualName.toLowerCase()) ? 'master' :
-      actualName.toLowerCase() === 'tomekdot' ? 'dev' : 'main'
-    );
+    if (!src || /^\s*(file|javascript|vbscript|data):/i.test(src)) return repo?.url || '#';
+    if (src.startsWith('blob:')) return repo?.url || '#';
+    if (/^https?:\/\//i.test(src)) return src;
+    const cleanPath = src.split('#')[0].split('?')[0].replace(/^\.?\/+/, '');
     return `https://github.com/${owner}/${actualName}/blob/${preferredBranch}/${cleanPath}`;
-  }, [src, owner, actualName, repo?.url, repo?.defaultBranch]);
+  }, [src, owner, actualName, repo?.url, preferredBranch]);
 
-  const currentSrc = candidateUrls[candidateIndex] || src || '';
+  const setManagedBlobUrl = React.useCallback((nextUrl: string | null) => {
+    if (activeBlobUrlRef.current && activeBlobUrlRef.current !== nextUrl) {
+      URL.revokeObjectURL(activeBlobUrlRef.current);
+    }
+    activeBlobUrlRef.current = nextUrl;
+    setSafeBlobUrl(nextUrl);
+  }, []);
 
-  const handleImgError = () => {
+  // Safely fetch GitHub/CORS image as validated Blob URL (prevents unsafe HTML/JS SVG execution)
+  const attemptSafeInlineLoad = React.useCallback(async (userTriggered = false): Promise<boolean> => {
+    if (!src || /^\s*(file|javascript|vbscript):/i.test(src)) return false;
+    setIsLoadingInline(true);
+    if (userTriggered) setInlineLoadNote(null);
+
+    const token = getStoredGithubToken();
+
+    try {
+      // 1. Try GitHub Contents API if target resolves to a GitHub repo file
+      if (githubFileTarget && (token || userTriggered || !repo?.isPrivate)) {
+        const encodedPath = githubFileTarget.path
+          .split('/')
+          .map(seg => encodeURIComponent(seg))
+          .join('/');
+        const branchCandidates = Array.from(
+          new Set([githubFileTarget.branch, 'main', 'master', 'dev', ''])
+        );
+
+        for (const ref of branchCandidates) {
+          const apiUrl = `https://api.github.com/repos/${githubFileTarget.owner}/${githubFileTarget.repoName}/contents/${encodedPath}${ref ? `?ref=${encodeURIComponent(ref)}` : ''}`;
+          try {
+            const res = await fetchWithTimeout(
+              apiUrl,
+              { headers: buildGithubHeaders(token || undefined, 'application/vnd.github.raw') },
+              8000
+            );
+            if (!res.ok) continue;
+            const buf = await res.arrayBuffer();
+            const blob = inferSafeImageBlob(
+              new Uint8Array(buf),
+              res.headers.get('content-type') || '',
+              githubFileTarget.path
+            );
+            if (blob) {
+              const objUrl = URL.createObjectURL(blob);
+              setManagedBlobUrl(objUrl);
+              setHasError(false);
+              setInlineLoadNote(null);
+              return true;
+            }
+          } catch {
+            // Try next branch
+          }
+        }
+      }
+
+      // 2. If user clicked "Load on page", also test direct CORS-safe fetch on candidateUrls with validation
+      if (userTriggered && candidateUrls.length > 0) {
+        for (const cand of candidateUrls.slice(0, 4)) {
+          if (!/^https:\/\//i.test(cand)) continue;
+          try {
+            const res = await fetchWithTimeout(cand, { mode: 'cors', referrerPolicy: 'no-referrer' }, 6000);
+            if (!res.ok) continue;
+            const buf = await res.arrayBuffer();
+            const blob = inferSafeImageBlob(
+              new Uint8Array(buf),
+              res.headers.get('content-type') || '',
+              cand
+            );
+            if (blob) {
+              const objUrl = URL.createObjectURL(blob);
+              setManagedBlobUrl(objUrl);
+              setHasError(false);
+              setInlineLoadNote(null);
+              return true;
+            }
+          } catch {
+            // CORS or network error — fall through cleanly
+          }
+        }
+      }
+
+      if (userTriggered) {
+        const isPrivateMissingToken = Boolean(repo?.isPrivate && !token);
+        setInlineLoadNote(
+          isPrivateMissingToken
+            ? (lang === 'pl'
+                ? 'Prywatne repo: dodaj token GitHub w 🔑 Kluczach AI lub otwórz na GitHub.'
+                : 'Private repo: add a GitHub token in 🔑 AI Keys or open on GitHub.')
+            : (lang === 'pl'
+                ? 'Przeglądarka nie może pobrać tego zasobu bezpiecznie (CORS/sesja GitHub). Otwórz w GitHub.'
+                : 'Cannot load inline safely (blocked by host CORS or GitHub session). View on GitHub instead.')
+        );
+      }
+      return false;
+    } finally {
+      setIsLoadingInline(false);
+    }
+  }, [src, githubFileTarget, candidateUrls, repo?.isPrivate, lang, setManagedBlobUrl]);
+
+  attemptSafeInlineLoadRef.current = attemptSafeInlineLoad;
+
+  // Reset per-image state ONLY when image source or repo identity actually changes
+  useEffect(() => {
+    let cancelled = false;
+    setHasError(false);
+    setCandidateIndex(0);
+    setInlineLoadNote(null);
+    apiAttemptedRef.current = false;
+    setManagedBlobUrl(null);
+
+    if (repo?.isPrivate && githubFileTarget && getStoredGithubToken()) {
+      apiAttemptedRef.current = true;
+      attemptSafeInlineLoadRef.current(false).then((loaded) => {
+        if (!cancelled && !loaded) {
+          setHasError(true);
+        }
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [src, actualName, repo?.isPrivate, setManagedBlobUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (activeBlobUrlRef.current) {
+        URL.revokeObjectURL(activeBlobUrlRef.current);
+        activeBlobUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  const currentSrc = safeBlobUrl || candidateUrls[candidateIndex] || '';
+
+  const handleImgError = async () => {
+    if (safeBlobUrl) {
+      setManagedBlobUrl(null);
+      setHasError(true);
+      return;
+    }
     if (candidateIndex + 1 < candidateUrls.length) {
       setCandidateIndex(prev => prev + 1);
-    } else {
-      setHasError(true);
+      return;
     }
+    if (!apiAttemptedRef.current && githubFileTarget && (!repo?.isPrivate || getStoredGithubToken())) {
+      apiAttemptedRef.current = true;
+      const loaded = await attemptSafeInlineLoadRef.current(false);
+      if (loaded) return;
+    }
+    setHasError(true);
   };
 
   if (!src) return null;
 
+  const isBlockedUnsafeUrl = candidateUrls.length === 0 && !safeBlobUrl;
+
   // Render a clean fallback banner if the image cannot be loaded from remote
-  if (hasError) {
-    const cleanPath = src.replace(/^\.?\/+/, '');
+  if (hasError || isBlockedUnsafeUrl) {
+    const cleanPath = src.split('#')[0].split('?')[0].replace(/^\.?\/+/, '');
     const isBadge = src.includes('img.shields.io') || src.includes('badge') || (width && Number(width) < 100);
-    
-    if (isBadge) {
+
+    if (isBadge && !isBlockedUnsafeUrl) {
       return (
         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 bg-theme-bg2 border border-theme-border text-[11px] font-mono text-[var(--text-dim)]">
           <span>🏷️ {alt || cleanPath}</span>
@@ -302,38 +575,88 @@ function ReadmeImageRenderer({ src, alt, width, height, repo, lang, ...props }: 
       );
     }
 
+    const canTryInlineLoad = !isBlockedUnsafeUrl && (/^https:\/\//i.test(currentSrc || githubFileUrl) || Boolean(githubFileTarget));
+
+    const handleTryLoadClick = (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      apiAttemptedRef.current = true;
+      attemptSafeInlineLoad(true);
+    };
+
     if (isInAnchor) {
       return (
-        <span className="my-2 p-2 border border-dashed border-theme-border bg-theme-bg0/80 inline-flex items-center gap-2 text-xs font-mono text-[var(--text-dim)]">
-          <span>📸 {alt || cleanPath}</span>
+        <span className="my-2 p-2.5 border border-dashed border-theme-border bg-theme-bg0/80 rounded-[6px] inline-flex flex-wrap items-center gap-2 text-xs font-mono text-[var(--text-dim)] max-w-full">
+          <Camera size={14} className="text-theme-accent shrink-0" />
+          <span className="truncate max-w-[260px] text-[var(--text)]">{alt || cleanPath}</span>
+          {canTryInlineLoad && (
+            <button
+              type="button"
+              disabled={isLoadingInline}
+              onClick={handleTryLoadClick}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-theme-border bg-theme-bg2 hover:border-theme-accent text-[var(--text)] text-[11px] cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw size={11} className={isLoadingInline ? 'animate-spin' : ''} />
+              <span>{lang === 'pl' ? 'Załaduj' : 'Load'}</span>
+            </button>
+          )}
+          <span className="inline-flex items-center gap-1 text-theme-accent text-[11px]">
+            <span>{lang === 'pl' ? 'Zobacz na GitHub' : 'View on GitHub'}</span>
+            <ExternalLink size={11} />
+          </span>
         </span>
       );
     }
 
     return (
-      <span className="my-3 p-3.5 border border-dashed border-theme-border bg-theme-bg0/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs font-mono w-full">
-        <span className="flex items-center gap-2.5 min-w-0">
-          <span className="p-2 bg-theme-bg2 border border-theme-border text-theme-accent shrink-0 flex items-center justify-center">
-            <Camera size={16} />
+      <span className="my-3 p-3.5 border border-dashed border-theme-border bg-theme-bg0/80 rounded-[8px] flex flex-col gap-2.5 text-xs font-mono w-full">
+        <span className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <span className="flex items-center gap-2.5 min-w-0">
+            <span className="p-2 bg-theme-bg2 border border-theme-border rounded-[6px] text-theme-accent shrink-0 flex items-center justify-center">
+              <Camera size={16} />
+            </span>
+            <span className="min-w-0 flex flex-col gap-0.5">
+              <span className="text-[var(--text)] font-bold flex items-center gap-1.5 truncate">
+                <span>{alt || (lang === 'pl' ? 'Grafika z repozytorium' : 'Repository Image')}</span>
+              </span>
+              <span className="sr-only"> — </span>
+              <span className="text-[11px] text-[var(--text-dim)] truncate font-mono block">
+                {cleanPath}
+              </span>
+            </span>
           </span>
-          <span className="truncate block">
-            <span className="text-[var(--text)] font-bold flex items-center gap-1.5">
-              <span>📸 {alt || (lang === 'pl' ? 'Zrzut ekranu / Grafika z repozytorium' : 'Repository Screenshot / Image')}</span>
-            </span>
-            <span className="text-[11px] text-[var(--text-dim)] truncate font-mono block">
-              {cleanPath}
-            </span>
+          <span className="flex flex-wrap items-center gap-2 shrink-0">
+            {canTryInlineLoad && (
+              <button
+                type="button"
+                disabled={isLoadingInline}
+                onClick={handleTryLoadClick}
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[5px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text)] text-[11px] font-mono transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                <RefreshCw size={12} className={isLoadingInline ? 'animate-spin' : ''} />
+                <span>
+                  {isLoadingInline
+                    ? (lang === 'pl' ? 'Ładowanie...' : 'Loading...')
+                    : (lang === 'pl' ? 'Załaduj na stronie' : 'Load on page')}
+                </span>
+              </button>
+            )}
+            <a
+              href={githubFileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[5px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-theme-accent text-[11px] font-mono transition-colors shrink-0 whitespace-nowrap"
+            >
+              <span>{lang === 'pl' ? 'Otwórz w GitHub' : 'View on GitHub'}</span>
+              <ExternalLink size={12} />
+            </a>
           </span>
         </span>
-        <a
-          href={githubFileUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-theme-accent text-[11px] font-mono transition-colors shrink-0 whitespace-nowrap"
-        >
-          <span>{lang === 'pl' ? 'Otwórz grafikę w GitHub' : 'View on GitHub'}</span>
-          <ExternalLink size={12} />
-        </a>
+        {inlineLoadNote && (
+          <span className="text-[11px] font-sans text-[var(--text-dim)] border-t border-theme-border/60 pt-2">
+            {inlineLoadNote}
+          </span>
+        )}
       </span>
     );
   }
@@ -351,7 +674,7 @@ function ReadmeImageRenderer({ src, alt, width, height, repo, lang, ...props }: 
       alt={alt || ''}
       width={width}
       height={height}
-      loading="lazy"
+      decoding="async"
       referrerPolicy="no-referrer"
       className={
         isBadgeOrIcon
@@ -372,15 +695,15 @@ function ReadmeImageRenderer({ src, alt, width, height, repo, lang, ...props }: 
           href={githubFileUrl} 
           target="_blank" 
           rel="noopener noreferrer"
-          title={lang === 'pl' ? 'Kliknij, aby otworzyć w GitHub' : 'Click to open in GitHub'}
-          className="group inline-block relative cursor-pointer"
+          title={lang === 'pl' ? 'Kliknij, aby otworzyć w GitHub' : 'View on GitHub'}
+          className="group inline-block max-w-full relative cursor-pointer"
         >
           {imgElement}
         </a>
       )}
     </span>
   );
-}
+});
 
 interface ReadmeCodeBlockProps {
   children: any;
@@ -518,8 +841,8 @@ function ReadmeCodeBlock({ children, lang }: ReadmeCodeBlockProps) {
       </div>
 
       <InPreContext.Provider value={true}>
-        <pre className={isWrapped ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'}>
-          <code translate="no" className="notranslate">
+        <pre className={isWrapped ? 'is-wrapped whitespace-pre-wrap break-words' : 'whitespace-pre'}>
+          <code translate="no" className="notranslate [white-space:inherit]">
             {renderTwoToneCode(rawCode)}
           </code>
         </pre>
@@ -756,6 +1079,276 @@ function sanitizeReadmeMarkdown(raw: string | null): string {
   return cleaned.trim();
 }
 
+function extractHeadingsFromMarkdown(markdown: string, candidateTitles: string[]): ReadmeHeadingItem[] {
+  if (!markdown) return [];
+  const normalizeAlnum = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const extractWords = (s: string) =>
+    s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const trimmedTargets = candidateTitles.map(t => t.trim().toLowerCase()).filter(Boolean);
+  const alnumTargets = candidateTitles.map(normalizeAlnum).filter(Boolean);
+  const wordTargets = candidateTitles.map(extractWords).filter(w => w.length > 0);
+  const DESCRIPTOR_WORDS = new Set([
+    'pipeline', 'plugin', 'app', 'cli', 'docs', 'documentation', 'readme',
+    'guide', 'overview', 'tool', 'tools', 'server', 'api', 'tracker',
+    'bot', 'service', 'client', 'dashboard', 'project', 'dev', 'module'
+  ]);
+
+  const slugCounts = new Map<string, number>();
+  const items: ReadmeHeadingItem[] = [];
+  let inCodeFence = false;
+  let sawFirstHeading = false;
+
+  const stripInlineMd = (raw: string) =>
+    raw
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/`([^`]*)`/g, '$1')
+      .replace(/<[^>]+>/g, '')
+      .replace(/[*_~]+/g, '')
+      .replace(/\s+#+\s*$/, '')
+      .trim();
+
+  for (const line of markdown.split('\n')) {
+    const trimmed = line.trim();
+    if (/^(?:```|~~~)/.test(trimmed)) {
+      inCodeFence = !inCodeFence;
+      continue;
+    }
+    if (inCodeFence) continue;
+
+    let level: number | null = null;
+    let text = '';
+
+    const mdMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
+    if (mdMatch) {
+      level = mdMatch[1].length;
+      text = stripInlineMd(mdMatch[2]);
+    } else {
+      const htmlMatch = trimmed.match(/^<h([1-6])(?:\s+[^>]*)?>([\s\S]*?)<\/h\1>/i);
+      if (htmlMatch) {
+        level = parseInt(htmlMatch[1], 10);
+        text = stripInlineMd(htmlMatch[2]);
+      }
+    }
+
+    if (!level || !text) continue;
+
+    if (!sawFirstHeading) {
+      sawFirstHeading = true;
+      if (level === 1) {
+        const lower = text.toLowerCase();
+        const alnum = normalizeAlnum(text);
+        const h1Words = extractWords(text);
+        const startsWithRepoWords = wordTargets.some((tw) => {
+          if (tw.length >= 2 && h1Words.length >= tw.length && h1Words.length <= tw.length + 2) {
+            const prefixMatch = tw.every((word, idx) => h1Words[idx] === word);
+            if (prefixMatch) {
+              const extra = h1Words.slice(tw.length);
+              return extra.length === 0 || extra.every(w => DESCRIPTOR_WORDS.has(w)) || extra.length === 1;
+            }
+          }
+          if (tw.length === 1 && tw[0].length >= 5 && h1Words.length <= 2 && h1Words[0] === tw[0]) {
+            return h1Words.length === 1 || DESCRIPTOR_WORDS.has(h1Words[1]);
+          }
+          return false;
+        });
+        if (
+          trimmedTargets.includes(lower) ||
+          (alnum.length > 0 && alnumTargets.includes(alnum)) ||
+          startsWithRepoWords
+        ) {
+          continue;
+        }
+      }
+    }
+
+    const base = slugifyHeading(text);
+    const count = slugCounts.get(base) || 0;
+    slugCounts.set(base, count + 1);
+    const uniqueId = count === 0 ? base : `${base}-${count + 1}`;
+
+    if (level === 2 || level === 3) {
+      items.push({ id: uniqueId, text, level });
+    }
+  }
+
+  return items;
+}
+
+const README_REMARK_PLUGINS = [remarkGfm];
+
+const ReadmeHeadingH1 = ({ id, align, children }: any) => {
+  const { lang } = React.useContext(ReadmeRenderContext);
+  return <ReadmeHeading as="h1" id={id} align={align} lang={lang}>{children}</ReadmeHeading>;
+};
+const ReadmeHeadingH2 = ({ id, align, children }: any) => {
+  const { lang, scrollToHeading } = React.useContext(ReadmeRenderContext);
+  return <ReadmeHeading as="h2" id={id} align={align} lang={lang} showAnchor onJumpToHeading={scrollToHeading}>{children}</ReadmeHeading>;
+};
+const ReadmeHeadingH3 = ({ id, align, children }: any) => {
+  const { lang, scrollToHeading } = React.useContext(ReadmeRenderContext);
+  return <ReadmeHeading as="h3" id={id} align={align} lang={lang} showAnchor onJumpToHeading={scrollToHeading}>{children}</ReadmeHeading>;
+};
+const ReadmeHeadingH4 = ({ id, align, children }: any) => {
+  const { lang } = React.useContext(ReadmeRenderContext);
+  return <ReadmeHeading as="h4" id={id} align={align} lang={lang}>{children}</ReadmeHeading>;
+};
+const ReadmeHeadingH5 = ({ id, align, children }: any) => {
+  const { lang } = React.useContext(ReadmeRenderContext);
+  return <ReadmeHeading as="h5" id={id} align={align} lang={lang}>{children}</ReadmeHeading>;
+};
+const ReadmeHeadingH6 = ({ id, align, children }: any) => {
+  const { lang } = React.useContext(ReadmeRenderContext);
+  return <ReadmeHeading as="h6" id={id} align={align} lang={lang}>{children}</ReadmeHeading>;
+};
+const ReadmeParagraph = ({ children, className, align }: any) => {
+  const alignClass = align === 'center' ? 'text-center' : align === 'right' ? 'text-right' : '';
+  return (
+    <div className={`mb-3.5 ${alignClass} ${className || ''}`}>
+      {children}
+    </div>
+  );
+};
+const ReadmeDiv = ({ children, className, align }: any) => {
+  const alignClass = align === 'center' ? 'text-center my-2' : align === 'right' ? 'text-right my-2' : '';
+  return (
+    <div className={`break-words ${alignClass} ${className || ''}`}>
+      {children}
+    </div>
+  );
+};
+const ReadmePre = ({ children }: any) => {
+  const { lang } = React.useContext(ReadmeRenderContext);
+  return <ReadmeCodeBlock lang={lang}>{children}</ReadmeCodeBlock>;
+};
+const ReadmeCode = ({ children, className }: any) => {
+  const isInPre = React.useContext(InPreContext);
+  if (isInPre || (className && className.includes('language-'))) {
+    return (
+      <code translate="no" className="notranslate font-mono block">
+        {children}
+      </code>
+    );
+  }
+  return (
+    <code translate="no" className="notranslate">
+      {children}
+    </code>
+  );
+};
+const ReadmeAnchor = ({ href, children }: any) => {
+  const { repo, scrollToHeading } = React.useContext(ReadmeRenderContext);
+  let resolvedHref = href;
+  const isHashLink = Boolean(resolvedHref && resolvedHref.startsWith('#'));
+
+  if (!isHashLink) {
+    if (resolvedHref && (resolvedHref.startsWith('file:') || resolvedHref.startsWith('file:///'))) {
+      resolvedHref = repo?.url || '#';
+    } else if (resolvedHref && !resolvedHref.startsWith('http') && !resolvedHref.startsWith('mailto:')) {
+      const cleanHref = resolvedHref.replace(/^\.?\/+/, '');
+      const match = repo?.url?.match(/github\.com\/([^/]+)\/([^/]+)/);
+      const owner = match ? match[1] : (repo?.forkParent ? repo.forkParent.split('/')[0] : 'tomekdot');
+      const actualName = match ? match[2] : (repo?.forkParent ? repo.forkParent.split('/')[1] : repo?.name);
+      const preferredBranch = repo?.defaultBranch || (
+        ['tm-green-timer', 'pomodoro-plugin-dev', 'pursuit-maps'].includes((actualName || '').toLowerCase()) ? 'master' :
+        (actualName || '').toLowerCase() === 'tomekdot' ? 'dev' : 'main'
+      );
+      resolvedHref = `https://github.com/${owner}/${actualName}/blob/${preferredBranch}/${cleanHref}`;
+    }
+  }
+
+  if (isHashLink && resolvedHref) {
+    const targetId = resolvedHref.slice(1);
+    return (
+      <a
+        href={resolvedHref}
+        onClick={(e) => {
+          e.preventDefault();
+          scrollToHeading(targetId);
+        }}
+      >
+        {children}
+      </a>
+    );
+  }
+
+  const containsImage = hasImageDescendant(children);
+  return (
+    <InAnchorContext.Provider value={true}>
+      <a
+        href={resolvedHref || '#'}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {children}
+        {!containsImage && (
+          <ArrowUpRight
+            size={13}
+            aria-hidden="true"
+            className="inline-block ml-0.5 align-text-bottom shrink-0"
+          />
+        )}
+      </a>
+    </InAnchorContext.Provider>
+  );
+};
+const ReadmeImg = ({ src, alt, width, height, ...props }: any) => {
+  const { repo, lang } = React.useContext(ReadmeRenderContext);
+  return (
+    <ReadmeImageRenderer
+      src={src}
+      alt={alt}
+      width={width}
+      height={height}
+      repo={repo}
+      lang={lang}
+      {...props}
+    />
+  );
+};
+const ReadmeBlockquote = ({ children }: any) => {
+  const { lang } = React.useContext(ReadmeRenderContext);
+  return <MarkdownAlertBlockquote lang={lang}>{children}</MarkdownAlertBlockquote>;
+};
+
+const README_MARKDOWN_COMPONENTS: any = {
+  h1: ReadmeHeadingH1,
+  h2: ReadmeHeadingH2,
+  h3: ReadmeHeadingH3,
+  h4: ReadmeHeadingH4,
+  h5: ReadmeHeadingH5,
+  h6: ReadmeHeadingH6,
+  hr: () => <hr />,
+  p: ReadmeParagraph,
+  div: ReadmeDiv,
+  b: ({ children }: any) => <strong className="font-semibold text-[var(--text)]">{children}</strong>,
+  strong: ({ children }: any) => <strong className="font-semibold text-[var(--text)]">{children}</strong>,
+  em: ({ children }: any) => <em className="italic text-[var(--text)]">{children}</em>,
+  i: ({ children }: any) => <i className="italic text-[var(--text)]">{children}</i>,
+  pre: ReadmePre,
+  code: ReadmeCode,
+  li: ({ children }: any) => <li>{children}</li>,
+  ul: ({ children }: any) => <ul>{children}</ul>,
+  ol: ({ children }: any) => <ol>{children}</ol>,
+  a: ReadmeAnchor,
+  img: ReadmeImg,
+  blockquote: ReadmeBlockquote,
+  table: ({ children }: any) => (
+    <div className="overflow-x-auto my-4 w-full max-w-full min-w-0 rounded-[8px] border border-theme-border bg-theme-bg0/60 modal-scrollbar">
+      <table className="w-full text-left border-collapse text-[13.5px] font-sans">
+        {children}
+      </table>
+    </div>
+  ),
+  thead: ({ children }: any) => <thead className="bg-theme-bg2 border-b border-theme-border text-[var(--text)] font-mono uppercase text-[11px]">{children}</thead>,
+  tbody: ({ children }: any) => <tbody className="divide-y divide-theme-border/60">{children}</tbody>,
+  tr: ({ children }: any) => <tr className="hover:bg-theme-bg2/60 transition-colors">{children}</tr>,
+  th: ({ children }: any) => <th className="px-3.5 py-2.5 font-semibold font-mono border-r border-theme-border/60 last:border-0">{children}</th>,
+  td: ({ children }: any) => <td className="px-3.5 py-2.5 border-r border-theme-border/60 last:border-0 text-[var(--text)] leading-relaxed break-words">{children}</td>,
+  details: ({ children }: any) => <details className="my-3 border border-theme-border bg-theme-bg2/40 p-3 rounded-[8px] open:bg-theme-bg2/70 min-w-0 max-w-full overflow-hidden">{children}</details>,
+  summary: ({ children }: any) => <summary className="cursor-pointer font-mono font-semibold text-theme-accent hover:text-[var(--text)] mb-2 select-none break-words">{children}</summary>,
+};
+
 export default function RepoModal({ 
   repo: inputRepo, 
   onClose, 
@@ -841,25 +1434,55 @@ export default function RepoModal({
   const [showBottomFade, setShowBottomFade] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const chatAbortControllerRef = useRef<AbortController | null>(null);
+  const lastHeaderToggleAtRef = useRef<number>(0);
+  const scrollFadeRafRef = useRef<number | null>(null);
 
   const updateHeaderCollapseFromScroll = React.useCallback((top: number) => {
-    setIsHeaderCollapsed((prev) => (top > 28 ? true : top <= 8 ? false : prev));
+    if (typeof window !== 'undefined' && window.matchMedia?.('(max-height: 520px)').matches) {
+      setIsHeaderCollapsed((prev) => (prev ? false : prev));
+      return;
+    }
+    const el = modalBodyRef.current;
+    if (el && el.scrollHeight - el.clientHeight < 140) {
+      return;
+    }
+    setIsHeaderCollapsed((prev) => {
+      const next = top > 48 ? true : top <= 8 ? false : prev;
+      if (next === prev) return prev;
+      const now = performance.now();
+      if (now - lastHeaderToggleAtRef.current < 220) {
+        return prev;
+      }
+      lastHeaderToggleAtRef.current = now;
+      return next;
+    });
   }, []);
 
   const syncScrollFades = React.useCallback(() => {
     const el = modalBodyRef.current;
     if (!el || activeTab === 'ai') {
-      setShowTopFade(false);
-      setShowBottomFade(false);
-      setShowBackToTop(false);
+      setShowTopFade((prev) => (prev ? false : prev));
+      setShowBottomFade((prev) => (prev ? false : prev));
+      setShowBackToTop((prev) => (prev ? false : prev));
       return;
     }
     const isScrollable = el.scrollHeight > el.clientHeight + 12;
     const remaining = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setShowTopFade(isScrollable && el.scrollTop > 4);
-    setShowBottomFade(isScrollable && remaining > 10);
-    setShowBackToTop(activeTab === 'code' && el.scrollTop >= 400);
+    const nextTop = isScrollable && el.scrollTop > 4;
+    const nextBottom = isScrollable && remaining > 10;
+    const nextBackToTop = activeTab === 'code' && el.scrollTop >= 400;
+    setShowTopFade((prev) => (prev === nextTop ? prev : nextTop));
+    setShowBottomFade((prev) => (prev === nextBottom ? prev : nextBottom));
+    setShowBackToTop((prev) => (prev === nextBackToTop ? prev : nextBackToTop));
   }, [activeTab]);
+
+  const scheduleSyncScrollFades = React.useCallback(() => {
+    if (scrollFadeRafRef.current !== null) return;
+    scrollFadeRafRef.current = window.requestAnimationFrame(() => {
+      scrollFadeRafRef.current = null;
+      syncScrollFades();
+    });
+  }, [syncScrollFades]);
 
   useEffect(() => {
     const el = modalBodyRef.current;
@@ -871,16 +1494,20 @@ export default function RepoModal({
     const rafId = window.requestAnimationFrame(syncScrollFades);
     let ro: ResizeObserver | undefined;
     if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(syncScrollFades);
+      ro = new ResizeObserver(scheduleSyncScrollFades);
       ro.observe(el);
     }
-    window.addEventListener('resize', syncScrollFades);
+    window.addEventListener('resize', scheduleSyncScrollFades);
     return () => {
       window.cancelAnimationFrame(rafId);
+      if (scrollFadeRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollFadeRafRef.current);
+        scrollFadeRafRef.current = null;
+      }
       ro?.disconnect();
-      window.removeEventListener('resize', syncScrollFades);
+      window.removeEventListener('resize', scheduleSyncScrollFades);
     };
-  }, [isOpen, isMinimized, activeTab, repo?.name, isLoadingReadme, readmeContent, syncScrollFades]);
+  }, [isOpen, isMinimized, activeTab, repo?.name, isLoadingReadme, readmeContent, syncScrollFades, scheduleSyncScrollFades]);
 
   // Stop Chat AI Generation
   const handleStopChatAi = () => {
@@ -911,6 +1538,13 @@ export default function RepoModal({
   const rehypeReadmePlugin = React.useMemo(() => {
     return createReadmeRehypePlugin([repo?.name || '', currentRepoName]);
   }, [repo?.name, currentRepoName]);
+
+  const rehypeReadmePlugins = React.useMemo(() => [rehypeRaw, rehypeReadmePlugin], [rehypeReadmePlugin]);
+
+  const preParsedReadmeHeadings = React.useMemo(() => {
+    if (!sanitizedReadme) return [];
+    return extractHeadingsFromMarkdown(sanitizedReadme, [repo?.name || '', currentRepoName]);
+  }, [sanitizedReadme, repo?.name, currentRepoName]);
 
   const computedRawReadmeUrl = React.useMemo(() => {
     if (rawReadmeUrl) return rawReadmeUrl;
@@ -974,11 +1608,16 @@ export default function RepoModal({
     setActiveHeadingId(id);
   }, [scrollToReadmeTop]);
 
-  // Extract rendered h2/h3 headings for sticky TOC & mobile dropdown
+  const readmeRenderContextValue = React.useMemo(
+    () => ({ repo, lang, scrollToHeading }),
+    [repo, lang, scrollToHeading]
+  );
+
+  // Sync rendered h2/h3 headings without triggering post-paint TOC column jumps
   React.useLayoutEffect(() => {
     if (!isOpen || isMinimized || activeTab !== 'code' || !sanitizedReadme || !readmeBodyRef.current) {
-      setReadmeHeadings([]);
-      setActiveHeadingId('__intro__');
+      setReadmeHeadings((prev) => (prev.length === 0 ? prev : []));
+      setActiveHeadingId((prev) => (prev === '__intro__' ? prev : '__intro__'));
       programmaticScrollLockRef.current = null;
       return;
     }
@@ -992,15 +1631,28 @@ export default function RepoModal({
         items.push({ id, text, level });
       }
     });
-    setReadmeHeadings(items);
+    setReadmeHeadings((prev) => {
+      if (
+        prev.length === items.length &&
+        prev.every((p, idx) => p.id === items[idx].id && p.text === items[idx].text && p.level === items[idx].level)
+      ) {
+        return prev;
+      }
+      return items;
+    });
     setActiveHeadingId('__intro__');
     programmaticScrollLockRef.current = null;
   }, [isOpen, isMinimized, activeTab, sanitizedReadme, repo?.name]);
 
+  const resolvedReadmeHeadings = React.useMemo(
+    () => (readmeHeadings.length > 0 ? readmeHeadings : preParsedReadmeHeadings),
+    [readmeHeadings, preParsedReadmeHeadings],
+  );
+
   // Deterministic viewport-position scroll-spy for README TOC (tracks top visible section reliably)
   const syncActiveHeading = React.useCallback(() => {
     const container = modalBodyRef.current;
-    if (!container || activeTab !== 'code' || readmeHeadings.length === 0) return;
+    if (!container || activeTab !== 'code' || resolvedReadmeHeadings.length === 0) return;
 
     const lock = programmaticScrollLockRef.current;
     if (lock && performance.now() < lock.until) {
@@ -1021,7 +1673,7 @@ export default function RepoModal({
     const containerRect = container.getBoundingClientRect();
     const anchorOffset = Math.min(84, Math.max(48, Math.round(container.clientHeight * 0.14)));
 
-    const firstEl = document.getElementById(readmeHeadings[0].id);
+    const firstEl = document.getElementById(resolvedReadmeHeadings[0].id);
     if (container.scrollTop <= 16 && firstEl) {
       const firstTop = firstEl.getBoundingClientRect().top - containerRect.top;
       if (firstTop > anchorOffset) {
@@ -1031,12 +1683,12 @@ export default function RepoModal({
     }
 
     let matchedId = '__intro__';
-    for (let i = 0; i < readmeHeadings.length; i++) {
-      const el = document.getElementById(readmeHeadings[i].id);
+    for (let i = 0; i < resolvedReadmeHeadings.length; i++) {
+      const el = document.getElementById(resolvedReadmeHeadings[i].id);
       if (!el) continue;
       const topRel = el.getBoundingClientRect().top - containerRect.top;
       if (topRel <= anchorOffset) {
-        matchedId = readmeHeadings[i].id;
+        matchedId = resolvedReadmeHeadings[i].id;
       } else {
         break;
       }
@@ -1044,7 +1696,7 @@ export default function RepoModal({
 
     const remaining = container.scrollHeight - container.scrollTop - container.clientHeight;
     if (remaining <= 4 && container.scrollTop > 0) {
-      const lastId = readmeHeadings[readmeHeadings.length - 1].id;
+      const lastId = resolvedReadmeHeadings[resolvedReadmeHeadings.length - 1].id;
       const lastEl = document.getElementById(lastId);
       if (lastEl && lastEl.getBoundingClientRect().top - containerRect.top < container.clientHeight - 24) {
         matchedId = lastId;
@@ -1052,7 +1704,7 @@ export default function RepoModal({
     }
 
     setActiveHeadingId((prev) => (prev === matchedId ? prev : matchedId));
-  }, [activeTab, readmeHeadings]);
+  }, [activeTab, resolvedReadmeHeadings]);
 
   const scheduleSyncActiveHeading = React.useCallback(() => {
     if (scrollSpyRafRef.current !== null) return;
@@ -1064,7 +1716,7 @@ export default function RepoModal({
 
   useEffect(() => {
     const container = modalBodyRef.current;
-    if (!isOpen || isMinimized || activeTab !== 'code' || !container || readmeHeadings.length === 0) return;
+    if (!isOpen || isMinimized || activeTab !== 'code' || !container || resolvedReadmeHeadings.length === 0) return;
 
     const rafId = window.requestAnimationFrame(syncActiveHeading);
     let ro: ResizeObserver | undefined;
@@ -1090,7 +1742,7 @@ export default function RepoModal({
       container.removeEventListener('touchstart', cancelLockOnUserScroll);
       window.removeEventListener('resize', scheduleSyncActiveHeading);
     };
-  }, [isOpen, isMinimized, activeTab, readmeHeadings, syncActiveHeading, scheduleSyncActiveHeading]);
+  }, [isOpen, isMinimized, activeTab, resolvedReadmeHeadings, syncActiveHeading, scheduleSyncActiveHeading]);
 
   // Keep active desktop TOC link visible inside TOC nav container ONLY (never scrolls modalBodyRef)
   useEffect(() => {
@@ -1347,9 +1999,17 @@ export default function RepoModal({
           {
             id: `err_sum_${Date.now()}`,
             role: 'assistant',
-            text: `⚠️ **${lang === 'en' ? 'API Key Error' : 'Błąd Klucza API'} (${response.status}):** ${data.error || 'Invalid key'}\n\n${data.hint ? `💡 *${data.hint}*` : ''}`,
+            text: formatAiErrorChatMarkdown(
+              {
+                code: response.status,
+                message: data.error || (lang === 'en' ? 'Invalid API key or permissions.' : 'Nieprawidłowy klucz API lub brak uprawnień.'),
+                hint: data.hint,
+                apiDisabled: Boolean(data.apiDisabled),
+              },
+              lang
+            ),
             time: replyTime,
-            provider: `${isClaudeSummary ? 'CLAUDE' : 'GEMINI'} ERROR (${response.status})`,
+            provider: `${isClaudeSummary ? 'CLAUDE' : 'GEMINI'} ${data.apiDisabled ? 'API DISABLED' : 'ERROR'} (${response.status})`,
           },
         ]);
       } else {
@@ -1406,6 +2066,19 @@ export default function RepoModal({
     const controller = new AbortController();
     chatAbortControllerRef.current = controller;
 
+    // Fetch live GitHub file tree + relevant source/doc files (DOCS.md, .as, etc.) with 10m cache
+    const liveContext: LiveRepoChatContext | null = await fetchLiveRepoChatContext({
+      repo,
+      query: textToSend,
+      signal: controller.signal,
+    }).catch(() => null);
+
+    if (controller.signal.aborted) {
+      chatAbortControllerRef.current = null;
+      setIsChatLoading(false);
+      return;
+    }
+
     const runChatFallback = async () => {
       try {
         const fallback = await handleClientSideAiFallback({
@@ -1415,18 +2088,31 @@ export default function RepoModal({
           repoDesc: repo.desc || repo.descPl,
           repoLang: repo.lang,
           readme: sanitizedReadme || repo.readme || '',
+          liveContextBlock: liveContext?.contextBlock,
+          liveSourceLabels: liveContext?.sourceLabels,
+          enableSearch: true,
           category: repo.cat?.join(', '),
           lang,
           signal: controller.signal
         });
         refreshTokensUsed();
         const replyTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const unlinkedGrounding = (fallback.groundingSources || []).filter(
+          (g) => g.uri && !fallback.reply.includes(g.uri)
+        );
+        const renderedFallbackReply =
+          unlinkedGrounding.length > 0
+            ? `${fallback.reply}\n\n---\n**${lang === 'en' ? '🌐 Web Sources:' : '🌐 Źródła z sieci:'}** ${unlinkedGrounding
+                .slice(0, 4)
+                .map((g) => `[${g.title}](${g.uri})`)
+                .join(' • ')}`
+            : fallback.reply;
         setChatMessages(prev => [
           ...prev,
           { 
             id: `asst_${Date.now()}`,
             role: 'assistant', 
-            text: fallback.reply, 
+            text: renderedFallbackReply, 
             time: replyTime,
             provider: fallback.provider,
             sourcesUsed: fallback.sourcesUsed,
@@ -1453,9 +2139,14 @@ export default function RepoModal({
 
     const isClaudeActive = isClaudeRequest(activeProvider, activeKey, activeModelToUse);
     const hasMatchingServerKey = isClaudeActive ? serverHasAnthropicKey : serverHasKey;
+    const canStreamDirectBrowser =
+      !HAS_BACKEND &&
+      Boolean(activeKey) &&
+      activeKey !== 'local' &&
+      (isClaudeActive || isGeminiApiKey(activeKey, activeProvider));
 
     // Enforce token quota limit and clean keyless offline fallback before sending online request
-    if (!HAS_BACKEND || isSessionQuotaExhausted() || (!isLocalEngine && !activeKey && !hasMatchingServerKey)) {
+    if ((!HAS_BACKEND && !canStreamDirectBrowser) || isSessionQuotaExhausted() || (!isLocalEngine && !activeKey && !hasMatchingServerKey)) {
       await runChatFallback();
       chatAbortControllerRef.current = null;
       setIsChatLoading(false);
@@ -1465,6 +2156,7 @@ export default function RepoModal({
     const streamMsgId = `stream_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     let decisionRoute: DecisionRouteResult | null = null;
     const canTryDecisionPreRoute =
+      HAS_BACKEND &&
       activeProvider === 'gemini' &&
       !isClaudeActive &&
       !isLocalEngine &&
@@ -1493,10 +2185,23 @@ export default function RepoModal({
           .catch(() => null)
       : Promise.resolve(null);
 
+    const hasLiveRepoFiles = Boolean(liveContext?.contextBlock);
+    const hasLiveWebSearch = !isClaudeActive && !isLocalEngine;
+
     const systemInstruction = `You are tomekdot AI Assistant on Tomasz Kaczak's (@tomekdot) GitHub Portfolio.
 Repository: "${repo.name}" (${repo.lang || 'Code'}, category: ${repo.cat?.join(', ') || 'Software'}).
+GitHub URL: ${repo.url}
 Description: ${repo.desc || repo.descPl || 'Software engineering repository.'}
 ${sanitizedReadme ? `\nREADME.md context:\n${sanitizedReadme.slice(0, 6000)}` : ''}
+${liveContext?.contextBlock ? `\n${liveContext.contextBlock.slice(0, 12000)}` : ''}
+
+Live API Capabilities Active in This Session:
+${hasLiveRepoFiles
+  ? `- Live GitHub Repository API IS CONNECTED: You have the real repository file tree and pre-fetched source/doc files from GitHub shown above. Analyze them directly and NEVER claim you cannot access GitHub files or ask the user to paste files that are already shown (only mention if a specific requested file could not be fetched).`
+  : `- Repository metadata and README.md context are provided above.`}
+${hasLiveWebSearch
+  ? `- Live Google Search Grounding (googleSearch) IS ENABLED: Use real-time web search results whenever current online docs, GitHub issues, or Openplanet plugin details are needed.`
+  : ''}
 
 Instructions:
 - Reply naturally, accurately, and concisely in ${lang === 'en' ? 'English' : 'Polish'} using clean Markdown.
@@ -1529,6 +2234,7 @@ Instructions:
         apiKey: activeKey,
         baseUrl: activeBaseUrl,
         maxOutputTokens,
+        enableSearch: true,
         siteLang: lang,
         signal: controller.signal,
         timeoutMs: 22000,
@@ -1631,14 +2337,35 @@ Instructions:
       const isAnthropicFinal = streamResult.providerId === 'claude' || isClaudeActive;
       const fallbackProvLabel = isAnthropicFinal ? 'ANTHROPIC CLAUDE' : 'GOOGLE GEMINI';
 
-      const finalSources = [
+      const searchBadges = (streamResult.groundingSources || []).map((g) => {
+        try {
+          return `🌐 ${new URL(g.uri).hostname.replace(/^www\./, '')}`;
+        } catch {
+          return '🌐 Web Search';
+        }
+      });
+
+      const unlinkedGrounding = (streamResult.groundingSources || []).filter(
+        (g) => g.uri && !finalText.includes(g.uri)
+      );
+      const renderedFinalText =
+        unlinkedGrounding.length > 0
+          ? `${finalText}\n\n---\n**${lang === 'en' ? '🌐 Web Sources:' : '🌐 Źródła z sieci:'}** ${unlinkedGrounding
+              .slice(0, 4)
+              .map((g) => `[${g.title}](${g.uri})`)
+              .join(' • ')}`
+          : finalText;
+
+      const finalSources = Array.from(new Set([
         repo.name,
         sanitizedReadme ? 'README.md' : 'Repository Metadata',
+        ...(liveContext?.sourceLabels || []),
+        ...searchBadges,
         isAnthropicFinal
           ? `Anthropic Claude API (${streamResult.model || activeModelToUse})`
           : `Google ${streamResult.endpointMode === 'vertex' ? 'Vertex AI Express' : 'Gemini API'} (${streamResult.model || activeModelToUse})`,
         ...(decisionBadge ? [decisionBadge] : []),
-      ];
+      ]));
 
       setChatMessages(prev => {
         const exists = prev.some(m => m.id === streamMsgId);
@@ -1647,7 +2374,7 @@ Instructions:
             m.id === streamMsgId
               ? {
                   ...m,
-                  text: finalText,
+                  text: renderedFinalText,
                   time: replyTime,
                   provider: streamResult.provider || m.provider || fallbackProvLabel,
                   sourcesUsed: finalSources,
@@ -1661,7 +2388,7 @@ Instructions:
           {
             id: streamMsgId,
             role: 'assistant',
-            text: finalText,
+            text: renderedFinalText,
             time: replyTime,
             provider: streamResult.provider || fallbackProvLabel,
             sourcesUsed: finalSources,
@@ -1713,20 +2440,24 @@ Instructions:
         }
 
         if ((err.invalidKey || err.code === 401 || err.code === 403 || err.code === 400) && !err.missingKey) {
-          setQuotaCheckStatus({
+          const invalidStatus: QuotaCheckStatus = {
             valid: false,
             status: 'invalid_key',
+            lang,
+            apiDisabled: Boolean(err.apiDisabled),
             message: err.message,
             hint: err.hint,
             checkedAt: new Date().toISOString(),
-          });
+          };
+          setQuotaCheckStatus(invalidStatus);
+          setSavedQuotaStatus(invalidStatus);
           setChatMessages(prev => [
             ...prev,
             {
               role: 'assistant',
-              text: `⚠️ **${lang === 'en' ? 'API Key Error' : 'Błąd Klucza API'} (${err.code}):** ${err.message || 'Invalid API key.'}\n\n${err.hint ? `💡 *${err.hint}*` : ''}`,
+              text: formatAiErrorChatMarkdown(err, lang),
               time: replyTime,
-              provider: `${isClaudeActive ? 'CLAUDE' : 'GEMINI'} ERROR (${err.code})`,
+              provider: `${isClaudeActive ? 'CLAUDE' : 'GEMINI'} ${err.apiDisabled ? 'API DISABLED' : 'ERROR'} (${err.code})`,
               sourcesUsed: ['🔑 API Key Diagnostics'],
             },
           ]);
@@ -1746,7 +2477,8 @@ Instructions:
       prevRepoNameRef.current = '';
       return;
     }
-    
+
+    const activeRepo = repo;
     let active = true;
     
     // Only reset tab and clear content if user opened a DIFFERENT repository!
@@ -1816,7 +2548,7 @@ Instructions:
       setReadmeError(false);
       
       try {
-        const match = repo.url.match(/github\.com\/([^/]+)\/([^/]+)/);
+        const match = activeRepo.url.match(/github\.com\/([^/]+)\/([^/]+)/);
         const owner = match ? match[1] : 'tomekdot';
         const actualName = match ? match[2] : repoName;
 
@@ -1828,14 +2560,14 @@ Instructions:
           candidateRepos.push({ owner: 'tomekdot', name: repoName });
         }
 
-        if (repo.forkParent) {
-          const forkParts = repo.forkParent.split('/');
+        if (activeRepo.forkParent) {
+          const forkParts = activeRepo.forkParent.split('/');
           if (forkParts.length === 2) {
             candidateRepos.push({ owner: forkParts[0], name: forkParts[1] });
           }
         }
 
-        const preferredBranch = repo.defaultBranch || (
+        const preferredBranch = activeRepo.defaultBranch || (
           ['tm-green-timer', 'pomodoro-plugin-dev', 'pursuit-maps'].includes(actualName.toLowerCase()) ? 'master' :
           actualName.toLowerCase() === 'tomekdot' ? 'dev' : 'main'
         );
@@ -1885,7 +2617,7 @@ Instructions:
 
             if (response.status === 401 && ghToken) {
               clearStoredGithubToken();
-              if (!repo.isPrivate) {
+              if (!activeRepo.isPrivate) {
                 response = await fetchWithTimeout(`https://api.github.com/repos/${candidate.owner}/${candidate.name}/readme`, {
                   headers: { 'Accept': 'application/vnd.github.v3.raw' }
                 }, 4000);
@@ -1924,8 +2656,8 @@ Instructions:
     }
 
     async function fetchRealCommits() {
-      const repoName = getRepoName(repo);
-      const match = repo.url.match(/github\.com\/([^/]+)\/([^/]+)/);
+      const repoName = getRepoName(activeRepo);
+      const match = activeRepo.url.match(/github\.com\/([^/]+)\/([^/]+)/);
       const owner = match ? match[1] : 'tomekdot';
       const actualName = match ? match[2] : repoName;
 
@@ -1933,11 +2665,11 @@ Instructions:
       const cached = localStorage.getItem(cacheKey);
       if (cached) {
         const cachedCount = parseInt(cached, 10);
-        if (!isNaN(cachedCount) && onUpdateRepo && cachedCount !== repo.commitsCount) {
+        if (!isNaN(cachedCount) && onUpdateRepo && cachedCount !== activeRepo.commitsCount) {
           setTimeout(() => {
             if (active && onUpdateRepo) {
               onUpdateRepo({
-                ...repo,
+                ...activeRepo,
                 commitsCount: cachedCount
               });
             }
@@ -1954,7 +2686,7 @@ Instructions:
 
         if (res.status === 401 && ghToken) {
           clearStoredGithubToken();
-          if (!repo.isPrivate) {
+          if (!activeRepo.isPrivate) {
             res = await fetchWithTimeout(`https://api.github.com/repos/${owner}/${actualName}/commits?per_page=1`, {
               headers: { 'Accept': 'application/vnd.github.v3+json' }
             }, 3500);
@@ -1975,11 +2707,11 @@ Instructions:
           }
 
           localStorage.setItem(cacheKey, realCommits.toString());
-          if (onUpdateRepo && active && realCommits !== repo.commitsCount) {
+          if (onUpdateRepo && active && realCommits !== activeRepo.commitsCount) {
             setTimeout(() => {
               if (active && onUpdateRepo) {
                 onUpdateRepo({
-                  ...repo,
+                  ...activeRepo,
                   commitsCount: realCommits
                 });
               }
@@ -1987,11 +2719,11 @@ Instructions:
           }
         }
       } catch (err) {
-        console.warn('Could not load real commits count for', repo.name, err);
+        console.warn('Could not load real commits count for', activeRepo.name, err);
       }
     }
 
-    if (!repo.isPrivate || getStoredGithubToken()) {
+    if (!activeRepo.isPrivate || getStoredGithubToken()) {
       fetchReadme();
       fetchRealCommits();
     } else {
@@ -2095,7 +2827,7 @@ Instructions:
           <div
             id="modal_backdrop"
             onClick={onClose}
-            className="fixed inset-0 bg-[#050a19]/75 backdrop-blur-[4px] touch-none overscroll-none"
+            className="fixed inset-0 bg-[var(--backdrop)] backdrop-blur-[4px] touch-none overscroll-none"
           />
 
           {/* Modal Window Container */}
@@ -2478,11 +3210,11 @@ Instructions:
                       <span className="truncate">
                         {sanitizedReadme
                           ? lang === 'en'
-                            ? 'README + repo metadata'
-                            : 'README + metadane repo'
+                            ? 'README + GitHub files + Web'
+                            : 'README + pliki GitHub + Web'
                           : lang === 'en'
-                            ? 'Repo metadata'
-                            : 'Metadane repo'}
+                            ? 'GitHub files + Web'
+                            : 'Pliki GitHub + Web'}
                       </span>
                     </span>
                   }
@@ -2517,9 +3249,9 @@ Instructions:
             <>
             {activeTab === 'code' && !repo.isPrivate && !isLoadingReadme && sanitizedReadme && (
               <div className="readme__toc-bar">
-                {readmeHeadings.length > 0 ? (
+                {resolvedReadmeHeadings.length > 0 ? (
                   <ReadmeContentsPicker
-                    headings={readmeHeadings}
+                    headings={resolvedReadmeHeadings}
                     activeId={activeHeadingId || '__intro__'}
                     onSelect={scrollToHeading}
                     lang={lang}
@@ -2623,7 +3355,7 @@ Instructions:
               }`}
             >
             {activeTab === 'info' ? (
-              <div className="space-y-3 sm:space-y-6 animate-fadeIn font-sans">
+              <div className="space-y-3 sm:space-y-6 font-sans">
                 {!repo.isPrivate ? (
                   <div className="stat-tiles">
                     {repo.stars > 0 && (
@@ -2889,7 +3621,7 @@ Instructions:
                 {/* Architecture Model & Component Flow (Public repos only) */}
                 {!repo.isPrivate && (
                   <div className="space-y-2">
-                    <RepoArchitectureUml repo={repo} lang={lang} readmeContent={readmeContent} />
+                    <RepoArchitectureUml repo={repo} lang={lang} readmeContent={readmeContent} isLoadingReadme={isLoadingReadme} />
                   </div>
                 )}
 
@@ -2986,7 +3718,7 @@ Instructions:
                 </div>
               </div>
             ) : activeTab === 'code' && !repo.isPrivate ? (
-              <div className="animate-fadeIn min-w-0 max-w-full">
+              <div className="min-w-0 max-w-full">
                 {isLoadingReadme ? (
                   <div className="readme readme--no-toc" aria-busy="true" aria-live="polite">
                     <div className="readme__body space-y-3">
@@ -2999,8 +3731,8 @@ Instructions:
                   </div>
                 ) : sanitizedReadme ? (
                   <div className="min-w-0 relative">
-                    <div className={`readme ${readmeHeadings.length > 0 ? '' : 'readme--no-toc'}`}>
-                      {readmeHeadings.length > 0 && (
+                    <div className={`readme ${resolvedReadmeHeadings.length > 0 ? '' : 'readme--no-toc'}`}>
+                      {resolvedReadmeHeadings.length > 0 && (
                         <nav
                           ref={tocNavRef}
                           aria-label={lang === 'en' ? 'Table of contents' : 'Spis treści'}
@@ -3019,7 +3751,7 @@ Instructions:
                           >
                             {lang === 'en' ? 'Introduction' : 'Wstęp'}
                           </a>
-                          {readmeHeadings.map((h) => (
+                          {resolvedReadmeHeadings.map((h) => (
                             <a
                               key={h.id}
                               href={`#${h.id}`}
@@ -3058,153 +3790,15 @@ Instructions:
                           </a>
                         </div>
                         <div ref={readmeBodyRef} className="readme__body markdown-body">
-                        <Markdown
-                          remarkPlugins={[remarkGfm]}
-                          rehypePlugins={[rehypeRaw, rehypeReadmePlugin]}
-                          components={{
-                            h1: ({ id, align, children }: any) => (
-                              <ReadmeHeading as="h1" id={id} align={align} lang={lang}>{children}</ReadmeHeading>
-                            ),
-                            h2: ({ id, align, children }: any) => (
-                              <ReadmeHeading as="h2" id={id} align={align} lang={lang} showAnchor onJumpToHeading={scrollToHeading}>{children}</ReadmeHeading>
-                            ),
-                            h3: ({ id, align, children }: any) => (
-                              <ReadmeHeading as="h3" id={id} align={align} lang={lang} showAnchor onJumpToHeading={scrollToHeading}>{children}</ReadmeHeading>
-                            ),
-                            h4: ({ id, align, children }: any) => (
-                              <ReadmeHeading as="h4" id={id} align={align} lang={lang}>{children}</ReadmeHeading>
-                            ),
-                            h5: ({ id, align, children }: any) => (
-                              <ReadmeHeading as="h5" id={id} align={align} lang={lang}>{children}</ReadmeHeading>
-                            ),
-                            h6: ({ id, align, children }: any) => (
-                              <ReadmeHeading as="h6" id={id} align={align} lang={lang}>{children}</ReadmeHeading>
-                            ),
-                            hr: () => <hr />,
-                            p: ({ children, className, align }: any) => {
-                              const alignClass = align === 'center' ? 'text-center' : align === 'right' ? 'text-right' : '';
-                              return (
-                                <div className={`mb-3.5 ${alignClass} ${className || ''}`}>
-                                  {children}
-                                </div>
-                              );
-                            },
-                            div: ({ children, className, align }: any) => {
-                              const alignClass = align === 'center' ? 'text-center my-2' : align === 'right' ? 'text-right my-2' : '';
-                              return (
-                                <div className={`break-words ${alignClass} ${className || ''}`}>
-                                  {children}
-                                </div>
-                              );
-                            },
-                            b: ({ children }) => <strong className="font-semibold text-[var(--text)]">{children}</strong>,
-                            strong: ({ children }) => <strong className="font-semibold text-[var(--text)]">{children}</strong>,
-                            em: ({ children }) => <em className="italic text-[var(--text)]">{children}</em>,
-                            i: ({ children }) => <i className="italic text-[var(--text)]">{children}</i>,
-                            pre: ({ children }: any) => <ReadmeCodeBlock lang={lang}>{children}</ReadmeCodeBlock>,
-                            code: ({ children, className }: any) => {
-                              const isInPre = React.useContext(InPreContext);
-                              if (isInPre || (className && className.includes('language-'))) {
-                                return (
-                                  <code translate="no" className="notranslate font-mono block">
-                                    {children}
-                                  </code>
-                                );
-                              }
-                              return (
-                                <code translate="no" className="notranslate">
-                                  {children}
-                                </code>
-                              );
-                            },
-                            li: ({ children }) => <li>{children}</li>,
-                            ul: ({ children }) => <ul>{children}</ul>,
-                            ol: ({ children }) => <ol>{children}</ol>,
-                            a: ({ href, children }) => {
-                              let resolvedHref = href;
-                              const isHashLink = Boolean(resolvedHref && resolvedHref.startsWith('#'));
-
-                              if (!isHashLink) {
-                                if (resolvedHref && (resolvedHref.startsWith('file:') || resolvedHref.startsWith('file:///'))) {
-                                  resolvedHref = repo?.url || '#';
-                                } else if (resolvedHref && !resolvedHref.startsWith('http') && !resolvedHref.startsWith('mailto:')) {
-                                  const cleanHref = resolvedHref.replace(/^\.?\/+/, '');
-                                  const match = repo?.url?.match(/github\.com\/([^/]+)\/([^/]+)/);
-                                  const owner = match ? match[1] : (repo?.forkParent ? repo.forkParent.split('/')[0] : 'tomekdot');
-                                  const actualName = match ? match[2] : (repo?.forkParent ? repo.forkParent.split('/')[1] : repo?.name);
-                                  const preferredBranch = repo?.defaultBranch || (
-                                    ['tm-green-timer', 'pomodoro-plugin-dev', 'pursuit-maps'].includes((actualName || '').toLowerCase()) ? 'master' :
-                                    (actualName || '').toLowerCase() === 'tomekdot' ? 'dev' : 'main'
-                                  );
-                                  resolvedHref = `https://github.com/${owner}/${actualName}/blob/${preferredBranch}/${cleanHref}`;
-                                }
-                              }
-
-                              if (isHashLink && resolvedHref) {
-                                const targetId = resolvedHref.slice(1);
-                                return (
-                                  <a
-                                    href={resolvedHref}
-                                    onClick={(e) => {
-                                      e.preventDefault();
-                                      scrollToHeading(targetId);
-                                    }}
-                                  >
-                                    {children}
-                                  </a>
-                                );
-                              }
-
-                              const containsImage = hasImageDescendant(children);
-                              return (
-                                <InAnchorContext.Provider value={true}>
-                                  <a
-                                    href={resolvedHref || '#'}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                  >
-                                    {children}
-                                    {!containsImage && (
-                                      <ArrowUpRight
-                                        size={13}
-                                        aria-hidden="true"
-                                        className="inline-block ml-0.5 align-text-bottom shrink-0"
-                                      />
-                                    )}
-                                  </a>
-                                </InAnchorContext.Provider>
-                              );
-                            },
-                            img: ({ src, alt, width, height, ...props }: any) => (
-                              <ReadmeImageRenderer
-                                src={src}
-                                alt={alt}
-                                width={width}
-                                height={height}
-                                repo={repo}
-                                lang={lang}
-                                {...props}
-                              />
-                            ),
-                            blockquote: ({ children }) => <blockquote>{children}</blockquote>,
-                            table: ({ children }) => (
-                              <div className="overflow-x-auto my-4 w-full max-w-full min-w-0 rounded-[8px] border border-theme-border bg-theme-bg0/60 modal-scrollbar">
-                                <table className="w-full text-left border-collapse text-[13.5px] font-sans">
-                                  {children}
-                                </table>
-                              </div>
-                            ),
-                            thead: ({ children }) => <thead className="bg-theme-bg2 border-b border-theme-border text-[var(--text)] font-mono uppercase text-[11px]">{children}</thead>,
-                            tbody: ({ children }) => <tbody className="divide-y divide-theme-border/60">{children}</tbody>,
-                            tr: ({ children }) => <tr className="hover:bg-theme-bg2/60 transition-colors">{children}</tr>,
-                            th: ({ children }) => <th className="px-3.5 py-2.5 font-semibold font-mono border-r border-theme-border/60 last:border-0">{children}</th>,
-                            td: ({ children }) => <td className="px-3.5 py-2.5 border-r border-theme-border/60 last:border-0 text-[var(--text)] leading-relaxed break-words">{children}</td>,
-                            details: ({ children }) => <details className="my-3 border border-theme-border bg-theme-bg2/40 p-3 rounded-[8px] open:bg-theme-bg2/70 min-w-0 max-w-full overflow-hidden">{children}</details>,
-                            summary: ({ children }) => <summary className="cursor-pointer font-mono font-semibold text-theme-accent hover:text-[var(--text)] mb-2 select-none break-words">{children}</summary>,
-                          }}
-                        >
-                          {sanitizedReadme}
-                        </Markdown>
+                        <ReadmeRenderContext.Provider value={readmeRenderContextValue}>
+                          <Markdown
+                            remarkPlugins={README_REMARK_PLUGINS}
+                            rehypePlugins={rehypeReadmePlugins}
+                            components={README_MARKDOWN_COMPONENTS}
+                          >
+                            {sanitizedReadme}
+                          </Markdown>
+                        </ReadmeRenderContext.Provider>
                       </div>
                       </div>
                     </div>

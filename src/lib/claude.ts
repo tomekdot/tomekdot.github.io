@@ -7,6 +7,7 @@ import {
   attemptTimeoutMs,
   makeDeadline,
   pickBestError,
+  splitCompleteSseLines,
 } from './ai-models';
 
 export const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
@@ -101,6 +102,63 @@ export function clampMaxTokens(maxOutputTokens?: number | null): number {
     return 4096;
   }
   return Math.min(Math.max(Math.floor(maxOutputTokens), 16), 32768);
+}
+
+export interface ClaudeSseLineResult {
+  done?: boolean;
+  resolvedModel?: string;
+  promptTokens?: number;
+  candidatesTokens?: number;
+  textDelta?: string;
+  error?: {
+    status: number;
+    message: string;
+  };
+}
+
+export function parseClaudeSseLine(rawLine: string): ClaudeSseLineResult | null {
+  const trimmed = String(rawLine || '').trim();
+  if (!trimmed.startsWith('data:')) return null;
+  const jsonStr = trimmed.slice(5).trim();
+  if (!jsonStr) return null;
+  if (jsonStr === '[DONE]') return { done: true };
+
+  let evt: any;
+  try {
+    evt = JSON.parse(jsonStr);
+  } catch {
+    return null;
+  }
+
+  if (evt?.type === 'message_start') {
+    return {
+      ...(evt.message?.model ? { resolvedModel: String(evt.message.model) } : {}),
+      ...(typeof evt.message?.usage?.input_tokens === 'number'
+        ? { promptTokens: evt.message.usage.input_tokens }
+        : {}),
+    };
+  }
+
+  if (evt?.type === 'content_block_delta' && evt?.delta?.type === 'text_delta' && evt?.delta?.text) {
+    return { textDelta: String(evt.delta.text) };
+  }
+
+  if (evt?.type === 'message_delta' && typeof evt?.usage?.output_tokens === 'number') {
+    return { candidatesTokens: evt.usage.output_tokens };
+  }
+
+  if (evt?.type === 'error' && evt?.error) {
+    const status =
+      evt.error.type === 'overloaded_error' ? 529 : evt.error.type === 'rate_limit_error' ? 429 : 500;
+    return {
+      error: {
+        status,
+        message: String(evt.error.message || 'Claude stream error'),
+      },
+    };
+  }
+
+  return null;
 }
 
 function makeClaudeHttpError(status: number, bodyText: string): Error & {
@@ -356,32 +414,22 @@ export async function streamClaude(params: {
       let candidatesTokens = 0;
 
       const processLine = (trimmed: string) => {
-        if (!trimmed.startsWith('data:')) return;
-        const jsonStr = trimmed.slice(5).trim();
-        if (!jsonStr || jsonStr === '[DONE]') return;
+        const parsed = parseClaudeSseLine(trimmed);
+        if (!parsed || parsed.done) return;
 
-        let evt: any;
-        try {
-          evt = JSON.parse(jsonStr);
-        } catch {
-          return;
+        if (parsed.resolvedModel) resolvedModel = parsed.resolvedModel;
+        if (parsed.promptTokens !== undefined) promptTokens = parsed.promptTokens;
+        if (parsed.candidatesTokens !== undefined) candidatesTokens = parsed.candidatesTokens;
+
+        if (parsed.textDelta) {
+          streamedAny = true;
+          accumulated += parsed.textDelta;
+          onChunk(parsed.textDelta, resolvedModel);
         }
 
-        if (evt?.type === 'message_start') {
-          if (evt.message?.model) resolvedModel = String(evt.message.model);
-          if (typeof evt.message?.usage?.input_tokens === 'number') {
-            promptTokens = evt.message.usage.input_tokens;
-          }
-        } else if (evt?.type === 'content_block_delta' && evt?.delta?.type === 'text_delta' && evt?.delta?.text) {
-          const delta = String(evt.delta.text);
-          streamedAny = true;
-          accumulated += delta;
-          onChunk(delta, resolvedModel);
-        } else if (evt?.type === 'message_delta' && typeof evt?.usage?.output_tokens === 'number') {
-          candidatesTokens = evt.usage.output_tokens;
-        } else if (evt?.type === 'error' && evt?.error) {
-          const streamErr: any = new Error(evt.error.message || 'Claude stream error');
-          streamErr.status = evt.error.type === 'overloaded_error' ? 529 : evt.error.type === 'rate_limit_error' ? 429 : 500;
+        if (parsed.error) {
+          const streamErr: any = new Error(parsed.error.message);
+          streamErr.status = parsed.error.status;
           streamErr.provider = 'claude';
           throw streamErr;
         }
@@ -391,8 +439,8 @@ export async function streamClaude(params: {
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split(/\r?\n/);
-        buffer = lines.pop() || '';
+        const { lines, rest } = splitCompleteSseLines(buffer);
+        buffer = rest;
         for (const line of lines) {
           processLine(line.trim());
         }

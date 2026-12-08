@@ -108,16 +108,28 @@ export default function HeroBackdrop() {
     let lastMs = performance.now();
     let lastDrawMs = 0;
 
+    let themeName: 'morning' | 'day' | 'evening' | 'night' = 'night';
     let colors = {
       accent: [56, 189, 248] as [number, number, number],
+      glow: [99, 102, 241] as [number, number, number],
       edge: [147, 197, 253] as [number, number, number],
       muted: [159, 179, 217] as [number, number, number],
     };
 
     const readColors = () => {
+      const dsTheme = document.documentElement.dataset.theme;
+      if (dsTheme === 'morning' || dsTheme === 'day' || dsTheme === 'evening' || dsTheme === 'night') {
+        themeName = dsTheme;
+      } else {
+        themeName = 'night';
+      }
       const s = getComputedStyle(document.documentElement);
+      const glH = Number.parseFloat(s.getPropertyValue('--gl-h')) || 245;
+      const glS = Number.parseFloat(s.getPropertyValue('--gl-s')) || 80;
+      const glL = Number.parseFloat(s.getPropertyValue('--gl-l')) || 60;
       colors = {
         accent: parseColorRgb(s.getPropertyValue('--accent'), [56, 189, 248]),
+        glow: parseColorRgb(`hsl(${glH}, ${glS}%, ${glL}%)`, [99, 102, 241]),
         edge: parseColorRgb(s.getPropertyValue('--border-strong'), [147, 197, 253]),
         muted: parseColorRgb(s.getPropertyValue('--text-dim'), [159, 179, 217]),
       };
@@ -170,6 +182,58 @@ export default function HeroBackdrop() {
       ctx.clearRect(0, 0, w, h);
 
       const isTabletOrSmaller = w < 1024;
+
+      // Elevation & palette of the celestial body based on time-of-day theme
+      const sunYRatio =
+        themeName === 'day'
+          ? 0.22
+          : themeName === 'morning'
+            ? 0.56
+            : themeName === 'evening'
+              ? 0.64
+              : 0.28;
+      const sunXRatio = isTabletOrSmaller ? 0.86 : themeName === 'day' ? 0.8 : 0.84;
+      const sunX = w * sunXRatio;
+      const sunY = h * sunYRatio;
+      const breathe = reduce ? 0 : Math.sin(timeSec * 0.85) * 0.06;
+      const sunDiscR = Math.max(13, Math.min(26, Math.min(w, h) * (themeName === 'day' ? 0.085 : 0.072)));
+
+      const orbRgb: [number, number, number] =
+        themeName === 'morning'
+          ? [251, 191, 36]
+          : themeName === 'day'
+            ? [253, 224, 71]
+            : themeName === 'evening'
+              ? [244, 114, 182]
+              : [191, 219, 254];
+
+      // Broad calm atmospheric glow around the celestial anchor
+      const haloR = sunDiscR * (themeName === 'day' ? 6.2 : 5.2);
+      const haloGrad = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, haloR);
+      haloGrad.addColorStop(0, rgba(orbRgb, (themeName === 'night' ? 0.16 : 0.26) + breathe * 0.25));
+      haloGrad.addColorStop(0.38, rgba(colors.glow, themeName === 'night' ? 0.08 : 0.14));
+      haloGrad.addColorStop(1, rgba(colors.glow, 0));
+      ctx.fillStyle = haloGrad;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, haloR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Gentle solar/lunar disc + inner core ring
+      const discGrad = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, sunDiscR);
+      discGrad.addColorStop(0, rgba(orbRgb, themeName === 'night' ? 0.42 : 0.55));
+      discGrad.addColorStop(0.7, rgba(orbRgb, themeName === 'night' ? 0.18 : 0.25));
+      discGrad.addColorStop(1, rgba(orbRgb, 0));
+      ctx.fillStyle = discGrad;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, sunDiscR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = rgba(orbRgb, themeName === 'night' ? 0.22 : 0.34);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, sunDiscR * (1.35 + breathe * 0.5), 0, Math.PI * 2);
+      ctx.stroke();
+
       const cx = isTabletOrSmaller ? w * 0.85 : w * 0.81;
       const cy = isTabletOrSmaller ? h * 0.38 : h * 0.5;
       const rotCW = reduce ? 0 : (timeSec / 75) * Math.PI * 2;
@@ -288,7 +352,8 @@ export default function HeroBackdrop() {
         lastMs = nowMs;
         return;
       }
-      if (nowMs - lastDrawMs < 15.5) return;
+      const minFrameMs = w < 768 ? 32 : 15.5;
+      if (nowMs - lastDrawMs < minFrameMs) return;
       const dt = Math.min(0.05, Math.max(0, (nowMs - lastMs) / 1000));
       lastMs = nowMs;
       lastDrawMs = nowMs;
@@ -319,9 +384,16 @@ export default function HeroBackdrop() {
       draw(tSec);
     };
 
-    readColors();
-    resize();
-    watchDpr();
+    let initRafId = 0;
+    const init = () => {
+      readColors();
+      resize();
+      watchDpr();
+      if (!reduce) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    initRafId = window.requestAnimationFrame(init);
 
     const ro = new ResizeObserver(resize);
     ro.observe(container);
@@ -341,17 +413,23 @@ export default function HeroBackdrop() {
         : null;
     io?.observe(canvas);
 
+    const mo = new MutationObserver(() => {
+      handleThemeChange();
+    });
+    mo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'style'],
+    });
+
     window.addEventListener('themechange', handleThemeChange);
     reduceQuery?.addEventListener?.('change', handleReduce);
 
-    if (!reduce) {
-      rafId = window.requestAnimationFrame(tick);
-    }
-
     return () => {
+      window.cancelAnimationFrame(initRafId);
       window.cancelAnimationFrame(rafId);
       ro.disconnect();
       io?.disconnect();
+      mo.disconnect();
       dppxMql?.removeEventListener?.('change', handleDprChange);
       window.removeEventListener('themechange', handleThemeChange);
       reduceQuery?.removeEventListener?.('change', handleReduce);
@@ -366,29 +444,29 @@ export default function HeroBackdrop() {
     >
       {/* Dynamic time-of-day radial aurora glow */}
       <div
-        className={`hero-aurora-drift absolute -top-24 right-[-6%] w-[480px] sm:w-[680px] h-[290px] sm:h-[360px] rounded-full blur-3xl ${
+        className={`hero-aurora-drift absolute -top-24 right-[-6%] w-[480px] sm:w-[680px] h-[290px] sm:h-[360px] rounded-full ${
           isPaused ? 'hero-aurora-paused' : ''
         }`}
         style={{
           background:
-            'radial-gradient(circle at 65% 45%, hsl(var(--gl-h) var(--gl-s) var(--gl-l) / 0.22) 0%, hsl(var(--ac-h) var(--ac-s) var(--ac-l) / 0.1) 45%, transparent 75%)',
+            'radial-gradient(circle at 65% 45%, hsl(var(--gl-h) var(--gl-s) var(--gl-l) / 0.24) 0%, hsl(var(--ac-h) var(--ac-s) var(--ac-l) / 0.12) 45%, transparent 72%)',
         }}
       />
       <div
-        className={`hero-aurora-drift absolute -bottom-28 left-[12%] w-[380px] h-[230px] rounded-full blur-3xl ${
+        className={`hero-aurora-drift absolute -bottom-28 left-[12%] w-[380px] h-[230px] rounded-full ${
           isPaused ? 'hero-aurora-paused' : ''
         }`}
         style={{
           animationDelay: '-6s',
           background:
-            'radial-gradient(circle at 40% 50%, hsl(var(--ac-h) var(--ac-s) var(--ac-l) / 0.12) 0%, hsl(var(--gl-h) var(--gl-s) var(--gl-l) / 0.06) 45%, transparent 75%)',
+            'radial-gradient(circle at 40% 50%, hsl(var(--ac-h) var(--ac-s) var(--ac-l) / 0.12) 0%, hsl(var(--gl-h) var(--gl-s) var(--gl-l) / 0.06) 45%, transparent 72%)',
         }}
       />
 
       {/* Crisp HiDPI Canvas Constellation starfield balanced on the right perimeter */}
       <canvas
         ref={canvasRef}
-        className="absolute inset-0 w-full h-full block opacity-75 md:opacity-85"
+        className="absolute inset-0 w-full h-full block opacity-80 md:opacity-90"
         style={{
           maskImage:
             'linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.08) 46%, rgba(0, 0, 0, 0.65) 72%, rgba(0, 0, 0, 1) 88%)',
@@ -398,7 +476,7 @@ export default function HeroBackdrop() {
       />
 
       {/* Bottom edge subtle fade into page canvas */}
-      <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-theme-bg0/90 to-transparent" />
+      <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-theme-bg0/75 to-transparent" />
     </div>
   );
 }

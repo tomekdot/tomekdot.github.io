@@ -24,6 +24,7 @@ interface RepoArchitectureUmlProps {
   repo: Repository;
   lang: 'en' | 'pl';
   readmeContent?: string | null;
+  isLoadingReadme?: boolean;
 }
 
 export interface ReadmeStep {
@@ -323,7 +324,7 @@ function extractReadmePipeline(readme: string): ReadmePipeline | null {
   return null;
 }
 
-export default function RepoArchitectureUml({ repo, lang, readmeContent }: RepoArchitectureUmlProps) {
+export default function RepoArchitectureUml({ repo, lang, readmeContent, isLoadingReadme = false }: RepoArchitectureUmlProps) {
   // CRITICAL: Private repositories must NEVER display any architecture, flow, or speculative contracts.
   if (repo.isPrivate) {
     return null;
@@ -332,6 +333,8 @@ export default function RepoArchitectureUml({ repo, lang, readmeContent }: RepoA
   const readmeData = useMemo(() => {
     return extractReadmePipeline(readmeContent || repo.readme || '');
   }, [readmeContent, repo.readme]);
+
+  const waitingForReadme = isLoadingReadme && !readmeContent && !repo.readme;
 
   const primaryCategory = repo.cat && repo.cat.length > 0 ? repo.cat[0] : 'other';
   const categorySpec = CATEGORIES[primaryCategory];
@@ -360,9 +363,13 @@ export default function RepoArchitectureUml({ repo, lang, readmeContent }: RepoA
                 ? (lang === 'en' 
                     ? `Verified operational flow extracted directly from ${readmeData.title}` 
                     : `Zweryfikowany przebieg operacyjny wyodrębniony bezpośrednio z ${readmeData.title}`)
-                : (lang === 'en' 
-                    ? 'Concrete runtime environment and verified repository metadata' 
-                    : 'Rzeczywiste środowisko uruchomieniowe i zweryfikowane metadane')}
+                : waitingForReadme
+                  ? (lang === 'en'
+                      ? 'Syncing repository documentation...'
+                      : 'Synchronizacja dokumentacji repozytorium...')
+                  : (lang === 'en' 
+                      ? 'Concrete runtime environment and verified repository metadata' 
+                      : 'Rzeczywiste środowisko uruchomieniowe i zweryfikowane metadane')}
             </div>
           </div>
         </div>
@@ -381,7 +388,14 @@ export default function RepoArchitectureUml({ repo, lang, readmeContent }: RepoA
       </div>
 
       {/* Case 1: Genuine flow sourced from README.md */}
-      {readmeData && readmeData.steps.length > 0 ? (
+      {waitingForReadme ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs" aria-busy="true">
+          <div className="h-[62px] rounded-[8px] bg-theme-bg2 border border-theme-border" />
+          <div className="h-[62px] rounded-[8px] bg-theme-bg2 border border-theme-border" />
+          <div className="h-[62px] rounded-[8px] bg-theme-bg2 border border-theme-border" />
+          <div className="h-[62px] rounded-[8px] bg-theme-bg2 border border-theme-border" />
+        </div>
+      ) : readmeData && readmeData.steps.length > 0 ? (
         <div className="space-y-3">
           {/* Top pipeline breadcrumb bar */}
           <div className="p-3 rounded-[8px] bg-theme-bg2 border border-theme-border text-xs text-[var(--text-dim)]">
