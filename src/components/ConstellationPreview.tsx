@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles, ArrowUpRight } from 'lucide-react';
 import { BlogPost } from '../types';
 
@@ -93,6 +93,7 @@ export default function ConstellationPreview({
 }: ConstellationPreviewProps) {
   const plotRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
   const isCardHoveredRef = useRef(false);
   const [isCardHovered, setIsCardHovered] = useState(false);
   const [hoveredInfo, setHoveredInfo] = useState<HoveredInfo | null>(null);
@@ -615,6 +616,26 @@ export default function ConstellationPreview({
     };
   }, [graph]);
 
+  useLayoutEffect(() => {
+    const plotEl = plotRef.current;
+    const tipEl = tooltipRef.current;
+    if (!hoveredInfo || !plotEl || !tipEl) return;
+
+    const pad = 8;
+    const plotW = plotEl.clientWidth;
+    const plotH = plotEl.clientHeight;
+    const tipW = tipEl.offsetWidth;
+    const tipH = tipEl.offsetHeight;
+
+    const clampedLeft = Math.max(pad, Math.min(Math.max(pad, plotW - tipW - pad), hoveredInfo.x - tipW / 2));
+    const preferAbove = hoveredInfo.y - tipH - 12 >= pad;
+    const rawTop = preferAbove ? hoveredInfo.y - tipH - 12 : hoveredInfo.y + 14;
+    const clampedTop = Math.max(pad, Math.min(Math.max(pad, plotH - tipH - pad), rawTop));
+
+    tipEl.style.left = `${clampedLeft}px`;
+    tipEl.style.top = `${clampedTop}px`;
+  }, [hoveredInfo]);
+
   const ariaGraphLabel =
     lang === 'en'
       ? `Constellation graph: ${graph.postsCount} posts and ${graph.tagsCount} tags`
@@ -673,18 +694,16 @@ export default function ConstellationPreview({
           className="cursor-pointer"
         />
 
-        {/* Dynamic hover tooltip with node title (+ date for posts) */}
+        {/* Dynamic hover tooltip with node title (+ date for posts), clamped inside plot bounds */}
         {hoveredInfo && (
           <div
+            ref={tooltipRef}
             role="tooltip"
             style={{
-              left: `${Math.min(80, Math.max(20, (hoveredInfo.x / Math.max(1, plotRef.current?.clientWidth || 240)) * 100))}%`,
-              top: `${Math.min(
-                Math.max(8, (plotRef.current?.clientHeight || 200) - 34),
-                hoveredInfo.y < 60 ? hoveredInfo.y + 16 : Math.max(8, hoveredInfo.y - 38)
-              )}px`,
+              left: '8px',
+              top: '8px',
             }}
-            className="pointer-events-none absolute -translate-x-1/2 z-20 max-w-[90%] px-2 py-1 bg-theme-bg0/95 border border-theme-border-strong shadow-lg font-mono text-[11px] text-[var(--text)] whitespace-nowrap truncate"
+            className="pointer-events-none absolute z-20 max-w-[calc(100%-16px)] px-2.5 py-1.5 rounded-[6px] bg-theme-bg0/95 border border-theme-border-strong shadow-lg font-mono text-[11px] leading-snug text-[var(--text)] whitespace-normal break-words"
           >
             <span
               className={`inline-block w-1.5 h-1.5 mr-1.5 align-middle ${
@@ -697,7 +716,7 @@ export default function ConstellationPreview({
             />
             <span className="font-semibold">{hoveredInfo.title}</span>
             {hoveredInfo.date && (
-              <span className="ml-1.5 text-[var(--text-dim)] font-normal">· {hoveredInfo.date}</span>
+              <span className="ml-1.5 text-[var(--text-dim)] font-normal whitespace-nowrap">· {hoveredInfo.date}</span>
             )}
           </div>
         )}

@@ -13,6 +13,7 @@ import { BlogPost } from '../types';
 import { calculateReadingTime } from '../data';
 import MarqueeText from './MarqueeText';
 import { MarkdownAlertBlockquote } from './MarkdownAlertBlockquote';
+import FlareHuntFlowGraph from './FlareHuntFlowGraph';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 
 interface BlogModalProps {
@@ -378,9 +379,17 @@ export default function BlogModal({
                       if (!safeSrc) return null;
                       return <img src={safeSrc} alt={alt || ''} className="max-w-full my-3 border border-theme-border rounded-[8px] shadow-md" {...props} />;
                     },
-                    pre: ({ node, ...props }) => (
-                      <pre className="p-3 sm:p-4 bg-theme-bg0 border border-theme-border font-mono text-[13px] overflow-x-auto text-[var(--text)] my-3 rounded-[8px] max-w-full min-w-0 scrollbar-thin scrollbar-thumb-theme-border leading-relaxed" {...props} />
-                    ),
+                    pre: ({ node, children, ...props }) => {
+                      const childEl = React.Children.toArray(children).find((c) => React.isValidElement(c)) as React.ReactElement<{ className?: string }> | undefined;
+                      if (childEl?.props?.className?.includes('language-flare-hunt-graph')) {
+                        return <FlareHuntFlowGraph lang={lang} />;
+                      }
+                      return (
+                        <pre className="p-3 sm:p-4 bg-theme-bg0 border border-theme-border font-mono text-[13px] overflow-x-auto text-[var(--text)] my-3 rounded-[8px] max-w-full min-w-0 scrollbar-thin scrollbar-thumb-theme-border leading-relaxed" {...props}>
+                          {children}
+                        </pre>
+                      );
+                    },
                     code: ({ node, ...props }) => (
                       <code className="px-1.5 py-0.5 bg-theme-bg2 font-mono text-[13px] text-[#7dd3fc] border border-theme-border rounded-[4px] break-words notranslate" translate="no" {...props} />
                     ),

@@ -203,7 +203,7 @@ export function MarkdownAlertBlockquote({
     <div
       role="note"
       data-alert-type={type.toLowerCase()}
-      className={`markdown-alert markdown-alert--${type.toLowerCase()} not-italic my-3.5 px-3.5 py-3 rounded-[8px] font-sans text-sm leading-relaxed ${conf.containerClass}`}
+      className={`markdown-alert markdown-alert--${type.toLowerCase()} not-italic my-3.5 px-4 py-3.5 rounded-[8px] font-sans text-[15px] leading-relaxed ${conf.containerClass}`}
     >
       <div className={`flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider mb-1.5 ${conf.titleClass}`}>
         <Icon size={14} className="shrink-0" aria-hidden={true} />

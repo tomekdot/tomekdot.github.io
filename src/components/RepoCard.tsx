@@ -49,7 +49,7 @@ const RepoCard = React.memo(function RepoCard({ repo, onSelect, lang, compact }:
             <FolderGit2 size={16} className="text-[var(--text-dim)] group-hover:text-theme-accent transition-colors shrink-0 mt-0.5" />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
-                <span className="text-sm font-bold font-mono text-[var(--text)] group-hover:text-theme-accent transition-colors break-words min-w-0" translate="no">
+                <span className="text-[15px] font-bold font-mono text-[var(--text)] group-hover:text-theme-accent transition-colors break-words min-w-0" translate="no">
                   {repo.name}
                 </span>
                 {repo.isPrivate && (
@@ -69,7 +69,7 @@ const RepoCard = React.memo(function RepoCard({ repo, onSelect, lang, compact }:
                   </span>
                 )}
               </div>
-              <p className={`text-[13px] leading-relaxed font-sans line-clamp-1 mt-1 ${resolvedDesc ? 'text-[var(--text-dim)]' : 'text-[var(--text-dim)]/85 not-italic'}`}>
+              <p className={`text-sm leading-relaxed font-sans line-clamp-1 mt-1 ${resolvedDesc ? 'text-[var(--text-dim)]' : 'text-[var(--text-dim)]/85 not-italic'}`}>
                 {resolvedDesc || (lang === 'en' ? 'No description yet' : 'Brak opisu')}
               </p>
             </div>
@@ -77,28 +77,28 @@ const RepoCard = React.memo(function RepoCard({ repo, onSelect, lang, compact }:
 
           {/* Metadata row: language + year + stars (>0) + non-truncated category + CTA */}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0 w-full font-mono text-xs text-[var(--text-dim)] pt-2.5 border-t border-theme-border mt-auto">
-            <span className="repo-card__category inline-flex items-center px-2 py-0.5 text-[11px] font-mono uppercase bg-theme-bg2 border border-theme-border text-[var(--text-dim)] group-hover:border-theme-accent/60 group-hover:text-theme-accent transition-colors font-medium tracking-wider rounded-[6px]">
+            <span className="repo-card__category inline-flex items-center px-2 py-0.5 text-xs font-mono uppercase bg-theme-bg2 border border-theme-border text-[var(--text-dim)] group-hover:border-theme-accent/60 group-hover:text-theme-accent transition-colors font-medium tracking-wider rounded-[6px]">
               {catLabel}
             </span>
             {repo.createdYear && (
-              <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-[11px] font-mono uppercase tracking-wider text-[var(--text-dim)] font-medium tabular-nums" title={lang === 'en' ? 'Created year' : 'Rok utworzenia'}>
-                <Calendar size={10} className="text-[var(--text-dim)] shrink-0" />
+              <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-xs font-mono uppercase tracking-wider text-[var(--text-dim)] font-medium tabular-nums" title={lang === 'en' ? 'Created year' : 'Rok utworzenia'}>
+                <Calendar size={11} className="text-[var(--text-dim)] shrink-0" />
                 <span>{repo.createdYear}</span>
               </span>
             )}
-            <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider font-medium">
+            <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider font-medium">
               <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: langColor }} />
               <span className="text-[var(--text)]" translate="no">
                 {displayLang === 'Shell/Other' ? (lang === 'en' ? 'SHELL / OTHER' : 'SHELL / INNE') : displayLang.toUpperCase()}
               </span>
             </span>
             {!repo.isPrivate && repo.stars > 0 && (
-              <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-[var(--text)] tabular-nums" title={formatStarsCount(repo.stars, lang)}>
-                <Star size={11} className="text-[#fbbf24] fill-[#fbbf24]/25" />
+              <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-xs font-mono font-semibold text-[var(--text)] tabular-nums" title={formatStarsCount(repo.stars, lang)}>
+                <Star size={12} className="text-[#fbbf24] fill-[#fbbf24]/25" />
                 <span>{repo.stars}</span>
               </span>
             )}
-            <span className="repo-card__cta text-theme-accent group-hover:text-[#7dd3fc] flex items-center gap-1 text-[11px] uppercase font-bold tracking-wider font-mono">
+            <span className="repo-card__cta text-theme-accent group-hover:text-[#7dd3fc] flex items-center gap-1 text-xs uppercase font-bold tracking-wider font-mono">
               {lang === 'en' ? 'Details →' : 'Szczegóły →'}
             </span>
           </div>
@@ -125,7 +125,7 @@ const RepoCard = React.memo(function RepoCard({ repo, onSelect, lang, compact }:
             <div className="min-w-0 flex-1">
               <h3
                 translate="no"
-                className="text-[15px] sm:text-base lg:text-[17px] font-bold font-mono text-[var(--text)] group-hover:text-theme-accent transition-colors leading-snug break-words notranslate"
+                className="text-base sm:text-[17px] lg:text-[18px] font-bold font-mono text-[var(--text)] group-hover:text-theme-accent transition-colors leading-snug break-words notranslate"
               >
                 {repo.name}
               </h3>
@@ -152,7 +152,7 @@ const RepoCard = React.memo(function RepoCard({ repo, onSelect, lang, compact }:
             </div>
           </div>
 
-          <p className={`text-sm leading-[1.6] min-h-[2.8rem] mb-4 max-w-[70ch] font-sans line-clamp-3 ${resolvedDesc ? 'text-[var(--text-dim)]' : 'text-[var(--text-dim)]/85 not-italic'}`}>
+          <p className={`text-[15px] sm:text-[15.5px] leading-[1.6] min-h-[3rem] mb-4 max-w-[70ch] font-sans line-clamp-3 ${resolvedDesc ? 'text-[var(--text-dim)]' : 'text-[var(--text-dim)]/85 not-italic'}`}>
             {resolvedDesc || (lang === 'en' ? 'No description yet' : 'Brak opisu')}
           </p>
         </div>
@@ -169,13 +169,13 @@ const RepoCard = React.memo(function RepoCard({ repo, onSelect, lang, compact }:
             </span>
             {repo.createdYear && (
               <span className="inline-flex items-center gap-1 tabular-nums" title={lang === 'en' ? 'Created year' : 'Rok utworzenia'}>
-                <Calendar size={11} className="text-[var(--text-dim)] shrink-0" />
+                <Calendar size={12} className="text-[var(--text-dim)] shrink-0" />
                 <span>{repo.createdYear}</span>
               </span>
             )}
             {!repo.isPrivate && repo.stars > 0 && (
               <span className="inline-flex items-center gap-1 font-semibold text-[var(--text)] tabular-nums" title={formatStarsCount(repo.stars, lang)}>
-                <Star size={11} className="text-[#fbbf24] fill-[#fbbf24]/25" />
+                <Star size={12} className="text-[#fbbf24] fill-[#fbbf24]/25" />
                 <span>{repo.stars}</span>
               </span>
             )}
@@ -183,12 +183,12 @@ const RepoCard = React.memo(function RepoCard({ repo, onSelect, lang, compact }:
 
           {/* Row 2: Non-truncated category badge + Details CTA */}
           <div className="repo-card__bottom">
-            <span className="repo-card__category inline-flex items-center px-2 py-0.5 text-[11px] font-mono uppercase tracking-wider bg-theme-bg2 border border-theme-border text-[var(--text-dim)] group-hover:border-theme-accent/60 group-hover:text-theme-accent transition-colors font-medium rounded-[6px]">
+            <span className="repo-card__category inline-flex items-center px-2 py-0.5 text-xs font-mono uppercase tracking-wider bg-theme-bg2 border border-theme-border text-[var(--text-dim)] group-hover:border-theme-accent/60 group-hover:text-theme-accent transition-colors font-medium rounded-[6px]">
               {catLabel}
             </span>
             <span
               id={`view_details_${repo.name}`}
-              className="repo-card__cta text-theme-accent group-hover:text-[#7dd3fc] transition-colors flex items-center gap-1 text-[11px] font-mono font-bold uppercase tracking-widest"
+              className="repo-card__cta text-theme-accent group-hover:text-[#7dd3fc] transition-colors flex items-center gap-1 text-xs font-mono font-bold uppercase tracking-widest"
             >
               {lang === 'en' ? 'Details →' : 'Szczegóły →'}
             </span>

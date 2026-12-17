@@ -120,80 +120,10 @@ export default function TerminalConsole({
     };
   }, [isOpen]);
 
-  // Lift terminal FAB smoothly when #app_main_footer enters the viewport
+  // Footer already reserves dedicated bottom/right clearance (.app-footer-safe / .footer__inner),
+  // so keep footerLift at 0 instead of shooting the FAB upward over Developer Stats.
   useEffect(() => {
-    if (typeof window === 'undefined' || isOpen || isModalOpen) {
-      setFooterLift(0);
-      return;
-    }
-
-    const footerEl = document.getElementById('app_main_footer');
-    if (!footerEl) return;
-
-    let isIntersectingFooter = false;
-    let rafId: number | null = null;
-
-    const computeLift = () => {
-      rafId = null;
-      if (!isIntersectingFooter) {
-        setFooterLift(0);
-        return;
-      }
-      const rect = footerEl.getBoundingClientRect();
-      const visibleHeight = Math.max(0, Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0));
-      if (visibleHeight <= 0 || rect.top >= window.innerHeight) {
-        setFooterLift(0);
-        return;
-      }
-      const dockExtra = document.body.classList.contains('has-dock') && window.innerWidth < 768 ? 44 : 0;
-      const nextLift = Math.max(0, Math.round(visibleHeight + 16 - dockExtra));
-      setFooterLift(nextLift);
-    };
-
-    const scheduleCompute = () => {
-      if (rafId === null) {
-        rafId = window.requestAnimationFrame(computeLift);
-      }
-    };
-
-    let io: IntersectionObserver | undefined;
-    if (typeof IntersectionObserver !== 'undefined') {
-      io = new IntersectionObserver(
-        (entries) => {
-          const entry = entries[0];
-          if (!entry) return;
-          isIntersectingFooter = entry.isIntersecting;
-          if (!entry.isIntersecting) {
-            setFooterLift(0);
-          } else {
-            scheduleCompute();
-          }
-        },
-        { threshold: Array.from({ length: 21 }, (_, i) => i / 20) }
-      );
-      io.observe(footerEl);
-    }
-
-    const onViewportChange = () => {
-      const rect = footerEl.getBoundingClientRect();
-      isIntersectingFooter = rect.top < window.innerHeight && rect.bottom > 0;
-      if (!isIntersectingFooter) {
-        setFooterLift(0);
-      } else {
-        scheduleCompute();
-      }
-    };
-
-    window.addEventListener('scroll', onViewportChange, { passive: true });
-    window.addEventListener('resize', onViewportChange, { passive: true });
-    onViewportChange();
-
-    return () => {
-      io?.disconnect();
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
-      window.removeEventListener('scroll', onViewportChange);
-      window.removeEventListener('resize', onViewportChange);
-    };
+    setFooterLift(0);
   }, [isOpen, isModalOpen]);
 
   useEffect(() => {
@@ -224,10 +154,10 @@ export default function TerminalConsole({
     });
   }, [lang]);
 
-  // Restore focus to toggle button when terminal console closes
+  // Restore focus to toggle button when terminal console closes without scrolling page
   useEffect(() => {
     if (wasOpenRef.current && !isOpen) {
-      toggleBtnRef.current?.focus();
+      toggleBtnRef.current?.focus({ preventScroll: true });
     }
     wasOpenRef.current = isOpen;
   }, [isOpen]);
@@ -245,7 +175,7 @@ export default function TerminalConsole({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, setIsOpen]);
 
-  // Focus input on console open if pointer is fine
+  // Focus input on console open without triggering unexpected page scroll
   useEffect(() => {
     if (isOpen) {
       stickToBottomRef.current = true;
@@ -253,7 +183,7 @@ export default function TerminalConsole({
         if (logsRef.current) {
           logsRef.current.scrollTop = logsRef.current.scrollHeight;
         }
-        inputRef.current?.focus();
+        inputRef.current?.focus({ preventScroll: true });
       });
     }
   }, [isOpen]);

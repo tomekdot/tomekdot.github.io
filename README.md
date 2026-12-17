@@ -87,6 +87,12 @@ npm run preview
 
 ---
 
+## Dependency Updates
+
+Dependencies are kept current by [Dependabot](https://github.com/tomekdot/tomekdot.github.io/network/updates) (configured in `.github/dependabot.yml`): it opens grouped PRs for npm minor/patch updates and for outdated GitHub Actions, and the CI runs type-check, unit tests and the production build on every PR.
+
+---
+
 ## License
 
 MIT (c) Tomasz Kaczak — see [LICENSE](LICENSE).

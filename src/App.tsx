@@ -55,7 +55,6 @@ import {
   ArrowUpRight,
   Command,
   MoreHorizontal,
-  Info,
   KeyRound
 } from 'lucide-react';
 import { CategoryKey, Repository, BlogPost } from './types';
@@ -2434,11 +2433,11 @@ export default function App() {
                     key={repo.name}
                     type="button"
                     onClick={() => handleSelectRepo(repo)}
-                    className="w-[80vw] max-w-[304px] shrink-0 self-stretch md:w-auto md:max-w-none md:min-w-0 snap-start snap-always border border-[var(--border)] hover:border-[#3b82f6]/60 bg-[var(--bg-1)] hover:bg-[var(--bg-2)] p-4 flex flex-col justify-between text-left transition-[border-color,background-color,box-shadow] duration-150 hover:shadow-[0_12px_28px_-10px_rgba(59,130,246,0.22)] cursor-pointer group min-h-[192px] lg:min-h-0"
+                    className="w-[82vw] max-w-[320px] shrink-0 self-stretch md:w-auto md:max-w-none md:min-w-0 snap-start snap-always border border-[var(--border)] hover:border-[#3b82f6]/60 bg-[var(--bg-1)] hover:bg-[var(--bg-2)] p-4 sm:p-5 flex flex-col justify-between text-left transition-[border-color,background-color,box-shadow] duration-150 hover:shadow-[0_12px_28px_-10px_rgba(59,130,246,0.22)] cursor-pointer group min-h-[200px] lg:min-h-0"
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
-                        <span className="font-mono font-bold tracking-normal text-sm text-white group-hover:text-theme-accent transition-colors truncate" translate="no">
+                        <span className="font-mono font-bold tracking-normal text-[15.5px] sm:text-base text-[var(--text)] group-hover:text-theme-accent transition-colors truncate" translate="no">
                           {repo.name}
                         </span>
                         {!repo.isPrivate && repo.stars > 0 && (
@@ -2448,13 +2447,13 @@ export default function App() {
                           </span>
                         )}
                       </div>
-                      <p className={`mt-2 font-sans tracking-normal text-[13px] leading-relaxed line-clamp-3 ${summary ? 'text-[var(--text)]/90' : 'text-[var(--text-dim)]/85'}`}>
+                      <p className={`mt-2.5 font-sans tracking-normal text-[14.5px] sm:text-[15px] leading-relaxed line-clamp-3 ${summary ? 'text-[var(--text)]/90' : 'text-[var(--text-dim)]/85'}`}>
                         {summary || (appLang === 'en' ? 'No description yet' : 'Brak opisu')}
                       </p>
                     </div>
 
                     <div className="mt-4 pt-2.5 border-t border-[var(--border)] flex flex-col gap-2 w-full">
-                      <div className="flex items-center justify-between gap-2 w-full font-mono text-[11px] text-[var(--text-dim)]">
+                      <div className="flex items-center justify-between gap-2 w-full font-mono text-xs text-[var(--text-dim)]">
                         <span className="inline-flex items-center gap-1.5 min-w-0">
                           <span
                             className="w-2 h-2 rounded-full shrink-0"
@@ -2469,12 +2468,12 @@ export default function App() {
                         )}
                       </div>
                       <div className="flex items-center justify-between gap-2 w-full">
-                        <span className="inline-flex items-center px-1.5 py-0.5 text-[11px] font-mono uppercase tracking-wider bg-theme-bg2 border border-theme-border text-[var(--text-dim)] group-hover:border-theme-accent/60 group-hover:text-theme-accent transition-colors leading-tight whitespace-nowrap">
+                        <span className="inline-flex items-center px-2 py-0.5 text-xs font-mono uppercase tracking-wider bg-theme-bg2 border border-theme-border text-[var(--text-dim)] group-hover:border-theme-accent/60 group-hover:text-theme-accent transition-colors leading-tight whitespace-nowrap">
                           {catLabel}
                         </span>
-                        <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold uppercase tracking-wider text-theme-accent group-hover:text-[#7dd3fc] shrink-0 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1 font-mono text-xs font-bold uppercase tracking-wider text-theme-accent group-hover:text-[#7dd3fc] shrink-0 whitespace-nowrap">
                           <span>{appLang === 'en' ? 'Open' : 'Otwórz'}</span>
-                          <ArrowRight size={12} className="transition-transform group-hover:translate-x-0.5" />
+                          <ArrowRight size={13} className="transition-transform group-hover:translate-x-0.5" />
                         </span>
                       </div>
                     </div>
@@ -2841,7 +2840,7 @@ export default function App() {
 
           <div className="hidden md:block pt-1 shrink-0">
           {activeWorkspaceTab === 'projects' ? (
-            <div key="sidebar-stats-projects" className="sidebar__nav-panel bg-theme-bg1 p-3 sm:p-3.5 md:p-4 border border-theme-border rounded-[8px] space-y-2.5 sm:space-y-3 shadow-xl overflow-hidden box-border">
+            <div key="sidebar-stats-projects" className="sidebar__nav-panel bg-theme-bg1 p-3.5 md:p-4 border border-theme-border rounded-[8px] space-y-3 overflow-hidden box-border">
               {/* Header with Title and Collapsible Toggle */}
               <button
                 type="button"
@@ -2849,22 +2848,19 @@ export default function App() {
                 aria-expanded={!isSidebarStatsCollapsed}
                 aria-controls="sidebar_dev_stats_body"
                 onClick={() => setIsSidebarStatsCollapsed((prev) => !prev)}
-                className={`w-full flex items-center justify-between gap-1.5 min-w-0 text-left cursor-pointer ${!isSidebarStatsCollapsed ? 'border-b border-theme-border pb-2' : ''}`}
+                className={`w-full flex items-center justify-between gap-2 min-w-0 text-left cursor-pointer rounded-[6px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${!isSidebarStatsCollapsed ? 'border-b border-theme-border pb-2.5' : ''}`}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <div className="p-1 bg-theme-bg2 border border-theme-border rounded-[6px] text-theme-accent shrink-0">
-                    <Sparkles size={12} />
-                  </div>
-                  <h2 className="text-xs font-bold uppercase font-mono text-[var(--text)] tracking-wider whitespace-nowrap">
-                    {appLang === 'en' ? 'Developer Stats' : 'Statystyki Twórcy'}
+                  <h2 className="text-[13px] font-bold font-sans text-[var(--text)] truncate">
+                    {appLang === 'en' ? 'Developer stats' : 'Statystyki twórcy'}
                   </h2>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[11px] font-mono font-semibold px-1.5 py-0.5 bg-theme-bg2 border border-theme-border rounded-[6px] text-[var(--text-dim)]">
+                  <span className="text-[11px] font-mono text-[var(--text-dim)]">
                     @tomekdot
                   </span>
                   <ChevronDown
-                    size={13}
+                    size={14}
                     aria-hidden="true"
                     className={`text-[var(--text-dim)] transition-transform duration-150 ${isSidebarStatsCollapsed ? '' : 'rotate-180'}`}
                   />
@@ -2872,122 +2868,120 @@ export default function App() {
               </button>
 
               {!isSidebarStatsCollapsed && (
-              <div id="sidebar_dev_stats_body" className="space-y-2.5 sm:space-y-3">
+              <div id="sidebar_dev_stats_body" className="space-y-3">
 
-              {/* Uniform border outline & 8px radius on all cards; 3px left bar strictly on the 4 metric tiles */}
-              <div translate="no" className="grid grid-cols-2 gap-2 notranslate font-mono">
-                {/* Total Repos (neutral #e8f0ff) */}
+              <div translate="no" className="grid grid-cols-2 gap-2 notranslate">
+                {/* Total Repos */}
                 <button
                   type="button"
                   id="filter_all_sidebar_tile"
                   onClick={() => setSelectedCategory('all')}
-                  className="p-3 rounded-[8px] border border-theme-border hover:border-theme-border-strong border-l-[3px] border-l-[var(--text)] bg-theme-bg2 hover:bg-theme-bg3 transition-colors text-left flex flex-col justify-between group cursor-pointer overflow-hidden min-w-0"
+                  aria-pressed={selectedCategory === 'all'}
+                  className={`p-3 rounded-[8px] border transition-colors text-left flex flex-col justify-between group cursor-pointer overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                    selectedCategory === 'all'
+                      ? 'bg-theme-accent/[0.08] border-theme-accent/60'
+                      : 'bg-theme-bg2 hover:bg-theme-bg3 border-theme-border hover:border-theme-border-strong'
+                  }`}
                   title={appLang === 'en' ? 'Show all repositories' : 'Pokaż wszystkie repozytoria'}
                 >
                   <div className="flex items-center justify-between w-full gap-1">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] truncate">
+                    <span className="text-[11px] font-medium text-[var(--text-dim)] group-hover:text-[var(--text)] truncate">
                       {appLang === 'en' ? 'Repos' : 'Repozytoria'}
                     </span>
-                    <Layers size={11} className="text-[var(--text-dim)] group-hover:text-[var(--text)] shrink-0" />
+                    <Layers size={12} className="text-[var(--text-dim)] group-hover:text-[var(--text)] shrink-0" aria-hidden="true" />
                   </div>
                   <div className="mt-1.5">
-                    <span className="text-2xl sm:text-[26px] font-bold text-[var(--text)] leading-tight block whitespace-nowrap tabular-nums">
+                    <span className="text-2xl font-bold font-mono text-[var(--text)] leading-tight block whitespace-nowrap tabular-nums">
                       <AnimatedNumber value={stats.total} />
                     </span>
-                    <span className="text-[11px] text-[var(--text-dim)] font-normal block mt-1 leading-snug">
+                    <span className="text-[11px] text-[var(--text-dim)] block mt-0.5 leading-snug">
                       {appLang === 'en' ? 'Indexed' : 'Wszystkie'}
                     </span>
                   </div>
                 </button>
 
-                {/* Plugins (sky #38bdf8) */}
+                {/* Plugins */}
                 <button
                   type="button"
                   id="filter_plugins_sidebar_tile"
                   onClick={() => setSelectedCategory(selectedCategory === 'plugins' ? 'all' : 'plugins')}
-                  className={`p-3 rounded-[8px] border border-theme-border hover:border-theme-border-strong border-l-[3px] border-l-theme-accent transition-colors text-left flex flex-col justify-between group cursor-pointer overflow-hidden min-w-0 ${
+                  aria-pressed={selectedCategory === 'plugins'}
+                  className={`p-3 rounded-[8px] border transition-colors text-left flex flex-col justify-between group cursor-pointer overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     selectedCategory === 'plugins'
-                      ? 'bg-theme-accent/[0.08]'
-                      : 'bg-theme-bg2 hover:bg-theme-bg3'
+                      ? 'bg-theme-accent/[0.1] border-theme-accent'
+                      : 'bg-theme-bg2 hover:bg-theme-bg3 border-theme-border hover:border-theme-border-strong'
                   }`}
                   title={appLang === 'en' ? `Show all ${stats.totalPlugins} Trackmania Plugins (PyPlanet & Openplanet)` : `Pokaż wszystkie ${stats.totalPlugins} wtyczki (PyPlanet & Openplanet)`}
                 >
                   <div className="flex items-center justify-between w-full gap-1">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] flex items-center gap-1 min-w-0">
-                      <Gamepad2 size={11} className="text-theme-accent shrink-0" />
-                      <span className="truncate">Plugins</span>
+                    <span className="text-[11px] font-medium text-[var(--text-dim)] group-hover:text-[var(--text)] truncate">
+                      {appLang === 'en' ? 'Plugins' : 'Wtyczki'}
                     </span>
-                    {selectedCategory === 'plugins' && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-theme-accent shrink-0" />
-                    )}
+                    <Gamepad2 size={12} className="text-theme-accent shrink-0" aria-hidden="true" />
                   </div>
                   <div className="mt-1.5">
-                    <span className="text-2xl sm:text-[26px] font-bold text-theme-accent leading-tight block whitespace-nowrap tabular-nums">
+                    <span className="text-2xl font-bold font-mono text-theme-accent leading-tight block whitespace-nowrap tabular-nums">
                       <AnimatedNumber value={stats.totalPlugins} />
                     </span>
-                    <span className="text-[11px] text-[var(--text-dim)] font-normal block mt-1 leading-snug">
-                      {stats.pyplanet} PyP / {stats.openplanet} OP
+                    <span className="text-[11px] text-[var(--text-dim)] font-mono block mt-0.5 leading-snug">
+                      {stats.pyplanet} PyP · {stats.openplanet} OP
                     </span>
                   </div>
                 </button>
 
-                {/* AI Agents (violet #c084fc) */}
+                {/* AI Agents */}
                 <button
                   type="button"
                   id="filter_ai_sidebar_tile"
                   onClick={() => setSelectedCategory(selectedCategory === 'ai' ? 'all' : 'ai')}
-                  className={`p-3 rounded-[8px] border border-theme-border hover:border-theme-border-strong border-l-[3px] border-l-[#c084fc] transition-colors text-left flex flex-col justify-between group cursor-pointer overflow-hidden min-w-0 ${
+                  aria-pressed={selectedCategory === 'ai'}
+                  className={`p-3 rounded-[8px] border transition-colors text-left flex flex-col justify-between group cursor-pointer overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     selectedCategory === 'ai'
-                      ? 'bg-theme-accent/[0.08]'
-                      : 'bg-theme-bg2 hover:bg-theme-bg3'
+                      ? 'bg-[#c084fc]/[0.12] border-[#c084fc]'
+                      : 'bg-theme-bg2 hover:bg-theme-bg3 border-theme-border hover:border-theme-border-strong'
                   }`}
                   title={appLang === 'en' ? 'Filter AI & Autonomous Agents' : 'Pokaż Agentów AI'}
                 >
                   <div className="flex items-center justify-between w-full gap-1">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] flex items-center gap-1 min-w-0">
-                      <Bot size={11} className="text-[#c084fc] shrink-0" />
-                      <span className="truncate">AI Agents</span>
+                    <span className="text-[11px] font-medium text-[var(--text-dim)] group-hover:text-[var(--text)] truncate">
+                      {appLang === 'en' ? 'AI Agents' : 'Agenci AI'}
                     </span>
-                    {selectedCategory === 'ai' && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-theme-accent shrink-0" />
-                    )}
+                    <Bot size={12} className="text-[#c084fc] shrink-0" aria-hidden="true" />
                   </div>
                   <div className="mt-1.5">
-                    <span className="text-2xl sm:text-[26px] font-bold text-[#c084fc] leading-tight block whitespace-nowrap tabular-nums">
+                    <span className="text-2xl font-bold font-mono text-[#c084fc] leading-tight block whitespace-nowrap tabular-nums">
                       <AnimatedNumber value={stats.ai} />
                     </span>
-                    <span className="text-[11px] text-[var(--text-dim)] font-normal block mt-1 leading-snug">
-                      Autonomous
+                    <span className="text-[11px] text-[var(--text-dim)] block mt-0.5 leading-snug">
+                      {appLang === 'en' ? 'Autonomous' : 'Autonomiczne'}
                     </span>
                   </div>
                 </button>
 
-                {/* Forked Repositories (light blue #93c5fd) */}
+                {/* Forked Repositories */}
                 <button
                   type="button"
                   id="filter_forks_sidebar_tile"
                   onClick={() => setSelectedCategory(selectedCategory === 'forked' ? 'all' : 'forked')}
-                  className={`p-3 rounded-[8px] border border-theme-border hover:border-theme-border-strong border-l-[3px] border-l-[#93c5fd] transition-colors text-left flex flex-col justify-between group cursor-pointer overflow-hidden min-w-0 ${
+                  aria-pressed={selectedCategory === 'forked'}
+                  className={`p-3 rounded-[8px] border transition-colors text-left flex flex-col justify-between group cursor-pointer overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
                     selectedCategory === 'forked'
-                      ? 'bg-theme-accent/[0.08]'
-                      : 'bg-theme-bg2 hover:bg-theme-bg3'
+                      ? 'bg-[#93c5fd]/[0.12] border-[#93c5fd]'
+                      : 'bg-theme-bg2 hover:bg-theme-bg3 border-theme-border hover:border-theme-border-strong'
                   }`}
                   title={appLang === 'en' ? `Show all ${stats.forked} Forked Repositories` : `Pokaż wszystkie ${stats.forked} sforkowane repozytoria`}
                 >
                   <div className="flex items-center justify-between w-full gap-1">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] flex items-center gap-1 min-w-0">
-                      <GitFork size={11} className="text-[#93c5fd] shrink-0" />
-                      <span className="truncate">{appLang === 'en' ? 'Forked' : 'Forki'}</span>
+                    <span className="text-[11px] font-medium text-[var(--text-dim)] group-hover:text-[var(--text)] truncate">
+                      {appLang === 'en' ? 'Forked' : 'Forki'}
                     </span>
-                    {selectedCategory === 'forked' && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-theme-accent shrink-0" />
-                    )}
+                    <GitFork size={12} className="text-[#93c5fd] shrink-0" aria-hidden="true" />
                   </div>
                   <div className="mt-1.5">
-                    <span className="text-2xl sm:text-[26px] font-bold text-[#93c5fd] leading-tight block whitespace-nowrap tabular-nums">
+                    <span className="text-2xl font-bold font-mono text-[#93c5fd] leading-tight block whitespace-nowrap tabular-nums">
                       <AnimatedNumber value={stats.forked} />
                     </span>
-                    <span className="text-[11px] text-[var(--text-dim)] font-normal block mt-1 leading-snug">
+                    <span className="text-[11px] text-[var(--text-dim)] block mt-0.5 leading-snug">
                       {appLang === 'en' ? 'Forks' : 'Sforkowane'}
                     </span>
                   </div>
@@ -2996,68 +2990,65 @@ export default function App() {
 
               {/* Latest Update Card */}
               {stats.latestUpdated && (
-                <div
+                <button
+                  type="button"
                   onClick={() => stats.latestUpdated && handleSelectRepo(stats.latestUpdated)}
-                  className="p-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent/60 transition-colors cursor-pointer space-y-1 group overflow-hidden"
+                  className="w-full p-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent/60 transition-colors cursor-pointer space-y-1 text-left group overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                 >
-                  <div className="flex items-center justify-between text-[11px] font-mono font-semibold uppercase gap-2">
-                    <span className="flex items-center gap-2 text-[var(--text)] truncate">
-                      <span className="w-2 h-2 rounded-full bg-[#34d399] shadow-[0_0_8px_#34d399] inline-block shrink-0" />
-                      <span className="truncate">{appLang === 'en' ? 'Latest Update' : 'Ostatnia Zmiana'}</span>
+                  <div className="flex items-center justify-between text-[11px] font-medium gap-2">
+                    <span className="flex items-center gap-1.5 text-[var(--text-dim)] truncate">
+                      <GitCommit size={12} className="text-theme-accent shrink-0" aria-hidden="true" />
+                      <span className="truncate">{appLang === 'en' ? 'Latest update' : 'Ostatnia zmiana'}</span>
                     </span>
                     {safeDateYmd(stats.latestUpdated.pushedAt) && (
-                      <span className="text-[var(--text-dim)] font-mono font-normal text-[11px] shrink-0 tabular-nums">
+                      <span className="text-[var(--text-dim)] font-mono text-[11px] shrink-0 tabular-nums">
                         {safeDateYmd(stats.latestUpdated.pushedAt)}
                       </span>
                     )}
                   </div>
-                  <p className="text-xs font-bold font-mono text-white group-hover:text-theme-accent transition-colors truncate pt-0.5">
+                  <p className="text-[13px] font-semibold font-mono text-[var(--text)] group-hover:text-theme-accent transition-colors truncate">
                     {stats.latestUpdated.name}
                   </p>
-                  <p className="text-[11px] text-[var(--text-dim)] font-sans line-clamp-1">
+                  <p className="text-[12px] text-[var(--text-dim)] font-sans line-clamp-1">
                     {appLang === 'en' ? stats.latestUpdated.desc : (stats.latestUpdated.descPl || stats.latestUpdated.desc)}
                   </p>
-                </div>
+                </button>
               )}
 
-              {/* Secondary Outlined Action Button */}
+              {/* Secondary Action Button */}
               <button
                 type="button"
                 id="open_dev_stats_modal_sidebar_btn"
                 onClick={() => setIsStatsModalOpen(true)}
-                className="w-full p-3 rounded-[8px] bg-theme-bg2/60 hover:bg-theme-accent/[0.1] border border-theme-border hover:border-theme-accent text-[var(--text)] hover:text-theme-accent font-mono font-bold uppercase tracking-[0.08em] text-[11px] transition-colors cursor-pointer flex items-center justify-center gap-2 group overflow-hidden"
+                className="w-full min-h-[44px] px-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text)] hover:text-theme-accent font-sans font-semibold text-[13px] transition-colors cursor-pointer flex items-center justify-center gap-2 group overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
               >
-                <Sparkles size={12} className="text-[var(--text-dim)] group-hover:text-theme-accent transition-colors shrink-0" />
-                <span className="whitespace-nowrap">{appLang === 'en' ? 'FULL STATS & LOGS' : 'PEŁNE STATYSTYKI'}</span>
-                <span className="text-[var(--text-dim)] group-hover:text-theme-accent shrink-0">→</span>
+                <span>{appLang === 'en' ? 'Full stats & logs' : 'Pełne statystyki'}</span>
+                <ArrowRight size={14} className="text-[var(--text-dim)] group-hover:text-theme-accent group-hover:translate-x-0.5 transition-all shrink-0" aria-hidden="true" />
               </button>
               </div>
               )}
             </div>
           ) : (
-            <div key="sidebar-stats-blog" className="sidebar__nav-panel bg-theme-bg1 p-3 sm:p-3.5 md:p-4 border border-theme-border rounded-[8px] space-y-2.5 sm:space-y-3 shadow-xl overflow-hidden box-border flex flex-col">
+            <div key="sidebar-stats-blog" className="sidebar__nav-panel bg-theme-bg1 p-3.5 md:p-4 border border-theme-border rounded-[8px] space-y-3 overflow-hidden box-border flex flex-col">
               <button
                 type="button"
                 id="sidebar_journal_stats_toggle_btn"
                 aria-expanded={!isSidebarStatsCollapsed}
                 aria-controls="sidebar_journal_stats_body"
                 onClick={() => setIsSidebarStatsCollapsed((prev) => !prev)}
-                className={`w-full flex items-center justify-between gap-1.5 min-w-0 text-left cursor-pointer ${!isSidebarStatsCollapsed ? 'border-b border-theme-border pb-2' : ''}`}
+                className={`w-full flex items-center justify-between gap-2 min-w-0 text-left cursor-pointer rounded-[6px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${!isSidebarStatsCollapsed ? 'border-b border-theme-border pb-2.5' : ''}`}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <div className="p-1 bg-theme-bg2 border border-theme-border rounded-[6px] text-theme-accent shrink-0">
-                    <Sparkles size={12} />
-                  </div>
-                  <h2 className="text-xs font-bold uppercase font-mono text-[var(--text)] tracking-wider whitespace-nowrap">
-                    {appLang === 'en' ? 'Journal Stats' : 'Statystyki Bloga'}
+                  <h2 className="text-[13px] font-bold font-sans text-[var(--text)] truncate">
+                    {appLang === 'en' ? 'Journal stats' : 'Statystyki bloga'}
                   </h2>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[11px] font-mono font-semibold uppercase px-1.5 py-0.5 bg-theme-bg2 border border-theme-border rounded-[6px] text-[var(--text-dim)]">
-                    DEV LOG
+                  <span className="text-[11px] font-mono text-[var(--text-dim)]">
+                    dev log
                   </span>
                   <ChevronDown
-                    size={13}
+                    size={14}
                     aria-hidden="true"
                     className={`text-[var(--text-dim)] transition-transform duration-150 ${isSidebarStatsCollapsed ? '' : 'rotate-180'}`}
                   />
@@ -3065,9 +3056,9 @@ export default function App() {
               </button>
 
               {!isSidebarStatsCollapsed && (
-              <div id="sidebar_journal_stats_body" className="space-y-2.5 sm:space-y-3">
+              <div id="sidebar_journal_stats_body" className="space-y-3">
 
-              {/* Single Primary CTA to Constellation Map */}
+              {/* Primary CTA to Constellation Map */}
               <button
                 type="button"
                 id="open_galaxy_map_primary_btn"
@@ -3075,7 +3066,7 @@ export default function App() {
                   setGalaxyFilterMode('all');
                   setIsGalaxyModalOpen(true);
                 }}
-                className="btn-primary w-full h-11 px-3.5 rounded-[8px] border-0 font-mono font-bold uppercase tracking-[0.06em] text-xs cursor-pointer flex items-center justify-between gap-2 shadow-md group"
+                className="btn-primary w-full min-h-[44px] px-3.5 rounded-[8px] border-0 font-sans font-semibold text-[13px] cursor-pointer flex items-center justify-between gap-2 group"
                 title={appLang === 'en' ? 'Open constellation map' : 'Otwórz mapę konstelacji'}
               >
                 <span className="flex items-center gap-2 min-w-0">
@@ -3085,27 +3076,29 @@ export default function App() {
                 <ArrowRight size={14} className="shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
               </button>
 
-              {/* Posts (#4ade80) & Tags (#a78bfa) Filter Toggle Tiles */}
-              <div className="grid grid-cols-2 gap-2 font-mono">
+              {/* Posts & Tags Filter Toggle Tiles */}
+              <div className="grid grid-cols-2 gap-2">
                 <button 
                   type="button"
                   id="journal_posts_filter_tile"
                   aria-pressed={selectedBlogTag === 'all' && blogSearchQuery.trim() === ''}
                   onClick={handleFocusAllBlogPosts}
-                  className={`stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-border-strong border-l-[3px] border-l-[#4ade80] transition-all duration-150 active:scale-[0.97] flex flex-col justify-between text-left cursor-pointer group overflow-hidden min-w-0 ${
+                  className={`stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border transition-all duration-150 active:scale-[0.98] flex flex-col justify-between text-left cursor-pointer group overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                    selectedBlogTag === 'all' && blogSearchQuery.trim() === ''
+                      ? 'border-[#4ade80]/70 bg-[#4ade80]/[0.08]'
+                      : 'border-theme-border hover:border-theme-border-strong'
+                  } ${
                     isBlogStreamPulsing ? 'journal-stat-tile--confirm' : ''
                   }`}
                   title={appLang === 'en' ? 'Show & highlight all journal posts' : 'Pokaż i podświetl wszystkie wpisy'}
                 >
                   <div className="flex items-center justify-between w-full gap-1">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] transition-colors truncate">
+                    <span className="text-[11px] font-medium text-[var(--text-dim)] group-hover:text-[var(--text)] transition-colors truncate">
                       {appLang === 'en' ? 'Posts' : 'Wpisy'}
                     </span>
-                    {selectedBlogTag === 'all' && blogSearchQuery.trim() === '' && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#4ade80] shrink-0" />
-                    )}
+                    <BookOpen size={12} className="text-[#4ade80] shrink-0" aria-hidden="true" />
                   </div>
-                  <span className="text-2xl sm:text-[26px] font-bold text-[#4ade80] leading-tight tabular-nums mt-1.5 block">
+                  <span className="text-2xl font-bold font-mono text-[#4ade80] leading-tight tabular-nums mt-1.5 block">
                     <AnimatedNumber value={BLOG_POSTS.length} />
                   </span>
                 </button>
@@ -3118,18 +3111,20 @@ export default function App() {
                     setIsBlogTagsCollapsed(false);
                     setShowAllBlogTags((v) => !v);
                   }}
-                  className="stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-border-strong border-l-[3px] border-l-[#a78bfa] transition-all duration-150 active:scale-[0.97] flex flex-col justify-between text-left cursor-pointer group overflow-hidden min-w-0"
+                  className={`stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border transition-all duration-150 active:scale-[0.98] flex flex-col justify-between text-left cursor-pointer group overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent ${
+                    showAllBlogTags || selectedBlogTag !== 'all'
+                      ? 'border-[#a78bfa]/70 bg-[#a78bfa]/[0.1]'
+                      : 'border-theme-border hover:border-theme-border-strong'
+                  }`}
                   title={appLang === 'en' ? 'Toggle all blog tags' : 'Rozwiń wszystkie tagi bloga'}
                 >
                   <div className="flex items-center justify-between w-full gap-1">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] group-hover:text-[var(--text)] transition-colors truncate">
+                    <span className="text-[11px] font-medium text-[var(--text-dim)] group-hover:text-[var(--text)] transition-colors truncate">
                       {appLang === 'en' ? 'Tags' : 'Tagi'}
                     </span>
-                    {(showAllBlogTags || selectedBlogTag !== 'all') && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#a78bfa] shrink-0" />
-                    )}
+                    <Tag size={12} className="text-[#a78bfa] shrink-0" aria-hidden="true" />
                   </div>
-                  <span className="text-2xl sm:text-[26px] font-bold text-[#a78bfa] leading-tight tabular-nums mt-1.5 block">
+                  <span className="text-2xl font-bold font-mono text-[#a78bfa] leading-tight tabular-nums mt-1.5 block">
                     <AnimatedNumber value={allBlogTags.length} />
                   </span>
                 </button>
@@ -3144,11 +3139,10 @@ export default function App() {
                   setBlogStatsOpenKey(k => k + 1);
                   setIsBlogStatsModalOpen(true);
                 }}
-                className="w-full h-11 px-3 rounded-[8px] bg-theme-bg2/60 hover:bg-theme-accent/[0.1] border border-theme-border hover:border-theme-accent text-[var(--text)] hover:text-theme-accent font-mono font-bold uppercase tracking-[0.06em] text-[11px] transition-colors cursor-pointer flex items-center justify-center gap-2 group overflow-hidden"
+                className="w-full min-h-[44px] px-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text)] hover:text-theme-accent font-sans font-semibold text-[13px] transition-colors cursor-pointer flex items-center justify-center gap-2 group overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
               >
-                <Sparkles size={12} className="text-[var(--text-dim)] group-hover:text-theme-accent transition-colors shrink-0" />
-                <span className="whitespace-nowrap">{appLang === 'en' ? 'Blog stats & AI' : 'Statystyki bloga i AI'}</span>
-                <span className="text-[var(--text-dim)] group-hover:text-theme-accent shrink-0">→</span>
+                <span>{appLang === 'en' ? 'Blog stats & AI' : 'Statystyki bloga i AI'}</span>
+                <ArrowRight size={14} className="text-[var(--text-dim)] group-hover:text-theme-accent group-hover:translate-x-0.5 transition-all shrink-0" aria-hidden="true" />
               </button>
               </div>
               )}
@@ -3867,129 +3861,157 @@ export default function App() {
           {/* Mobile-only Developer / Journal Stats placed AFTER the projects/blog stream so content is first */}
           <div className="md:hidden mt-6">
             {activeWorkspaceTab === 'projects' ? (
-              <div className="bg-theme-bg1 p-3.5 border border-theme-border space-y-3 shadow-xl overflow-hidden">
-                <div className="flex items-center justify-between border-b border-theme-border pb-2 gap-2">
-                  <div className="flex items-center gap-2">
-                    <div className="p-1 bg-theme-bg2 border border-theme-border text-theme-accent shrink-0">
-                      <Sparkles size={12} />
-                    </div>
-                    <h2 className="text-xs font-bold uppercase font-mono text-[var(--text)] tracking-wider">
-                      {appLang === 'en' ? 'Developer Stats' : 'Statystyki Twórcy'}
-                    </h2>
-                  </div>
-                  <span className="text-[11px] font-mono font-semibold px-1.5 py-0.5 bg-theme-bg2 border border-theme-border text-[var(--text-dim)]">
+              <div className="bg-theme-bg1 p-4 border border-theme-border rounded-[8px] space-y-3 overflow-hidden">
+                <div className="flex items-center justify-between border-b border-theme-border pb-2.5 gap-2">
+                  <h2 className="text-[14px] font-bold font-sans text-[var(--text)]">
+                    {appLang === 'en' ? 'Developer stats' : 'Statystyki twórcy'}
+                  </h2>
+                  <span className="text-[11px] font-mono text-[var(--text-dim)]">
                     @tomekdot
                   </span>
                 </div>
 
-                {/* Horizontal Snap Stat Strip */}
-                <div translate="no" className="flex gap-2 overflow-x-auto snap-x snap-mandatory pb-1.5 notranslate font-mono">
+                <div translate="no" className="grid grid-cols-2 gap-2 notranslate">
                   <button
                     type="button"
+                    aria-pressed={selectedCategory === 'all'}
                     onClick={() => { setSelectedCategory('all'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                    className={`flex-[0_0_118px] snap-start p-3 border border-l-[3px] border-l-[var(--text)] text-left cursor-pointer ${
-                      selectedCategory === 'all' ? 'bg-theme-accent/[0.08] border-theme-accent' : 'bg-theme-bg2 border-theme-border'
+                    className={`p-3 rounded-[8px] border text-left cursor-pointer transition-colors ${
+                      selectedCategory === 'all'
+                        ? 'bg-theme-accent/[0.08] border-theme-accent/60'
+                        : 'bg-theme-bg2 border-theme-border'
                     }`}
                   >
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] block truncate">
-                      {appLang === 'en' ? 'Repos' : 'Repo'}
-                    </span>
-                    <span className="text-2xl font-bold text-[var(--text)] leading-tight block mt-1 tabular-nums">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-medium text-[var(--text-dim)] truncate">
+                        {appLang === 'en' ? 'Repos' : 'Repozytoria'}
+                      </span>
+                      <Layers size={12} className="text-[var(--text-dim)] shrink-0" aria-hidden="true" />
+                    </div>
+                    <span className="text-2xl font-bold font-mono text-[var(--text)] leading-tight block mt-1 tabular-nums">
                       <AnimatedNumber value={stats.total} />
                     </span>
-                    <span className="text-[11px] text-[var(--text-dim)] block mt-0.5 truncate">{appLang === 'en' ? 'Indexed' : 'Wszystkie'}</span>
+                    <span className="text-[11px] text-[var(--text-dim)] block mt-0.5 truncate">
+                      {appLang === 'en' ? 'Indexed' : 'Wszystkie'}
+                    </span>
                   </button>
 
                   <button
                     type="button"
+                    aria-pressed={selectedCategory === 'plugins'}
                     onClick={() => { setSelectedCategory(selectedCategory === 'plugins' ? 'all' : 'plugins'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                    className={`flex-[0_0_126px] snap-start p-3 border border-l-[3px] border-l-theme-accent text-left cursor-pointer ${
-                      selectedCategory === 'plugins' ? 'bg-theme-accent/[0.08] border-theme-accent' : 'bg-theme-bg2 border-theme-border'
+                    className={`p-3 rounded-[8px] border text-left cursor-pointer transition-colors ${
+                      selectedCategory === 'plugins'
+                        ? 'bg-theme-accent/[0.1] border-theme-accent'
+                        : 'bg-theme-bg2 border-theme-border'
                     }`}
                   >
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] block truncate">Plugins</span>
-                    <span className="text-2xl font-bold text-theme-accent leading-tight block mt-1 tabular-nums">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-medium text-[var(--text-dim)] truncate">
+                        {appLang === 'en' ? 'Plugins' : 'Wtyczki'}
+                      </span>
+                      <Gamepad2 size={12} className="text-theme-accent shrink-0" aria-hidden="true" />
+                    </div>
+                    <span className="text-2xl font-bold font-mono text-theme-accent leading-tight block mt-1 tabular-nums">
                       <AnimatedNumber value={stats.totalPlugins} />
                     </span>
-                    <span className="text-[11px] text-[var(--text-dim)] block mt-0.5 truncate">{stats.pyplanet} PyP / {stats.openplanet} OP</span>
+                    <span className="text-[11px] text-[var(--text-dim)] font-mono block mt-0.5 truncate">
+                      {stats.pyplanet} PyP · {stats.openplanet} OP
+                    </span>
                   </button>
 
                   <button
                     type="button"
+                    aria-pressed={selectedCategory === 'ai'}
                     onClick={() => { setSelectedCategory(selectedCategory === 'ai' ? 'all' : 'ai'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                    className={`flex-[0_0_122px] snap-start p-3 border border-l-[3px] border-l-[#c084fc] text-left cursor-pointer ${
-                      selectedCategory === 'ai' ? 'bg-theme-accent/[0.08] border-theme-accent' : 'bg-theme-bg2 border-theme-border'
+                    className={`p-3 rounded-[8px] border text-left cursor-pointer transition-colors ${
+                      selectedCategory === 'ai'
+                        ? 'bg-[#c084fc]/[0.12] border-[#c084fc]'
+                        : 'bg-theme-bg2 border-theme-border'
                     }`}
                   >
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] block truncate">AI Agents</span>
-                    <span className="text-2xl font-bold text-[#c084fc] leading-tight block mt-1 tabular-nums">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-medium text-[var(--text-dim)] truncate">
+                        {appLang === 'en' ? 'AI Agents' : 'Agenci AI'}
+                      </span>
+                      <Bot size={12} className="text-[#c084fc] shrink-0" aria-hidden="true" />
+                    </div>
+                    <span className="text-2xl font-bold font-mono text-[#c084fc] leading-tight block mt-1 tabular-nums">
                       <AnimatedNumber value={stats.ai} />
                     </span>
-                    <span className="text-[11px] text-[var(--text-dim)] block mt-0.5 truncate">Autonomous</span>
+                    <span className="text-[11px] text-[var(--text-dim)] block mt-0.5 truncate">
+                      {appLang === 'en' ? 'Autonomous' : 'Autonomiczne'}
+                    </span>
                   </button>
 
                   <button
                     type="button"
+                    aria-pressed={selectedCategory === 'forked'}
                     onClick={() => { setSelectedCategory(selectedCategory === 'forked' ? 'all' : 'forked'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                    className={`flex-[0_0_122px] snap-start p-3 rounded-[8px] border border-l-[3px] border-l-[#93c5fd] text-left cursor-pointer ${
-                      selectedCategory === 'forked' ? 'bg-theme-accent/[0.08] border-theme-accent' : 'bg-theme-bg2 border-theme-border'
+                    className={`p-3 rounded-[8px] border text-left cursor-pointer transition-colors ${
+                      selectedCategory === 'forked'
+                        ? 'bg-[#93c5fd]/[0.12] border-[#93c5fd]'
+                        : 'bg-theme-bg2 border-theme-border'
                     }`}
                   >
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-dim)] block truncate">{appLang === 'en' ? 'Forked' : 'Forki'}</span>
-                    <span className="text-2xl font-bold text-[#93c5fd] leading-tight block mt-1 tabular-nums">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-medium text-[var(--text-dim)] truncate">
+                        {appLang === 'en' ? 'Forked' : 'Forki'}
+                      </span>
+                      <GitFork size={12} className="text-[#93c5fd] shrink-0" aria-hidden="true" />
+                    </div>
+                    <span className="text-2xl font-bold font-mono text-[#93c5fd] leading-tight block mt-1 tabular-nums">
                       <AnimatedNumber value={stats.forked} />
                     </span>
-                    <span className="text-[11px] text-[var(--text-dim)] block mt-0.5 truncate">{appLang === 'en' ? 'Forks' : 'Sforkowane'}</span>
+                    <span className="text-[11px] text-[var(--text-dim)] block mt-0.5 truncate">
+                      {appLang === 'en' ? 'Forks' : 'Sforkowane'}
+                    </span>
                   </button>
                 </div>
 
                 {stats.latestUpdated && (
-                  <div
+                  <button
+                    type="button"
                     onClick={() => stats.latestUpdated && handleSelectRepo(stats.latestUpdated)}
-                    className="p-3 rounded-[8px] bg-theme-bg2 border border-theme-border hover:border-theme-accent/60 cursor-pointer space-y-1"
+                    className="w-full p-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent/60 cursor-pointer space-y-1 text-left transition-colors"
                   >
-                    <div className="flex items-center justify-between text-[11px] font-mono font-semibold uppercase gap-2">
-                      <span className="flex items-center gap-2 text-[var(--text)] truncate">
-                        <span className="w-2 h-2 rounded-full bg-[#34d399] inline-block shrink-0" />
-                        <span>{appLang === 'en' ? 'Latest Update' : 'Ostatnia Zmiana'}</span>
+                    <div className="flex items-center justify-between text-[11px] font-medium gap-2">
+                      <span className="flex items-center gap-1.5 text-[var(--text-dim)] truncate">
+                        <GitCommit size={12} className="text-theme-accent shrink-0" aria-hidden="true" />
+                        <span>{appLang === 'en' ? 'Latest update' : 'Ostatnia zmiana'}</span>
                       </span>
                       {safeDateYmd(stats.latestUpdated.pushedAt) && (
-                        <span className="text-[var(--text-dim)] font-normal tabular-nums">{safeDateYmd(stats.latestUpdated.pushedAt)}</span>
+                        <span className="text-[var(--text-dim)] font-mono tabular-nums shrink-0">{safeDateYmd(stats.latestUpdated.pushedAt)}</span>
                       )}
                     </div>
-                    <p className="text-xs font-bold font-mono text-white truncate">{stats.latestUpdated.name}</p>
-                  </div>
+                    <p className="text-[13px] font-semibold font-mono text-[var(--text)] truncate">{stats.latestUpdated.name}</p>
+                  </button>
                 )}
 
                 <button
                   type="button"
                   onClick={() => setIsStatsModalOpen(true)}
-                  className="w-full h-11 px-3 rounded-[8px] bg-theme-bg2/60 border border-theme-border hover:border-theme-accent text-[var(--text)] hover:text-theme-accent font-mono font-bold uppercase tracking-[0.08em] text-xs transition-colors cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full min-h-[44px] px-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text)] hover:text-theme-accent font-sans font-semibold text-[13px] transition-colors cursor-pointer flex items-center justify-center gap-2"
                 >
-                  <Sparkles size={13} className="text-[var(--text-dim)] shrink-0" />
-                  <span>{appLang === 'en' ? 'FULL STATS & LOGS →' : 'PEŁNE STATYSTYKI →'}</span>
+                  <span>{appLang === 'en' ? 'Full stats & logs' : 'Pełne statystyki'}</span>
+                  <ArrowRight size={14} className="text-[var(--text-dim)] shrink-0" aria-hidden="true" />
                 </button>
               </div>
             ) : (
-              <div className="bg-theme-bg1 p-3.5 border border-theme-border rounded-[8px] space-y-3 shadow-xl overflow-hidden">
-                <div className="flex items-center justify-between border-b border-theme-border pb-2 gap-2">
-                  <div className="flex items-center gap-2">
-                    <div className="p-1 bg-theme-bg2 border border-theme-border rounded-[6px] text-theme-accent shrink-0">
-                      <Sparkles size={12} />
-                    </div>
-                    <h2 className="text-xs font-bold uppercase font-mono text-[var(--text)] tracking-wider">
-                      {appLang === 'en' ? 'Journal Stats' : 'Statystyki Bloga'}
-                    </h2>
-                  </div>
-                  <span className="text-[11px] font-mono font-semibold uppercase px-1.5 py-0.5 bg-theme-bg2 border border-theme-border rounded-[6px] text-[var(--text-dim)]">
-                    DEV LOG
+              <div className="bg-theme-bg1 p-4 border border-theme-border rounded-[8px] space-y-3 overflow-hidden">
+                <div className="flex items-center justify-between border-b border-theme-border pb-2.5 gap-2">
+                  <h2 className="text-[14px] font-bold font-sans text-[var(--text)]">
+                    {appLang === 'en' ? 'Journal stats' : 'Statystyki bloga'}
+                  </h2>
+                  <span className="text-[11px] font-mono text-[var(--text-dim)]">
+                    dev log
                   </span>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => { setGalaxyFilterMode('all'); setIsGalaxyModalOpen(true); }}
-                  className="btn-primary w-full h-11 px-3.5 rounded-[8px] border-0 font-mono font-bold uppercase tracking-[0.06em] text-xs flex items-center justify-between cursor-pointer"
+                  className="btn-primary w-full min-h-[44px] px-3.5 rounded-[8px] border-0 font-sans font-semibold text-[13px] flex items-center justify-between cursor-pointer"
                 >
                   <span className="flex items-center gap-2">
                     <Compass size={15} aria-hidden="true" />
@@ -3998,22 +4020,24 @@ export default function App() {
                   <ArrowRight size={14} aria-hidden="true" />
                 </button>
 
-                <div className="grid grid-cols-2 gap-2 font-mono">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     aria-pressed={selectedBlogTag === 'all' && blogSearchQuery.trim() === ''}
                     onClick={handleFocusAllBlogPosts}
-                    className={`stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 border border-theme-border border-l-[3px] border-l-[#4ade80] text-left cursor-pointer transition-all duration-150 active:scale-[0.97] ${
+                    className={`stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 border text-left cursor-pointer transition-all duration-150 active:scale-[0.98] ${
+                      selectedBlogTag === 'all' && blogSearchQuery.trim() === ''
+                        ? 'border-[#4ade80]/70 bg-[#4ade80]/[0.08]'
+                        : 'border-theme-border'
+                    } ${
                       isBlogStreamPulsing ? 'journal-stat-tile--confirm' : ''
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-[11px] font-semibold uppercase text-[var(--text-dim)] block">{appLang === 'en' ? 'Posts' : 'Wpisy'}</span>
-                      {selectedBlogTag === 'all' && blogSearchQuery.trim() === '' && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#4ade80] shrink-0" />
-                      )}
+                      <span className="text-[11px] font-medium text-[var(--text-dim)] block">{appLang === 'en' ? 'Posts' : 'Wpisy'}</span>
+                      <BookOpen size={12} className="text-[#4ade80] shrink-0" aria-hidden="true" />
                     </div>
-                    <span className="text-2xl font-bold text-[#4ade80] tabular-nums block mt-1">
+                    <span className="text-2xl font-bold font-mono text-[#4ade80] tabular-nums block mt-1">
                       <AnimatedNumber value={BLOG_POSTS.length} />
                     </span>
                   </button>
@@ -4023,10 +4047,15 @@ export default function App() {
                     onClick={() => {
                       setIsMobileSidebarOpen(true);
                     }}
-                    className="stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 border border-theme-border border-l-[3px] border-l-[#a78bfa] text-left cursor-pointer"
+                    className={`stat-tile journal-stat-tile p-3 rounded-[8px] bg-theme-bg2 border text-left cursor-pointer transition-colors ${
+                      selectedBlogTag !== 'all' ? 'border-[#a78bfa]/70 bg-[#a78bfa]/[0.1]' : 'border-theme-border'
+                    }`}
                   >
-                    <span className="text-[11px] font-semibold uppercase text-[var(--text-dim)] block">{appLang === 'en' ? 'Tags' : 'Tagi'}</span>
-                    <span className="text-2xl font-bold text-[#a78bfa] tabular-nums block mt-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-medium text-[var(--text-dim)] block">{appLang === 'en' ? 'Tags' : 'Tagi'}</span>
+                      <Tag size={12} className="text-[#a78bfa] shrink-0" aria-hidden="true" />
+                    </div>
+                    <span className="text-2xl font-bold font-mono text-[#a78bfa] tabular-nums block mt-1">
                       <AnimatedNumber value={allBlogTags.length} />
                     </span>
                   </button>
@@ -4039,10 +4068,10 @@ export default function App() {
                     setBlogStatsOpenKey(k => k + 1);
                     setIsBlogStatsModalOpen(true);
                   }}
-                  className="w-full h-11 px-3 rounded-[8px] bg-theme-bg2/60 border border-theme-border hover:border-theme-accent text-[var(--text)] hover:text-theme-accent font-mono font-bold uppercase tracking-[0.06em] text-xs transition-colors cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full min-h-[44px] px-3 rounded-[8px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border hover:border-theme-accent text-[var(--text)] hover:text-theme-accent font-sans font-semibold text-[13px] transition-colors cursor-pointer flex items-center justify-center gap-2"
                 >
-                  <Sparkles size={13} className="text-[var(--text-dim)] shrink-0" />
-                  <span>{appLang === 'en' ? 'Blog stats & AI →' : 'Statystyki bloga i AI →'}</span>
+                  <span>{appLang === 'en' ? 'Blog stats & AI' : 'Statystyki bloga i AI'}</span>
+                  <ArrowRight size={14} className="text-[var(--text-dim)] shrink-0" aria-hidden="true" />
                 </button>
               </div>
             )}
@@ -4055,8 +4084,8 @@ export default function App() {
         id="app_main_footer"
         className="bg-[var(--bg-0)] app-footer-safe"
       >
-        <div className="footer__inner">
-          <div className="footer__brand">
+        <div className="footer__inner relative">
+          <div className="footer__brand pr-12 min-[1280px]:pr-0">
             <div translate="no" className="footer__title notranslate">
               © 2026 tomekdot
             </div>
@@ -4075,21 +4104,10 @@ export default function App() {
                 const themeLabel = appLang === 'en'
                   ? resolvedThemeName.charAt(0).toUpperCase() + resolvedThemeName.slice(1)
                   : (resolvedThemeName === 'morning' ? 'Poranek' : resolvedThemeName === 'day' ? 'Dzień' : resolvedThemeName === 'evening' ? 'Wieczór' : 'Noc');
-                const tipText = appLang === 'en'
-                  ? `Active theme: ${themeLabel}${themeMode === 'auto' ? ' (Auto)' : ''}`
-                  : `Aktywny motyw: ${themeLabel}${themeMode === 'auto' ? ' (Auto)' : ''}`;
+                const modeSuffix = themeMode === 'auto' ? ' (auto)' : '';
                 return (
-                  <span className="inline-flex items-center gap-1.5">
-                    <span>{appLang === 'en' ? 'Theme follows local time' : 'Motyw podąża za lokalnym czasem'}</span>
-                    <button
-                      type="button"
-                      aria-label={tipText}
-                      data-tip={tipText}
-                      title={tipText}
-                      className="inline-flex items-center justify-center w-6 h-6 rounded-full text-[var(--text-dim)] hover:text-[var(--text)] transition-colors cursor-help"
-                    >
-                      <Info size={13} aria-hidden="true" />
-                    </button>
+                  <span>
+                    {appLang === 'en' ? `Theme: ${themeLabel}${modeSuffix}` : `Motyw: ${themeLabel}${modeSuffix}`}
                   </span>
                 );
               })()}
@@ -4154,7 +4172,7 @@ export default function App() {
               aria-label={appLang === 'en' ? 'Back to top' : 'Wróć na górę'}
               data-tip={appLang === 'en' ? 'Back to top' : 'Wróć na górę'}
               title={appLang === 'en' ? 'Back to top' : 'Wróć na górę'}
-              className="w-11 h-11 rounded-[6px] inline-flex items-center justify-center bg-[var(--bg-1)] border border-[var(--border)] hover:border-theme-accent text-theme-accent hover:text-white transition-colors cursor-pointer ml-auto min-[1100px]:ml-0 shrink-0"
+              className="w-10 h-10 rounded-[6px] inline-flex items-center justify-center bg-[var(--bg-1)] border border-[var(--border)] hover:border-theme-accent text-theme-accent hover:text-white transition-colors cursor-pointer shrink-0 absolute top-6 right-4 sm:right-6 min-[1280px]:static"
             >
               <ArrowUp size={16} aria-hidden="true" />
             </button>

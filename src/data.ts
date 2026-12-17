@@ -5,6 +5,7 @@
 
 import { CategoryKey, CategorySpec, Repository, BlogPost } from './types';
 import { needsPolishTranslation, resolveRepoPolishDesc } from './lib/repoTranslate';
+import { isBoilerplateText } from './lib/repoOverviewExtractors';
 
 export const CATEGORIES: Record<CategoryKey, CategorySpec> = {
   ai: {
@@ -563,21 +564,11 @@ export function generateRepoFeatures(name: string, cat: CategoryKey[], desc?: st
       };
     }
 
-    // Default rich PyPlanet plugin features
+    // Fallback without hallucinated generic bullet claims when exact PyPlanet subtype is unknown
     return {
-      pl: [
-        `Asynchroniczna obsługa zdarzeń serwera TrackMania w pętli asyncio dla wtyczki ${cleanTitle}`,
-        `Dedykowane komendy czatu (/... ) z walidacją uprawnień graczy i natychmiastowym feedbackiem`,
-        "Dynamiczny widżet interfejsu ManiaLink/ManiaScript renderowany w czasie rzeczywistym w oknie gry",
-        "Trwały zapis konfiguracji, statystyk graczy oraz bezpieczna obsługa błędów połączenia XML-RPC"
-      ],
-      en: [
-        `Asynchronous TrackMania server event handling in the asyncio event loop for ${cleanTitle}`,
-        `Dedicated in-game chat command handler with role-based permission validation`,
-        "Dynamic ManiaLink / ManiaScript HUD overlay embedded natively into the game viewport",
-        "Persistent storage for player analytics, configuration schemas, and XML-RPC fault tolerance"
-      ],
-      capabilities: ['PyPlanet', 'TrackMania', 'Asyncio', 'ManiaLink HUD', 'Chat Commands', 'Server API']
+      pl: [],
+      en: [],
+      capabilities: ['PyPlanet', 'TrackMania', 'Asyncio', 'Python']
     };
   }
 
@@ -647,21 +638,11 @@ export function generateRepoFeatures(name: string, cat: CategoryKey[], desc?: st
       };
     }
 
-    // Default rich Openplanet plugin generator
+    // Do not fabricate Dear ImGui/FPS boilerplate when a repo relies on its README for highlights
     return {
-      pl: [
-        `Natywny interfejs użytkownika (HUD) renderowany w grze TrackMania przy użyciu biblioteki Dear ImGui`,
-        `Bezpośrednia obsługa zdarzeń silnika gry i pętli renderowania w języku AngelScript`,
-        `Integracja z menu i panelem ustawień Openplanet oraz obsługa skrótów klawiszowych (hotkeys)`,
-        `Zoptymalizowana obsługa pamięci zapewniająca brak spadków klatek na sekundę (60+ FPS)`
-      ],
-      en: [
-        `Native in-game HUD interface rendered inside TrackMania using Dear ImGui bindings`,
-        `Direct event handling and low-latency tick rendering loop in AngelScript`,
-        `Seamless integration into Openplanet menu tray and configurable keyboard shortcuts`,
-        `Optimized memory allocation ensuring smooth 60+ FPS gameplay performance`
-      ],
-      capabilities: ['Openplanet', 'TrackMania', 'AngelScript', 'Dear ImGui', 'HUD Overlay', 'In-Game Script']
+      pl: [],
+      en: [],
+      capabilities: ['Openplanet', 'AngelScript']
     };
   }
 
@@ -912,7 +893,9 @@ export function autoEnrichRepo(repo: Repository): Repository {
 
   const filterGenuineFeatures = (features?: string[]): string[] => {
     if (!features || !Array.isArray(features)) return [];
-    return features.filter(f => !GENERIC_FEATURE_PATTERNS.some(pat => pat.test(f)));
+    return features.filter(
+      (f) => !GENERIC_FEATURE_PATTERNS.some((pat) => pat.test(f)) && !isBoilerplateText(f)
+    );
   };
 
   const cachedFeaturesCleared = !staticMatch && isMisclassifiedPyplanetAsOpenplanet;
@@ -1998,5 +1981,138 @@ To podejście tworzy symbiotyczną pętlę:
 Co łączy te zróżnicowane dziedziny w ramach jednego środowiska agentycznego? To teza, że **każde utrzymanie systemów sprowadza się ostatecznie do transformacji tekstu i orkiestracji procesów**. Poprzez mapowanie wyspecjalizowanych potoków danych – takich jak masowe przetwarzanie map i integracja z zewnętrznymi rejestrami arkuszy – Hermes tworzy zintegrowaną mapę kognitywną narzędzi programisty.
 
 Zastąpienie chaotycznego generowania kodu z góry określonymi, ustrukturyzowanymi granicami funkcjonalnymi gwarantuje determinizm, bezpieczeństwo działania i błyskawiczne pętle wykonawcze procesów wytwórczych.`
+  },
+  {
+    id: "5",
+    titleEn: "Flare Hunt: Designing Small, Self-Hosted Quests That Outlive Hype",
+    titlePl: "Flare Hunt: Filozofia małych systemów, które przetrwają lata",
+    excerptEn: "Why every map gets its own Cloudflare Worker and D1 database, how silent MediaTracker triggers stay fair at LAN parties, and why boring constraints keep community software alive in 2031.",
+    excerptPl: "Dlaczego każda mapa dostaje własnego Cloudflare Workera i bazę D1, jak ciche triggery MediaTrackera szanują graczy na LAN-ie i czemu proste ograniczenia sprawiają, że kod z 2026 roku zadziała także w 2031.",
+    date: "2026-12-17",
+    tags: ["Trackmania", "JavaScript", "Database", "Cloudflare", "Manialink", "Architecture"],
+    aiVersionNoteEn: "Structured engineering notes from flare-hunt into an architectural & philosophical essay covering deployment isolation, quota-aware polling, per-login fairness, and zero-dependency durability.",
+    aiVersionNotePl: "Przekształcono notatki projektowe flare-hunt w konkretny esej architektoniczno-filozoficzny o izolacji wdrożeń, adaptacyjnym pollingu, uczciwości per-login i długowieczności prostych narzędzi.",
+    draftVersionContentEn: `// Raw v1.0 Developer Draft Notes
+flare-hunt design notes:
+- No central shared backend -> each map/server deploys its own CF Worker + D1
+- Top HUD panel (/flare.xml) + invisible MediaTracker trigger claims (/ml/claim)
+- Clock starts on first flare, not map spawn
+- Throttle by login, NEVER by IP (LAN parties!)
+- Adaptive polling: 5s/30s -> 15s/60s -> stop when finished
+- Node 24 zero-dep tests (node:test + sqlite)`,
+    draftVersionContentPl: `// Surowy Szkic v1.0 Notatek Dewelopera
+Założenia projektu flare-hunt:
+- Brak jednego wspólnego serwera -> każda mapa stawia własnego CF Workera + D1
+- Górny panel HUD (/flare.xml) + niewidoczne triggery MediaTrackera (/ml/claim)
+- Czas startuje przy pierwszej znalezionej flarze, nie przy wejściu na mapę
+- Limity po loginie, NIGDY po IP (gracze na jednym LAN-ie!)
+- Adaptacyjny polling: 5s/30s -> 15s/60s -> stop po ukończeniu
+- Testy na Node 24 bez zewnętrznych paczek (node:test + sqlite)`,
+    contentEn: `### Why Most Community Game Tools Quietly Die
+
+Community tracks and event quests in Trackmania and ManiaPlanet rarely fail because the idea is bad. They die because their backend was a single shared server on someone's hobby VPS: a database filled up, a free-tier quota ran out because another map went viral, or the original host moved on and took every map's leaderboard down with them.
+
+**Flare Hunt** starts from the opposite premise. Instead of building one central platform that hosts everyone, it packages the entire quest engine—live Manialink HUD, silent trigger endpoints, and persistent leaderboards—into a small template that runs in **your own** Cloudflare Worker backed by **your own** Cloudflare D1 database.
+
+---
+
+### The Architecture: Invisible Triggers, Calm HUD, Hard Isolation
+
+The entire loop fits inside a handful of plain XML, text, and JavaScript files without any dedicated server controller plugin:
+
+- **One persistent top panel** (\`/flare.xml?quest=1&count=10\`): A compact yellow-glass HUD at the top of the screen showing the next flare (or an optional 18-character hint from \`/labels\`), progress like \`2/10\`, active run time, current leader, and your own rank.
+- **Silent trigger clips** (\`/ml/claim?quest=1&token=N\`): Dropped directly in MediaTracker along the map. They draw nothing over the car, report claims silently in the background, and automatically retry failed requests so a busy moment never eats a find.
+- **Zero shared tenancy**: Every map owner deploys to their own \`workers.dev\` URL. One creator's traffic spike never burns another owner's daily 100k free-tier Worker quota or pollutes their D1 tables.
+
+\`\`\`flare-hunt-graph
+MediaTracker Trigger -> /ml/claim (idempotent + retry) -> D1 (quest, round, token, login)
+Top HUD Panel -> polls /next (5s->15s->stop) & /board <- D1
+\`\`\`
+
+If someone wants to run a public demo without leaving writes wide open, setting \`OWNER_KEY\` gates routes behind \`&access=KEY\` automatically—while a self-hosted private event needs zero configuration beyond deploying \`schema.sql\`.
+
+---
+
+### Three Small Decisions That Reveal a Philosophy
+
+Good engineering shows up less in grand frameworks and more in the small edge cases where software decides whether to respect the player.
+
+#### 1. Start the clock when play begins, not when the map loads
+Players join servers to chat, adjust cameras, or watch friends drive before hunting. Starting the timer at the **first flare found** rather than map spawn means idling in a lobby never ruins a competitive run.
+
+#### 2. Throttle by player login, never by IP address
+Per-IP rate limiting feels safe on paper until two friends play side-by-side at a LAN party or share campus Wi-Fi—then the second player's valid claim gets silently dropped. Keying both idempotency (\`INSERT OR IGNORE\` on \`quest, round, token, login\`) and throttling strictly to the player's **login** keeps shared networks fair without letting repeated triggers double-score.
+
+#### 3. Respect free-tier physics with adaptive backoff
+Constant 1-second polling burns quotas fast. Flare Hunt polls \`/next\` every 5 seconds and \`/board\` every 30 seconds while a player is actively finding flares, drops to 15s / 60s after 2 minutes without progress, and **stops polling completely** once the last flare is claimed. Crucially, polling writes to D1 *only* when creating a player row or updating a changed display name—an idle HUD costs reads, never writes. That restraint fits roughly 1,000 five-minute runs inside Cloudflare's free daily quota.
+
+---
+
+### Dealing Honestly With Platform Quirks
+
+Working across both **ManiaPlanet 4** and **Trackmania 2020** means accepting that identical-looking games enforce different script sandboxes. ManiaPlanet 4 reads \`LocalUser\` cleanly, whereas Trackmania 2020 rejects \`LocalUser\` at runtime and requires \`UserMgr.MainUserWebServicesInfo\` via \`&game=tm2020\`. Instead of pretending one abstraction hides everything, Flare Hunt keeps two explicit user-lookup fragments in \`src/pages/*.txt\` and degrades cleanly to \`NO PROFILE\` if the client provides none.
+
+The same honesty drives the test suite: **zero third-party dependencies**. Running \`npm test\` uses Node 24's built-in \`node:test\` runner and built-in SQLite driver to verify claim idempotency, \`OWNER_KEY\` gating, both game lookup paths, \`MAX_PLAYERS\` caps, and idle-write avoidance.
+
+---
+
+### Designing for 2031
+
+Software longevity rarely comes from clever abstractions—it comes from having almost nothing left that can rot. D1 rows are keyed independently of the Worker version, schema updates stay strictly additive, and the entire codebase needs only Wrangler and SQLite semantics to rebuild.
+
+A Worker deployed in 2031 can still open and read a hunt played in 2026. For small community tools, **boring durability is the highest form of craft.**`,
+    contentPl: `### Dlaczego większość narzędzi społecznościowych po cichu znika
+
+Mapy questowe i projekty wydarzeń w Trackmanii czy ManiaPlanet rzadko upadają dlatego, że pomysł był słaby. Znikają, bo stały na jednym wspólnym VPS-ie: skończyło się miejsce, inna mapa wyczerpała wspólny limit zapytań albo autor po roku przestał opłacać serwer i razem z nim zniknęły tabele wyników wszystkich innych map.
+
+**Flare Hunt** wychodzi z odwrotnego założenia. Zamiast jednej centralnej usługi dla wszystkich, zamyka cały mechanizm — żywy HUD w Manialinku, ciche triggery w MediaTrackerze i bazę wyników — w lekkim szablonie, który stawiasz jako **własnego** Cloudflare Workera z **własną** bazą Cloudflare D1.
+
+---
+
+### Architektura: Niewidoczne triggery, spokojny HUD, pełna izolacja
+
+Cała pętla działania mieści się w kilku plikach XML, tekstowych i JavaScript, bez konieczności instalowania jakichkolwiek wtyczek na serwerze gry:
+
+- **Jeden kompaktowy panel na górze ekranu** (\`/flare.xml?quest=1&count=10\`): Półprzezroczysty HUD pokazujący kolejną flarę (lub 18-znakową podpowiedź z \`/labels\`), postęp \`2/10\`, czas przejazdu, lidera i własną pozycję w rankingu.
+- **Ciche triggery na trasie** (\`/ml/claim?quest=1&token=N\`): Zwykłe bloki MediaTrackera. Nie zasłaniają samochodu żadnymi wyskakującymi okienkami i same ponawiają zapytanie przy chwilowym błędzie sieci, żeby gracz nie stracił zaliczonej flary.
+- **Zero współdzielenia cudzych limitów**: Każda mapa ma własny adres \`workers.dev\`. Popularność jednej mapy nigdy nie zużyje darmowego limitu 100 tys. zapytań dziennie na cudzej mapie ani nie namiesza w jej bazie D1.
+
+\`\`\`flare-hunt-graph
+MediaTracker Trigger -> /ml/claim (idempotent + retry) -> D1 (quest, round, token, login)
+Top HUD Panel -> polls /next (5s->15s->stop) & /board <- D1
+\`\`\`
+
+Jeśli wystawiasz publiczne demo, ustawienie \`OWNER_KEY\` blokuje zapis bez parametru \`&access=KEY\`, a na prywatnym serwerze wystarczy wgrać \`schema.sql\` i wdrożyć Workera.
+
+---
+
+### Trzy drobne decyzje, z których wynika filozofia projektu
+
+Jakość inżynierii najłatwiej poznać nie po wielkich diagramach, lecz po detalach, w których kod decyduje, czy szanuje czas i sytuację gracza.
+
+#### 1. Zegar startuje od pierwszej flary, nie od wejścia na mapę
+Gracze wchodzą na serwer, żeby pogadać, obejrzeć trasę albo poczekać na znajomych. Ponieważ czas biegnie dopiero od znalezienia **pierwszej flary**, chwila postoju na starcie nigdy nie psuje rywalizacji.
+
+#### 2. Limity po loginie gracza, nigdy po adresie IP
+Limitowanie zapytań po IP wygląda rozsądnie tylko do momentu, gdy dwie osoby grają obok siebie na LAN-ie albo w tym samym akademiku — wtedy zgłoszenie drugiej osoby potrafi zostać po cichu odrzucone. Powiązanie zarówno idempotentności (\`INSERT OR IGNORE\` na \`quest, round, token, login\`), jak i throttlingu wyłącznie z **loginem** chroni wspólną sieć przed wycięciem uczciwych graczy, a jednocześnie wyklucza podwójne naliczanie punktów za ten sam trigger.
+
+#### 3. Adaptacyjny polling pisany pod darmowy plan
+Odpytywanie serwera co sekundę błyskawicznie zjada limity. Flare Hunt odpytuje \`/next\` co 5 s i \`/board\` co 30 s podczas aktywnego szukania, zwalnia do 15 s / 60 s po 2 minutach bez postępu i **całkowicie zatrzymuje polling**, gdy gracz zbierze komplet flar. Co więcej, odświeżanie panelu zapisuje do D1 *tylko* przy pierwszym pojawieniu się gracza lub zmianie jego nicku — bezczynny HUD generuje wyłącznie tanie odczyty. Taki reżim pozwala obsłużyć około tysiąca 5-minutowych sesji dziennie w ramach darmowego planu Cloudflare.
+
+---
+
+### Uczciwe podejście do realiów obu wersji gry
+
+Obsługa zarówno **ManiaPlanet 4**, jak i **Trackmanii 2020** wymaga zaakceptowania różnic w ich piaskownicach skryptowych. ManiaPlanet 4 czyta obiekt \`LocalUser\`, podczas gdy Trackmania 2020 blokuje go w czasie wykonania i wymaga odczytu przez \`UserMgr.MainUserWebServicesInfo\` (flaga \`&game=tm2020\`). Zamiast maskować to kruchą abstrakcją, projekt utrzymuje dwa jawne fragmenty w \`src/pages/*.txt\` i wyświetla czytelne \`NO PROFILE\` zamiast błędu skryptu, gdy klient nie udostępni profilu.
+
+Ta sama prostota napędza testy: **zero zewnętrznych bibliotek**. Polecenie \`npm test\` korzysta wyłącznie z wbudowanego w Node 24 modułu \`node:test\` oraz natywnego sterownika SQLite, sprawdzając idempotentność, bramkę \`OWNER_KEY\`, limity \`MAX_PLAYERS\` i brak zbędnych zapisów przy bezczynnym HUD-zie.
+
+---
+
+### Projektowanie na rok 2031
+
+Długowieczność małych narzędzi rzadko bierze się z wymyślnych frameworków — bierze się z tego, że niemal nic nie ma prawa w nich zgnić. Schemat D1 jest niezależny od wersji kodu Workera, migracje są wyłącznie addytywne, a do odbudowy całości wystarczy sam \`wrangler\` i zwykły SQL.
+
+Worker wdrożony w 2031 roku bez trudu odczyta rundy zapisane w 2026. W przypadku projektów dla społeczności **nudna trwałość bywa najcenniejszą cechą architektury.**`
   }
 ];

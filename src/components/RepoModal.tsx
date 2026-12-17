@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { 
   X, 
   Star, 
@@ -15,24 +15,17 @@ import {
   Copy, 
   Check, 
   Lock, 
-  GitFork,
   Sparkles, 
-  Bot, 
   Terminal, 
   RefreshCw, 
   ChevronDown,
   ChevronUp,
-  CheckCircle2,
-  BookOpen,
-  Database,
   Layers,
   AlertTriangle,
   Camera,
-  Boxes,
   FolderGit2,
   Minimize2,
   Link2,
-  ArrowRight,
   ArrowUp,
   ArrowUpRight,
   FileCode2,
@@ -45,7 +38,8 @@ import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
 import { Repository } from '../types';
 import { CATEGORIES, getLanguageColor } from '../data';
-import RepoArchitectureUml, { renderInlineMarkdown, extractReadmeFeatures } from './RepoArchitectureUml';
+import RepoArchitectureUml, { renderInlineMarkdown, extractReadmeFeatures, extractReadmeSpecs } from './RepoArchitectureUml';
+import { extractReadmeOverview, isBoilerplateText, stripMarkdownArtefacts } from '../lib/repoOverviewExtractors';
 import MarqueeText from './MarqueeText';
 import ChatPanel, { ChatPromptAction } from './ChatPanel';
 import ReadmeContentsPicker from './ReadmeContentsPicker';
@@ -78,8 +72,7 @@ import {
 import { isClaudeRequest } from '../lib/claude';
 import { fetchLiveRepoChatContext, LiveRepoChatContext } from '../lib/repoLiveContext';
 
-import AnimatedNumber from './AnimatedNumber';
-import { formatGitHubStars, pluralizePolish } from '../lib/pluralize';
+import { formatGitHubStars } from '../lib/pluralize';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useAiSettings } from '../hooks/useAiSettings';
 import { useVisualViewportSheet } from '../hooks/useVisualViewportSheet';
@@ -131,10 +124,10 @@ function getMobileTitleFontSizePx(name: string): number {
   const longestToken = name
     .split(/[-/_.\s]+/)
     .reduce((max, part) => Math.max(max, part.length), 0);
-  if (name.length <= 18 && longestToken <= 15) return 17;
-  if (name.length <= 26 && longestToken <= 19) return 16;
-  if (name.length <= 34 && longestToken <= 23) return 15;
-  return 14;
+  if (name.length <= 18 && longestToken <= 15) return 18;
+  if (name.length <= 26 && longestToken <= 19) return 17;
+  if (name.length <= 34 && longestToken <= 23) return 15.5;
+  return 14.5;
 }
 
 function renderBreakableRepoTitle(displayText: string): React.ReactNode {
@@ -153,20 +146,31 @@ function renderBreakableRepoTitle(displayText: string): React.ReactNode {
 }
 
 function renderFeatureWithLeadIn(text: string): React.ReactNode {
-  const colonIdx = text.indexOf(': ');
-  const dashIdx = text.indexOf(' — ');
+  const cleanedText = stripMarkdownArtefacts(text, true);
+  const colonIdx = cleanedText.indexOf(': ');
+  const dashIdx = cleanedText.indexOf(' — ');
+  const hyphenDashIdx = cleanedText.indexOf(' - ');
   const splitIdx =
-    colonIdx > 3 && colonIdx <= 42
+    colonIdx > 3 && colonIdx <= 44
       ? colonIdx
-      : dashIdx > 3 && dashIdx <= 42
+      : dashIdx > 3 && dashIdx <= 44
         ? dashIdx
-        : -1;
+        : hyphenDashIdx > 3 && hyphenDashIdx <= 44
+          ? hyphenDashIdx
+          : -1;
 
-  if (splitIdx === -1 || /\*\*/.test(text.slice(0, splitIdx))) {
-    return renderInlineMarkdown(text);
+  if (splitIdx === -1) {
+    return renderInlineMarkdown(cleanedText);
   }
-  const lead = text.slice(0, splitIdx + (colonIdx === splitIdx ? 1 : 2));
-  const rest = text.slice(splitIdx + (colonIdx === splitIdx ? 2 : 3));
+  const sepLen = splitIdx === colonIdx ? 2 : 3;
+  const lead = stripMarkdownArtefacts(
+    cleanedText.slice(0, splitIdx + (splitIdx === colonIdx ? 1 : 0)),
+    false
+  );
+  const rest = cleanedText.slice(splitIdx + sepLen).trim();
+  if (!lead || !rest) {
+    return renderInlineMarkdown(cleanedText);
+  }
   return (
     <>
       <strong className="font-semibold text-[var(--text)]">{lead}</strong>{' '}
@@ -491,8 +495,8 @@ const ReadmeImageRenderer = React.memo(function ReadmeImageRenderer({ src, alt, 
         setInlineLoadNote(
           isPrivateMissingToken
             ? (lang === 'pl'
-                ? 'Prywatne repo: dodaj token GitHub w 🔑 Kluczach AI lub otwórz na GitHub.'
-                : 'Private repo: add a GitHub token in 🔑 AI Keys or open on GitHub.')
+                ? 'Prywatne repo: dodaj token GitHub w Kluczach AI lub otwórz na GitHub.'
+                : 'Private repo: add a GitHub token in AI Keys or open on GitHub.')
             : (lang === 'pl'
                 ? 'Przeglądarka nie może pobrać tego zasobu bezpiecznie (CORS/sesja GitHub). Otwórz w GitHub.'
                 : 'Cannot load inline safely (blocked by host CORS or GitHub session). View on GitHub instead.')
@@ -570,7 +574,7 @@ const ReadmeImageRenderer = React.memo(function ReadmeImageRenderer({ src, alt, 
     if (isBadge && !isBlockedUnsafeUrl) {
       return (
         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 bg-theme-bg2 border border-theme-border text-[11px] font-mono text-[var(--text-dim)]">
-          <span>🏷️ {alt || cleanPath}</span>
+          <span>{alt || cleanPath}</span>
         </span>
       );
     }
@@ -1202,17 +1206,29 @@ const ReadmeHeadingH6 = ({ id, align, children }: any) => {
   return <ReadmeHeading as="h6" id={id} align={align} lang={lang}>{children}</ReadmeHeading>;
 };
 const ReadmeParagraph = ({ children, className, align }: any) => {
-  const alignClass = align === 'center' ? 'text-center' : align === 'right' ? 'text-right' : '';
+  const normalizedAlign = typeof align === 'string' ? align.toLowerCase() : undefined;
+  const alignClass =
+    normalizedAlign === 'center'
+      ? 'text-center'
+      : normalizedAlign === 'right'
+        ? 'text-right'
+        : '';
   return (
-    <div className={`mb-3.5 ${alignClass} ${className || ''}`}>
+    <div data-align={normalizedAlign} className={`mb-3.5 ${alignClass} ${className || ''}`}>
       {children}
     </div>
   );
 };
 const ReadmeDiv = ({ children, className, align }: any) => {
-  const alignClass = align === 'center' ? 'text-center my-2' : align === 'right' ? 'text-right my-2' : '';
+  const normalizedAlign = typeof align === 'string' ? align.toLowerCase() : undefined;
+  const alignClass =
+    normalizedAlign === 'center'
+      ? 'text-center my-2'
+      : normalizedAlign === 'right'
+        ? 'text-right my-2'
+        : '';
   return (
-    <div className={`break-words ${alignClass} ${className || ''}`}>
+    <div data-align={normalizedAlign} className={`break-words ${alignClass} ${className || ''}`}>
       {children}
     </div>
   );
@@ -1325,6 +1341,7 @@ const README_MARKDOWN_COMPONENTS: any = {
   strong: ({ children }: any) => <strong className="font-semibold text-[var(--text)]">{children}</strong>,
   em: ({ children }: any) => <em className="italic text-[var(--text)]">{children}</em>,
   i: ({ children }: any) => <i className="italic text-[var(--text)]">{children}</i>,
+  kbd: ({ children }: any) => <kbd>{children}</kbd>,
   pre: ReadmePre,
   code: ReadmeCode,
   li: ({ children }: any) => <li>{children}</li>,
@@ -1335,12 +1352,12 @@ const README_MARKDOWN_COMPONENTS: any = {
   blockquote: ReadmeBlockquote,
   table: ({ children }: any) => (
     <div className="overflow-x-auto my-4 w-full max-w-full min-w-0 rounded-[8px] border border-theme-border bg-theme-bg0/60 modal-scrollbar">
-      <table className="w-full text-left border-collapse text-[13.5px] font-sans">
+      <table className="w-full text-left border-collapse text-[14.5px] sm:text-[15px] font-sans">
         {children}
       </table>
     </div>
   ),
-  thead: ({ children }: any) => <thead className="bg-theme-bg2 border-b border-theme-border text-[var(--text)] font-mono uppercase text-[11px]">{children}</thead>,
+  thead: ({ children }: any) => <thead className="bg-theme-bg2 border-b border-theme-border text-[var(--text)] font-mono uppercase text-xs">{children}</thead>,
   tbody: ({ children }: any) => <tbody className="divide-y divide-theme-border/60">{children}</tbody>,
   tr: ({ children }: any) => <tr className="hover:bg-theme-bg2/60 transition-colors">{children}</tr>,
   th: ({ children }: any) => <th className="px-3.5 py-2.5 font-semibold font-mono border-r border-theme-border/60 last:border-0">{children}</th>,
@@ -1370,7 +1387,11 @@ export default function RepoModal({
   const isOpen = Boolean(inputRepo);
 
   const [activeTab, setActiveTab] = useState<'info' | 'code' | 'ai'>('info');
+  const prefersReducedMotion = useReducedMotion();
   const modalWindowRef = useRef<HTMLDivElement>(null);
+  const tabInfoRef = useRef<HTMLButtonElement>(null);
+  const tabCodeRef = useRef<HTMLButtonElement>(null);
+  const tabAiRef = useRef<HTMLButtonElement>(null);
   const [isChatSettingsOpen, setIsChatSettingsOpen] = useState<boolean>(false);
   const [isSavedChatsDrawerOpen, setIsSavedChatsDrawerOpen] = useState<boolean>(false);
   const [restoredSavedSessionId, setRestoredSavedSessionId] = useState<string | null>(null);
@@ -1379,11 +1400,17 @@ export default function RepoModal({
   const [viewportTick, setViewportTick] = useState<number>(0);
   const [isHeaderCollapsed, setIsHeaderCollapsed] = useState(false);
   const [showFullTitleTooltip, setShowFullTitleTooltip] = useState(false);
+  const [showFullDescription, setShowFullDescription] = useState(false);
+  const [isSummaryTruncated, setIsSummaryTruncated] = useState(false);
   const [showAllFeatures, setShowAllFeatures] = useState(false);
   const [showSourceInfoTooltip, setShowSourceInfoTooltip] = useState(false);
   const [isReadmeMoreOpen, setIsReadmeMoreOpen] = useState(false);
+  const summaryRef = useRef<HTMLParagraphElement>(null);
   const readmeMoreRef = useRef<HTMLDivElement>(null);
   const titleHoldTimerRef = useRef<number | null>(null);
+  const overviewSummaryId = React.useId();
+  const overviewHighlightsId = React.useId();
+  const overviewProvenanceId = React.useId();
 
   useFocusTrap(isOpen && !isMinimized, modalWindowRef, onClose, {
     escapeDisabled: isChatSettingsOpen || isReadmeMoreOpen || isSavedChatsDrawerOpen,
@@ -1430,84 +1457,50 @@ export default function RepoModal({
   const [chatInput, setChatInput] = useState('');
   const [isChatLoading, setIsChatLoading] = useState(false);
   const modalBodyRef = useRef<HTMLDivElement>(null);
-  const [showTopFade, setShowTopFade] = useState(false);
-  const [showBottomFade, setShowBottomFade] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const chatAbortControllerRef = useRef<AbortController | null>(null);
   const lastHeaderToggleAtRef = useRef<number>(0);
-  const scrollFadeRafRef = useRef<number | null>(null);
+  const scrollBackTopRafRef = useRef<number | null>(null);
 
-  const updateHeaderCollapseFromScroll = React.useCallback((top: number) => {
-    if (typeof window !== 'undefined' && window.matchMedia?.('(max-height: 520px)').matches) {
-      setIsHeaderCollapsed((prev) => (prev ? false : prev));
-      return;
-    }
-    const el = modalBodyRef.current;
-    if (el && el.scrollHeight - el.clientHeight < 140) {
-      return;
-    }
-    setIsHeaderCollapsed((prev) => {
-      const next = top > 48 ? true : top <= 8 ? false : prev;
-      if (next === prev) return prev;
-      const now = performance.now();
-      if (now - lastHeaderToggleAtRef.current < 220) {
-        return prev;
-      }
-      lastHeaderToggleAtRef.current = now;
-      return next;
-    });
+  const updateHeaderCollapseFromScroll = React.useCallback((_top: number) => {
+    setIsHeaderCollapsed((prev) => (prev ? false : prev));
   }, []);
 
-  const syncScrollFades = React.useCallback(() => {
+  const syncScrollControls = React.useCallback(() => {
     const el = modalBodyRef.current;
-    if (!el || activeTab === 'ai') {
-      setShowTopFade((prev) => (prev ? false : prev));
-      setShowBottomFade((prev) => (prev ? false : prev));
+    if (!el || activeTab !== 'code') {
       setShowBackToTop((prev) => (prev ? false : prev));
       return;
     }
-    const isScrollable = el.scrollHeight > el.clientHeight + 12;
-    const remaining = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const nextTop = isScrollable && el.scrollTop > 4;
-    const nextBottom = isScrollable && remaining > 10;
-    const nextBackToTop = activeTab === 'code' && el.scrollTop >= 400;
-    setShowTopFade((prev) => (prev === nextTop ? prev : nextTop));
-    setShowBottomFade((prev) => (prev === nextBottom ? prev : nextBottom));
+    const nextBackToTop = el.scrollTop >= 400;
     setShowBackToTop((prev) => (prev === nextBackToTop ? prev : nextBackToTop));
   }, [activeTab]);
 
-  const scheduleSyncScrollFades = React.useCallback(() => {
-    if (scrollFadeRafRef.current !== null) return;
-    scrollFadeRafRef.current = window.requestAnimationFrame(() => {
-      scrollFadeRafRef.current = null;
-      syncScrollFades();
+  const scheduleSyncScrollControls = React.useCallback(() => {
+    if (scrollBackTopRafRef.current !== null) return;
+    scrollBackTopRafRef.current = window.requestAnimationFrame(() => {
+      scrollBackTopRafRef.current = null;
+      syncScrollControls();
     });
-  }, [syncScrollFades]);
+  }, [syncScrollControls]);
 
   useEffect(() => {
     const el = modalBodyRef.current;
-    if (!el || !isOpen || isMinimized || activeTab === 'ai') {
-      setShowTopFade(false);
-      setShowBottomFade(false);
+    if (!el || !isOpen || isMinimized || activeTab !== 'code') {
+      setShowBackToTop(false);
       return;
     }
-    const rafId = window.requestAnimationFrame(syncScrollFades);
-    let ro: ResizeObserver | undefined;
-    if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(scheduleSyncScrollFades);
-      ro.observe(el);
-    }
-    window.addEventListener('resize', scheduleSyncScrollFades);
+    const rafId = window.requestAnimationFrame(syncScrollControls);
+    window.addEventListener('resize', scheduleSyncScrollControls);
     return () => {
       window.cancelAnimationFrame(rafId);
-      if (scrollFadeRafRef.current !== null) {
-        window.cancelAnimationFrame(scrollFadeRafRef.current);
-        scrollFadeRafRef.current = null;
+      if (scrollBackTopRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollBackTopRafRef.current);
+        scrollBackTopRafRef.current = null;
       }
-      ro?.disconnect();
-      window.removeEventListener('resize', scheduleSyncScrollFades);
+      window.removeEventListener('resize', scheduleSyncScrollControls);
     };
-  }, [isOpen, isMinimized, activeTab, repo?.name, isLoadingReadme, readmeContent, syncScrollFades, scheduleSyncScrollFades]);
+  }, [isOpen, isMinimized, activeTab, repo?.name, isLoadingReadme, readmeContent, syncScrollControls, scheduleSyncScrollControls]);
 
   // Stop Chat AI Generation
   const handleStopChatAi = () => {
@@ -1836,11 +1829,34 @@ export default function RepoModal({
       setRawReadmeUrl(null);
       setIsHeaderCollapsed(false);
       setShowFullTitleTooltip(false);
+      setShowFullDescription(false);
+      setIsSummaryTruncated(false);
       setShowAllFeatures(false);
       setShowSourceInfoTooltip(false);
       setIsReadmeMoreOpen(false);
     }
   }, [repo?.name, openChatRequestKey, initialTab, initialChatMessages, initialChatSessionId]);
+
+  React.useLayoutEffect(() => {
+    const el = summaryRef.current;
+    if (!el || !isOpen || isMinimized || activeTab !== 'info') {
+      setIsSummaryTruncated(false);
+      return;
+    }
+    const measure = () => {
+      if (!summaryRef.current) return;
+      if (!showFullDescription) {
+        setIsSummaryTruncated(summaryRef.current.scrollHeight > summaryRef.current.clientHeight + 2);
+      }
+    };
+    measure();
+    let ro: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(measure);
+      ro.observe(el);
+    }
+    return () => ro?.disconnect();
+  }, [repo?.name, lang, isOpen, isMinimized, activeTab, showFullDescription]);
 
   // Ensure modal body stays properly at top and header expands on tab changes
   useEffect(() => {
@@ -1914,7 +1930,7 @@ export default function RepoModal({
           { 
             id: `err_sum_${Date.now()}`,
             role: 'assistant', 
-            text: `> ⚠️ **BŁĄD GENEROWANIA OPISU:** ${err.message || 'Nie udało się połączyć z modelem AI.'}\n\n*Wskazówka: Możesz dodać własny klucz Google Gemini lub Anthropic Claude w ustawieniach AI.*`, 
+            text: `> **BŁĄD GENEROWANIA OPISU:** ${err.message || 'Nie udało się połączyć z modelem AI.'}\n\n*Wskazówka: Możesz dodać własny klucz Google Gemini lub Anthropic Claude w ustawieniach AI.*`, 
             time: replyTime 
           },
         ]);
@@ -2102,7 +2118,7 @@ export default function RepoModal({
         );
         const renderedFallbackReply =
           unlinkedGrounding.length > 0
-            ? `${fallback.reply}\n\n---\n**${lang === 'en' ? '🌐 Web Sources:' : '🌐 Źródła z sieci:'}** ${unlinkedGrounding
+            ? `${fallback.reply}\n\n---\n**${lang === 'en' ? 'Web Sources:' : 'Źródła z sieci:'}** ${unlinkedGrounding
                 .slice(0, 4)
                 .map((g) => `[${g.title}](${g.uri})`)
                 .join(' • ')}`
@@ -2128,8 +2144,8 @@ export default function RepoModal({
             id: `err_${Date.now()}`,
             role: 'assistant',
             text: lang === 'en'
-              ? `> ⚠️ **ERROR:** ${clientErr.message || 'Could not retrieve response from AI assistant.'}`
-              : `> ⚠️ **BŁĄD:** ${clientErr.message || 'Nie udało się uzyskać odpowiedzi od modelu AI.'}`,
+              ? `> **ERROR:** ${clientErr.message || 'Could not retrieve response from AI assistant.'}`
+              : `> **BŁĄD:** ${clientErr.message || 'Nie udało się uzyskać odpowiedzi od modelu AI.'}`,
             time: replyTime,
             provider: 'CLIENT ERROR',
           }
@@ -2330,7 +2346,7 @@ Instructions:
 
       const formatDecisionBadge = (res: DecisionRouteResult | null) =>
         res?.intent
-          ? `🎯 Decision-1: ${res.intent.choice.toUpperCase()} (${Math.round(res.intent.confidence * 100)}% • 0 out tok)`
+          ? `Decision-1: ${res.intent.choice.toUpperCase()} (${Math.round(res.intent.confidence * 100)}% • 0 out tok)`
           : null;
 
       const decisionBadge = formatDecisionBadge(decisionRoute);
@@ -2339,9 +2355,9 @@ Instructions:
 
       const searchBadges = (streamResult.groundingSources || []).map((g) => {
         try {
-          return `🌐 ${new URL(g.uri).hostname.replace(/^www\./, '')}`;
+          return new URL(g.uri).hostname.replace(/^www\./, '');
         } catch {
-          return '🌐 Web Search';
+          return 'Web Search';
         }
       });
 
@@ -2350,7 +2366,7 @@ Instructions:
       );
       const renderedFinalText =
         unlinkedGrounding.length > 0
-          ? `${finalText}\n\n---\n**${lang === 'en' ? '🌐 Web Sources:' : '🌐 Źródła z sieci:'}** ${unlinkedGrounding
+          ? `${finalText}\n\n---\n**${lang === 'en' ? 'Web Sources:' : 'Źródła z sieci:'}** ${unlinkedGrounding
               .slice(0, 4)
               .map((g) => `[${g.title}](${g.uri})`)
               .join(' • ')}`
@@ -2404,7 +2420,7 @@ Instructions:
           if (!lateBadge || controller.signal.aborted) return;
           setChatMessages(prev =>
             prev.map(m =>
-              m.id === streamMsgId && m.sourcesUsed && !m.sourcesUsed.some(s => s.startsWith('🎯 Decision-1:'))
+              m.id === streamMsgId && m.sourcesUsed && !m.sourcesUsed.some(s => s.startsWith('Decision-1:'))
                 ? { ...m, sourcesUsed: [...m.sourcesUsed, lateBadge] }
                 : m
             )
@@ -2458,7 +2474,7 @@ Instructions:
               text: formatAiErrorChatMarkdown(err, lang),
               time: replyTime,
               provider: `${isClaudeActive ? 'CLAUDE' : 'GEMINI'} ${err.apiDisabled ? 'API DISABLED' : 'ERROR'} (${err.code})`,
-              sourcesUsed: ['🔑 API Key Diagnostics'],
+              sourcesUsed: ['API Key Diagnostics'],
             },
           ]);
           return;
@@ -2748,10 +2764,10 @@ Instructions:
         <motion.div
           key="repo_minimized_dock"
           id="repo_minimized_dock"
-          initial={{ opacity: 0, y: 8 }}
+          initial={prefersReducedMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 6 }}
-          transition={{ duration: 0.13, ease: [0.22, 1, 0.36, 1] }}
+          exit={prefersReducedMotion ? { opacity: 0, y: 0 } : { opacity: 0, y: 6 }}
+          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.13, ease: [0.22, 1, 0.36, 1] }}
           className="relative w-full min-w-0 max-w-full px-2.5 py-1.5 sm:p-2 [@media(max-height:520px)]:py-0.5 [@media(max-height:520px)]:px-1.5 flex items-center gap-1.5 sm:gap-2 bg-theme-bg1 border border-theme-accent/70 sm:border-2 rounded-[8px] font-mono text-[var(--text)] cursor-pointer shadow-[0_12px_32px_rgba(2,6,23,0.85)] select-none touch-manipulation landscape:max-w-[210px] sm:landscape:max-w-[240px]"
           onClick={onRestore}
           title={lang === 'en' ? 'Click to restore repository modal' : 'Kliknij, aby przywrócić okno projektu'}
@@ -2775,7 +2791,7 @@ Instructions:
                 </span>
               </div>
               <p className="hidden sm:block text-[11px] text-[var(--text-dim)] truncate font-sans">
-                {lang === 'en' ? 'Click to restore ↗' : 'Kliknij, by otworzyć ↗'}
+                {lang === 'en' ? 'Click to restore' : 'Kliknij, aby otworzyć'}
               </p>
             </div>
           </div>
@@ -2811,16 +2827,34 @@ Instructions:
     </AnimatePresence>
   );
 
+  const visibleTabs: Array<'info' | 'code' | 'ai'> = repo.isPrivate ? ['info', 'ai'] : ['info', 'code', 'ai'];
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, currentTab: 'info' | 'code' | 'ai') => {
+    const idx = visibleTabs.indexOf(currentTab);
+    if (idx === -1) return;
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % visibleTabs.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + visibleTabs.length) % visibleTabs.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = visibleTabs.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const targetTab = visibleTabs[nextIdx];
+    setActiveTab(targetTab);
+    const refMap = { info: tabInfoRef, code: tabCodeRef, ai: tabAiRef } as const;
+    window.requestAnimationFrame(() => refMap[targetTab].current?.focus());
+  };
+
   const fullModalPortal = (
     <AnimatePresence>
       {isOpen && !isMinimized && (
         <motion.div
           key="repo_modal_portal"
           id="repo_modal_portal"
-          initial={{ opacity: 0 }}
+          initial={{ opacity: prefersReducedMotion ? 1 : 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
+          exit={{ opacity: prefersReducedMotion ? 1 : 0 }}
+          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16 }}
           className="modal-overlay z-50 pointer-events-auto"
         >
           {/* Backdrop overlay */}
@@ -2838,11 +2872,11 @@ Instructions:
             aria-modal="true"
             aria-label={repo.name}
             tabIndex={-1}
-            initial={{ opacity: 0 }}
+            initial={{ opacity: prefersReducedMotion ? 1 : 0 }}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            className={`modal-window modal--sheet modal-window--md bg-theme-bg1 border border-theme-border shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)] ${
+            exit={{ opacity: prefersReducedMotion ? 1 : 0 }}
+            transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16 }}
+            className={`modal-window modal--sheet modal-window--md modal-window--repo bg-theme-bg1 border border-theme-border shadow-[0_20px_50px_-16px_rgba(2,6,23,0.85)] ${
               activeTab === 'code' ? 'readme-tab' : ''
             }`}
           >
@@ -2856,9 +2890,15 @@ Instructions:
               const exactLocal = pushedIso ? formatExactLocalDate(pushedIso, lang) : '';
               const showStars = !repo.isPrivate && repo.stars > 0;
 
+              const primaryCat = repo.cat[0];
+              const domainSpec = primaryCat ? (CATEGORIES[primaryCat] || CATEGORIES.other) : null;
+              const domainLabel = domainSpec
+                ? (lang === 'en' ? (domainSpec.shortLabelEn || domainSpec.labelEn) : (domainSpec.shortLabelPl || domainSpec.labelPl))
+                : '';
+
               return (
                 <div
-                  className={`modal__header border-b border-theme-border bg-theme-bg1 modal-header-glow shadow-none sm:shadow-[0_12px_24px_-12px_rgba(2,6,23,0.8)] relative z-20 px-3.5 sm:px-6 pt-2.5 sm:pt-4 pb-2 sm:pb-3.5 flex flex-col gap-1.5 sm:gap-2 ${
+                  className={`modal__header border-b border-theme-border bg-theme-bg1 relative z-20 px-4 sm:px-6 pt-3 sm:pt-4 pb-2.5 sm:pb-3.5 flex flex-col gap-1.5 sm:gap-2 ${
                     isHeaderCollapsed ? 'modal__header--collapsed' : ''
                   }`}
                 >
@@ -2892,7 +2932,7 @@ Instructions:
                             setShowFullTitleTooltip((prev) => !prev);
                           }
                         }}
-                        className={`modal__title font-bold font-mono text-[var(--text)] uppercase tracking-[0.04em] sm:tracking-wider text-[length:var(--modal-title-mobile-size)] sm:text-lg lg:text-xl leading-[1.22] sm:leading-snug min-w-0 select-text ${
+                        className={`modal__title font-bold font-mono text-[var(--text)] tracking-[0.01em] text-[length:var(--modal-title-mobile-size)] sm:text-[19px] lg:text-[21px] leading-[1.22] sm:leading-snug min-w-0 select-text ${
                           titleTruncated.isTruncated ? 'cursor-pointer' : ''
                         }`}
                       >
@@ -2911,7 +2951,7 @@ Instructions:
                             type="button"
                             onClick={() => setShowFullTitleTooltip(false)}
                             aria-label={lang === 'en' ? 'Dismiss full title' : 'Ukryj pełną nazwę'}
-                            className="text-[var(--text-dim)] hover:text-[var(--text)] shrink-0 cursor-pointer"
+                            className="text-[var(--text-dim)] hover:text-[var(--text)] shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-[4px]"
                           >
                             <X size={12} />
                           </button>
@@ -2925,9 +2965,9 @@ Instructions:
                         id="fullscreen_modal_btn"
                         onClick={onMinimize}
                         aria-label={lang === 'en' ? 'Minimize' : 'Zminimalizuj'}
-                        className="w-11 h-11 sm:w-10 sm:h-10 short:w-8 short:h-8 text-[var(--text-dim)] hover:text-[var(--text)] hover:border-theme-accent hover:bg-[var(--bg-3)] rounded-[6px] transition-all border border-[var(--border)] bg-[var(--bg-2)] shrink-0 cursor-pointer flex items-center justify-center touch-manipulation"
+                        className="w-11 h-11 sm:w-10 sm:h-10 short:w-8 short:h-8 text-[var(--text-dim)] hover:text-[var(--text)] hover:border-theme-border-strong hover:bg-[var(--bg-3)] rounded-[6px] transition-colors border border-[var(--border)] bg-[var(--bg-2)] shrink-0 cursor-pointer flex items-center justify-center touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                       >
-                        <Minimize2 size={20} className="short:w-4 short:h-4" />
+                        <Minimize2 size={18} className="short:w-4 short:h-4" />
                       </button>
 
                       <button
@@ -2935,66 +2975,61 @@ Instructions:
                         id="close_modal_btn"
                         onClick={onClose}
                         aria-label={lang === 'en' ? 'Close (Esc)' : 'Zamknij (Esc)'}
-                        className="w-11 h-11 sm:w-10 sm:h-10 short:w-8 short:h-8 text-[var(--text-dim)] hover:text-[#f87171] hover:border-[#f87171] hover:bg-[#f87171]/[0.08] focus-visible:text-[#f87171] focus-visible:border-[#f87171] rounded-[6px] transition-all border border-[var(--border)] bg-[var(--bg-2)] shrink-0 cursor-pointer flex items-center justify-center touch-manipulation"
+                        className="w-11 h-11 sm:w-10 sm:h-10 short:w-8 short:h-8 text-[var(--text-dim)] hover:text-[#f87171] hover:border-[#f87171] hover:bg-[#f87171]/[0.08] focus-visible:text-[#f87171] focus-visible:border-[#f87171] rounded-[6px] transition-colors border border-[var(--border)] bg-[var(--bg-2)] shrink-0 cursor-pointer flex items-center justify-center touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                       >
-                        <X size={20} className="short:w-4 short:h-4" />
+                        <X size={18} className="short:w-4 short:h-4" />
                       </button>
                     </div>
                   </div>
 
-                  {/* Row 2: Wrapping meta badges (at most 2 lines; compact unclipped updated date) */}
-                  <div className="modal__meta-wrap modal__meta-collapsible flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-mono text-[var(--text-dim)] min-w-0 max-h-[52px] overflow-hidden">
-                    {repo.lang && (
-                      <span translate="no" className="inline-flex items-center gap-1.5 text-[var(--text)] font-medium notranslate shrink-0">
-                        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: langColor }} />
-                        <span>{repo.lang}</span>
-                      </span>
-                    )}
-                    {repo.cat.map((catKey) => {
-                      const spec = CATEGORIES[catKey] || CATEGORIES.other;
-                      const catLabelText = lang === 'en' ? (spec.shortLabelEn || spec.labelEn) : (spec.shortLabelPl || spec.labelPl);
-                      return (
-                        <span
-                          key={catKey}
-                          className="inline-flex items-center h-[21px] px-1.5 sm:px-2 rounded-[5px] text-[10.5px] sm:text-[11px] uppercase tracking-wider font-semibold text-[var(--text-dim)] bg-transparent border border-theme-border whitespace-nowrap shrink-0"
-                        >
-                          {catLabelText}
+                  {/* Row 2: Single stable horizontal metadata line (never wraps/jumps on mobile or scroll) */}
+                  <div className="modal__meta-wrap flex items-center justify-between gap-2.5 text-[12.5px] font-sans text-[var(--text-dim)] min-w-0">
+                    <div className="min-w-0 flex-1 flex items-center gap-1.5 overflow-hidden">
+                      {repo.lang && (
+                        <span translate="no" className="inline-flex items-center gap-1.5 text-[var(--text)] font-medium notranslate shrink-0">
+                          <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: langColor }} aria-hidden="true" />
+                          <span>{repo.lang}</span>
                         </span>
-                      );
-                    })}
-                    {repo.isPrivate && (
-                      <span className="inline-flex items-center gap-1 rounded-[5px] bg-[#1F1111] text-rose-400 border border-rose-500/30 h-[21px] px-1.5 sm:px-2 text-[10.5px] sm:text-[11px] font-mono uppercase tracking-wider font-semibold shrink-0 whitespace-nowrap">
-                        <Lock size={11} />
-                        <span>{lang === 'en' ? 'Private' : 'Prywatne'}</span>
-                      </span>
-                    )}
-                    {repo.isFork && (
-                      <span className="inline-flex items-center gap-1 rounded-[5px] bg-theme-bg2 text-[var(--text-dim)] border border-theme-border h-[21px] px-1.5 sm:px-2 text-[10.5px] sm:text-[11px] font-mono uppercase tracking-wider font-semibold shrink-0 whitespace-nowrap">
-                        <GitFork size={11} className="text-[var(--text-dim)] shrink-0" />
-                        <span>
+                      )}
+                      {domainLabel && (
+                        <span className="min-w-0 truncate">
+                          {repo.lang ? ` · ${domainLabel}` : domainLabel}
+                        </span>
+                      )}
+                      {repo.isPrivate && (
+                        <span className="text-rose-400 font-medium whitespace-nowrap shrink-0">
+                          {(repo.lang || domainLabel) ? ' · ' : ''}
+                          {lang === 'en' ? 'Private' : 'Prywatne'}
+                        </span>
+                      )}
+                      {repo.isFork && (
+                        <span className="whitespace-nowrap shrink-0">
+                          {(repo.lang || domainLabel || repo.isPrivate) ? ' · ' : ''}
                           {repo.isContributed
                             ? (lang === 'en' ? 'Contributed fork' : 'Wkład własny (Fork)')
                             : 'Fork'}
                         </span>
-                      </span>
-                    )}
+                      )}
+                    </div>
+
                     {(showStars || relDate) && (
-                      <span className="inline-flex items-center gap-2 sm:ml-auto shrink-0 min-w-0">
+                      <div className="inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap tabular-nums">
                         {showStars && (
                           <span
-                            className="inline-flex items-center gap-1 text-[#fbbf24] font-semibold tabular-nums shrink-0"
+                            className="inline-flex items-center gap-1 text-[var(--text)] font-medium shrink-0"
                             title={formatGitHubStars(repo.stars, lang)}
                           >
-                            <Star size={12} className="fill-[#fbbf24]/20 text-[#fbbf24] shrink-0" />
+                            <Star size={12} className="text-[#fbbf24] fill-[#fbbf24]/30 shrink-0" aria-hidden="true" />
                             <span>{repo.stars}</span>
                           </span>
                         )}
+                        {showStars && relDate && <span aria-hidden="true">·</span>}
                         {relDate && (
                           <time
                             dateTime={pushedIso}
                             title={exactLocal}
                             data-tip={exactLocal}
-                            className="text-[11px] text-[var(--text-dim)] font-normal whitespace-nowrap truncate"
+                            className="text-[12.5px] text-[var(--text-dim)] font-normal whitespace-nowrap"
                           >
                             <span className="sm:hidden">
                               {lang === 'en' ? `Updated ${compactRelDate}` : `Akt. ${compactRelDate}`}
@@ -3004,7 +3039,7 @@ Instructions:
                             </span>
                           </time>
                         )}
-                      </span>
+                      </div>
                     )}
                   </div>
 
@@ -3018,14 +3053,13 @@ Instructions:
                       : `https://github.com/tomekdot/${repo.name}/network/members`;
                     return (
                       <div className="modal__fork-row flex items-center gap-1.5 min-w-0 text-xs font-mono text-[var(--text-dim)]">
-                        <GitFork size={12} className="text-[var(--text-dim)] shrink-0" aria-hidden="true" />
                         <a
                           href={forkHref}
                           target="_blank"
                           rel="noopener noreferrer"
                           title={forkLabel}
                           data-tip={forkLabel}
-                          className="min-w-0 truncate hover:text-theme-accent transition-colors inline-flex items-center gap-1.5"
+                          className="min-w-0 truncate hover:text-[var(--text)] transition-colors inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-[4px]"
                         >
                           <span className="truncate">{forkLabel}</span>
                           <ExternalLink size={11} className="shrink-0 opacity-75" aria-hidden="true" />
@@ -3037,26 +3071,34 @@ Instructions:
               );
             })()}
 
-          {/* Navigation Tabs - Balanced grid across all tabs, labels always visible */}
-          <div className="modal__tabs flex items-center border-b border-theme-border font-mono bg-theme-bg1 min-w-0">
-            <div className={`grid ${repo.isPrivate ? 'grid-cols-2' : 'grid-cols-3'} flex-1 min-w-0`}>
+          {/* Navigation Tabs - Consistent active state, no decorative icons */}
+          <div className="modal__tabs flex items-center border-b border-theme-border font-sans bg-theme-bg1 min-w-0">
+            <div
+              role="tablist"
+              aria-label={lang === 'en' ? 'Repository sections' : 'Sekcje repozytorium'}
+              className={`grid ${repo.isPrivate ? 'grid-cols-2' : 'grid-cols-3'} flex-1 min-w-0`}
+            >
               <button
+                ref={tabInfoRef}
                 type="button"
                 id="tab_info_btn"
-                aria-label={lang === 'en' ? 'Overview' : 'Przegląd'}
+                role="tab"
+                aria-selected={activeTab === 'info'}
+                aria-controls="repo_modal_tabpanel"
+                tabIndex={activeTab === 'info' ? 0 : -1}
+                onKeyDown={(e) => handleTabKeyDown(e, 'info')}
                 onClick={() => {
                   if (activeTab === 'info' && modalBodyRef.current) {
                     modalBodyRef.current.scrollTo({ top: 0, behavior: 'auto' });
                   }
                   setActiveTab('info');
                 }}
-                className={`min-w-0 h-12 xl:h-13 short:h-9 px-2 sm:px-3 xl:px-4 flex items-center justify-center gap-1.5 sm:gap-2 border-b-2 text-[11.5px] sm:text-xs xl:text-[13px] font-bold uppercase whitespace-nowrap transition-all cursor-pointer touch-manipulation ${
+                className={`min-w-0 h-12 xl:h-13 short:h-9 px-3 sm:px-4 flex items-center justify-center border-b-2 text-[13px] whitespace-nowrap transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-accent ${
                   activeTab === 'info'
-                    ? 'text-theme-accent border-theme-accent bg-theme-accent/[0.08]'
-                    : 'text-[var(--text-dim)] border-transparent hover:text-white'
+                    ? 'text-[var(--text)] font-semibold border-theme-accent bg-theme-bg2/45'
+                    : 'text-[var(--text-dim)] font-medium border-transparent hover:text-[var(--text)]'
                 }`}
               >
-                <FileText size={15} className="shrink-0" />
                 <span className="whitespace-nowrap truncate">
                   {lang === 'en' ? 'Overview' : 'Przegląd'}
                 </span>
@@ -3064,38 +3106,46 @@ Instructions:
 
               {!repo.isPrivate && (
                 <button
+                  ref={tabCodeRef}
                   type="button"
                   id="tab_code_btn"
-                  aria-label="README"
+                  role="tab"
+                  aria-selected={activeTab === 'code'}
+                  aria-controls="repo_modal_tabpanel"
+                  tabIndex={activeTab === 'code' ? 0 : -1}
+                  onKeyDown={(e) => handleTabKeyDown(e, 'code')}
                   onClick={() => {
                     if (activeTab === 'code' && modalBodyRef.current) {
                       scrollToReadmeTop(false);
                     }
                     setActiveTab('code');
                   }}
-                  className={`min-w-0 h-12 xl:h-13 short:h-9 px-2 sm:px-3 xl:px-4 flex items-center justify-center gap-1.5 sm:gap-2 border-b-2 text-[11.5px] sm:text-xs xl:text-[13px] font-bold uppercase whitespace-nowrap transition-all cursor-pointer touch-manipulation ${
+                  className={`min-w-0 h-12 xl:h-13 short:h-9 px-3 sm:px-4 flex items-center justify-center border-b-2 text-[13px] whitespace-nowrap transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-accent ${
                     activeTab === 'code'
-                      ? 'text-theme-accent border-theme-accent bg-theme-accent/[0.08]'
-                      : 'text-[var(--text-dim)] border-transparent hover:text-white'
+                      ? 'text-[var(--text)] font-semibold border-theme-accent bg-theme-bg2/45'
+                      : 'text-[var(--text-dim)] font-medium border-transparent hover:text-[var(--text)]'
                   }`}
                 >
-                  <Code size={15} className="shrink-0" />
                   <span className="whitespace-nowrap">README</span>
                 </button>
               )}
 
               <button
+                ref={tabAiRef}
                 type="button"
                 id="tab_ai_btn"
-                aria-label={lang === 'en' ? 'AI Chat' : 'Czat AI'}
+                role="tab"
+                aria-selected={activeTab === 'ai'}
+                aria-controls="repo_modal_tabpanel"
+                tabIndex={activeTab === 'ai' ? 0 : -1}
+                onKeyDown={(e) => handleTabKeyDown(e, 'ai')}
                 onClick={() => setActiveTab('ai')}
-                className={`min-w-0 h-12 xl:h-13 short:h-9 px-2 sm:px-3 xl:px-4 flex items-center justify-center gap-1.5 sm:gap-2 border-b-2 text-[11.5px] sm:text-xs xl:text-[13px] font-bold uppercase whitespace-nowrap transition-all cursor-pointer touch-manipulation ${
+                className={`min-w-0 h-12 xl:h-13 short:h-9 px-3 sm:px-4 flex items-center justify-center border-b-2 text-[13px] whitespace-nowrap transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-accent ${
                   activeTab === 'ai'
-                    ? 'text-[#e9d5ff] border-[#c084fc] bg-[#c084fc]/[0.12]'
-                    : 'text-[var(--text-dim)] border-transparent hover:text-white'
+                    ? 'text-[var(--text)] font-semibold border-theme-accent bg-theme-bg2/45'
+                    : 'text-[var(--text-dim)] font-medium border-transparent hover:text-[var(--text)]'
                 }`}
               >
-                <Bot size={15} className={`shrink-0 ${activeTab === 'ai' ? 'text-[#c084fc]' : ''}`} />
                 <span className="whitespace-nowrap truncate">
                   {lang === 'en' ? 'AI Chat' : 'Czat AI'}
                 </span>
@@ -3104,7 +3154,14 @@ Instructions:
           </div>
 
           {/* Body Content */}
-          <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-theme-bg1">
+          <div
+            id="repo_modal_tabpanel"
+            role="tabpanel"
+            aria-labelledby={
+              activeTab === 'info' ? 'tab_info_btn' : activeTab === 'code' ? 'tab_code_btn' : 'tab_ai_btn'
+            }
+            className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-theme-bg1"
+          >
             {activeTab === 'ai' ? (() => {
               const isGamePlugin = Boolean(
                 repo.cat?.some(c => c === 'pyplanet' || c === 'openplanet' || c === 'trackmania') ||
@@ -3114,7 +3171,7 @@ Instructions:
               const repoPromptActions: ChatPromptAction[] = [
                 {
                   id: 'summarize',
-                  icon: <Sparkles size={14} className="text-[#c084fc] shrink-0" />,
+                  icon: <Sparkles size={14} className="text-theme-accent shrink-0" />,
                   title: lang === 'en' ? 'Summarize' : 'Podsumuj',
                   desc: lang === 'en' ? 'Archival overview & key features' : 'Opis archiwalny i główne funkcje',
                   chipLabel: lang === 'en' ? 'Summarize' : 'Podsumuj',
@@ -3139,7 +3196,7 @@ Instructions:
                 },
                 {
                   id: 'architecture',
-                  icon: <Layers size={14} className="text-[#c084fc] shrink-0" />,
+                  icon: <Layers size={14} className="text-theme-accent shrink-0" />,
                   title: lang === 'en' ? 'Architecture' : 'Architektura',
                   desc: lang === 'en' ? 'Structure, stack & modules' : 'Struktura, stack i moduły',
                   chipLabel: lang === 'en' ? 'Architecture' : 'Architektura',
@@ -3341,381 +3398,427 @@ Instructions:
               ref={modalBodyRef}
               tabIndex={0}
               onScroll={(e) => {
-                syncScrollFades();
+                syncScrollControls();
                 updateHeaderCollapseFromScroll(e.currentTarget.scrollTop);
                 if (activeTab === 'code') scheduleSyncActiveHeading();
               }}
               onLoadCapture={() => {
                 if (activeTab === 'code') scheduleSyncActiveHeading();
               }}
-              className={`modal__body modal-scroll-safe modal-scrollbar min-w-0 w-full focus:outline-none ${
+              className={`modal__body modal-scroll-safe modal-scrollbar min-w-0 w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-theme-accent ${
                 activeTab === 'code'
                   ? 'modal__body--readme'
-                  : 'modal__body--overview px-3.5 sm:px-5 pt-3.5 pb-6 sm:py-5 short:p-2.5 space-y-4 sm:space-y-5 short:space-y-2.5'
+                  : 'modal__body--overview px-4 sm:px-6 pt-4 pb-6 sm:py-5 short:p-3 space-y-5 short:space-y-2.5'
               }`}
             >
             {activeTab === 'info' ? (
-              <div className="space-y-3 sm:space-y-6 font-sans">
-                {!repo.isPrivate ? (
-                  <div className="stat-tiles">
-                    {repo.stars > 0 && (
-                      <div className="stat-tile bg-theme-bg2 border border-theme-border border-l-[3px] border-l-[#fbbf24] min-h-[76px] px-4 py-3 rounded-[8px] flex flex-col items-start justify-center text-left">
-                        <div className="stat-tile__label flex items-center gap-1.5 text-[11px] text-[var(--text-dim)] font-mono uppercase tracking-wider font-semibold mb-1">
-                          <Star size={14} className="text-[#fbbf24] shrink-0" />
-                          <span>
-                            {lang === 'en' 
-                              ? (repo.stars === 1 ? 'Star' : 'Stars') 
-                              : pluralizePolish(repo.stars, 'Gwiazdka', 'Gwiazdki', 'Gwiazdek')}
-                          </span>
-                        </div>
-                        <div className="stat-tile__value text-[24px] sm:text-[26px] leading-tight font-mono font-bold text-[#fbbf24] tabular-nums">
-                          <AnimatedNumber value={repo.stars} />
-                        </div>
-                      </div>
-                    )}
-
-                    <div className={`stat-tile bg-theme-bg2 border border-theme-border border-l-[3px] border-l-theme-accent min-h-[76px] px-4 py-3 rounded-[8px] flex flex-col items-start justify-center text-left ${repo.stars === 0 ? 'col-span-full' : ''}`}>
-                      <div className="stat-tile__label flex items-center gap-1.5 text-[11px] text-[var(--text-dim)] font-mono uppercase tracking-wider font-semibold mb-1">
-                        <Code size={14} className="text-theme-accent shrink-0" />
-                        <span>{lang === 'en' ? 'Commits' : 'Commity'}</span>
-                      </div>
-                      <div className="stat-tile__value text-[24px] sm:text-[26px] leading-tight font-mono font-bold text-theme-accent tabular-nums">
-                        <AnimatedNumber value={repo.commitsCount || 0} />
-                      </div>
+              <div className="font-sans space-y-5">
+                {repo.isPrivate ? (
+                  <div className="border-t border-theme-border pt-4 space-y-3">
+                    <div className="flex items-center gap-2 text-[15px] font-semibold text-[var(--text)]">
+                      <Lock size={16} className="text-rose-400 shrink-0" aria-hidden="true" />
+                      <span>{lang === 'en' ? 'Private repository' : 'Prywatne repozytorium'}</span>
                     </div>
-                  </div>
-                ) : (
-                  <div className="bg-theme-bg2 border border-rose-500/30 p-4 sm:p-5 rounded-[8px] text-center flex flex-col items-center justify-center space-y-1.5">
-                    <Lock size={18} className="text-rose-400 mb-0.5" />
-                    <div className="text-xs font-mono font-bold uppercase tracking-wider text-rose-400">
-                      {lang === 'en' ? 'Private Repository' : 'Prywatne Repozytorium'}
-                    </div>
-                    <div className="text-[11px] text-[var(--text-dim)] font-mono max-w-md leading-relaxed">
-                      {lang === 'en' 
-                        ? 'Source code, repository commits, and README.md documentation are kept private and restricted.' 
-                        : 'Kod źródłowy, commity oraz dokumentacja README.md są prywatne i niedostępne publicznie.'}
-                    </div>
-                  </div>
-                )}
-
-                {/* Narrative Detail / Archival Summary */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 border-b border-theme-border pb-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-7 h-7 flex items-center justify-center rounded-[6px] bg-theme-bg2 border border-theme-border text-[var(--text-dim)] shrink-0">
-                        <BookOpen size={14} />
-                      </span>
-                      <h4 className="text-[13px] sm:text-[13.5px] font-mono font-semibold text-[var(--text)] truncate">
-                        {lang === 'en' ? 'Overview' : 'Przegląd'}
-                      </h4>
-                    </div>
-                  </div>
-                  <div className="p-3.5 sm:p-4 rounded-[8px] bg-theme-bg2 border border-theme-border space-y-3">
-                    <p className="text-[14px] leading-relaxed text-[var(--text)] font-sans">
-                      {(() => {
-                        const isVehicleDetector = repo.name.toLowerCase() === 'vehicle-detector-dev';
-                        const raw = lang === 'en' 
-                          ? (repo.longDescEn || repo.desc || '') 
-                          : (repo.longDescPl || repo.descPl || repo.desc || '');
-                        let clean = raw
-                          .replace(/Engineered with modular architecture, strict error handling, and optimized performance for seamless in-game and developer integration\.?/gi, '')
-                          .replace(/Comprehensive TrackMania extension providing live in-game UI overlays, real-time event signal processing, and low-latency state synchronization\.?/gi, '')
-                          .replace(/Zaawansowane rozszerzenie dla ekosystemu TrackMania oferujące interaktywne nakładki w grze, bezpośrednią obsługę zdarzeń i niskie narzuty na wydajność silnika\.?/gi, '')
-                          .replace(/Stworzony w architekturze modułowej z nastawieniem na wysoką wydajność, niezawodność i łatwą rozbudowę\.?/gi, '')
-                          .trim();
-
-                        if (!isVehicleDetector && (
-                          clean.includes('bounding boxes') || 
-                          clean.includes('3D wireframe') || 
-                          clean.includes('YOLO') || 
-                          clean.includes('convolutional neural networks') ||
-                          clean.includes('wyciągający współrzędne 3D aut')
-                        )) {
-                          clean = (lang === 'en' ? repo.desc : (repo.descPl || repo.desc)) || '';
-                        }
-                        return clean || repo.desc || '';
-                      })()}
+                    <p className="text-[15px] text-[var(--text-dim)] max-w-md leading-relaxed">
+                      {lang === 'en'
+                        ? 'Source code, commit history, and README documentation are private and not publicly indexed.'
+                        : 'Kod źródłowy, historia commitów oraz dokumentacja README są prywatne i niedostępne publicznie.'}
                     </p>
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('ai')}
+                        className="h-[44px] min-h-[44px] px-4 rounded-[8px] border border-theme-border bg-theme-bg2/60 hover:bg-theme-bg2 hover:border-theme-border-strong text-[var(--text)] text-[14px] font-medium inline-flex items-center justify-center transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                      >
+                        <span>{lang === 'en' ? 'Ask AI' : 'Zapytaj AI'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (() => {
+                  const isVehicleDetector = repo.name.toLowerCase() === 'vehicle-detector-dev';
+                  const activeReadmeSource = readmeContent || repo.readme || '';
+                  const readmeOverview = extractReadmeOverview(activeReadmeSource);
+                  const readmeSpecs = extractReadmeSpecs(activeReadmeSource);
 
-                    {/* Concise Source line + (i) tooltip + separate View README action */}
-                    {!repo.isPrivate && (
-                      <div className="pt-2.5 border-t border-theme-border space-y-1.5 font-mono">
-                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                          <div className="inline-flex items-center gap-1.5 min-w-0 text-[11px] text-[var(--text-dim)]">
-                            <CheckCircle2 size={13} className="text-[#34d399] shrink-0" />
-                            <span className="truncate">
-                              {lang === 'en' ? 'Source: repo metadata + README' : 'Źródło: metadane repo + README'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setShowSourceInfoTooltip((prev) => !prev)}
-                              aria-expanded={showSourceInfoTooltip}
-                              aria-label={lang === 'en' ? 'Source details' : 'Szczegóły źródła'}
-                              className="w-7 h-7 -my-1 inline-flex items-center justify-center rounded-[5px] text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-theme-bg3 transition-colors cursor-pointer shrink-0 touch-manipulation"
-                            >
-                              <Info size={13} aria-hidden="true" />
-                            </button>
-                          </div>
+                  const cleanCandidate = (raw: string) =>
+                    stripMarkdownArtefacts(raw, false)
+                      .replace(/Engineered with modular architecture, strict error handling, and optimized performance for seamless in-game and developer integration\.?/gi, '')
+                      .replace(/Comprehensive TrackMania extension providing live in-game UI overlays, real-time event signal processing, and low-latency state synchronization\.?/gi, '')
+                      .replace(/Zaawansowane rozszerzenie dla ekosystemu TrackMania oferujące interaktywne nakładki w grze, bezpośrednią obsługę zdarzeń i niskie narzuty na wydajność silnika\.?/gi, '')
+                      .replace(/Stworzony w architekturze modułowej z nastawieniem na wysoką wydajność, niezawodność i łatwą rozbudowę\.?/gi, '')
+                      .trim();
+
+                  let rawSummary = '';
+                  if (lang === 'en') {
+                    rawSummary =
+                      readmeOverview.summary && readmeOverview.summary.length >= 45
+                        ? readmeOverview.summary
+                        : (repo.longDescEn || repo.desc || '');
+                  } else {
+                    const curatedPl = repo.longDescPl && repo.longDescPl !== repo.desc ? cleanCandidate(repo.longDescPl) : '';
+                    const shortPl = repo.descPl && repo.descPl !== repo.desc ? cleanCandidate(repo.descPl) : '';
+                    rawSummary =
+                      curatedPl && !isBoilerplateText(curatedPl)
+                        ? curatedPl
+                        : shortPl && !isBoilerplateText(shortPl)
+                          ? shortPl
+                          : (readmeOverview.summary || repo.desc || '');
+                  }
+
+                  let cleanSummary = cleanCandidate(rawSummary);
+
+                  if (
+                    !isVehicleDetector &&
+                    (cleanSummary.includes('bounding boxes') ||
+                      cleanSummary.includes('3D wireframe') ||
+                      cleanSummary.includes('YOLO') ||
+                      cleanSummary.includes('convolutional neural networks') ||
+                      cleanSummary.includes('wyciągający współrzędne 3D aut'))
+                  ) {
+                    cleanSummary = cleanCandidate((lang === 'en' ? repo.desc : (repo.descPl || repo.desc)) || '');
+                  }
+                  const finalSummary = cleanSummary || cleanCandidate(repo.desc || '');
+
+                  const pushedIso = safeIsoDate(repo.pushedAt);
+                  const relDate = pushedIso ? formatRelativeDate(pushedIso, lang) : '';
+                  const exactLocal = pushedIso ? formatExactLocalDate(pushedIso, lang) : '';
+
+                  const primaryCat = repo.cat?.[0];
+                  const catDomainLabel = primaryCat && CATEGORIES[primaryCat]
+                    ? (lang === 'en' ? CATEGORIES[primaryCat].labelEn : CATEGORIES[primaryCat].labelPl)
+                    : undefined;
+
+                  const metadataRows: Array<{ label: string; value: React.ReactNode }> = [];
+                  if (repo.lang) {
+                    metadataRows.push({
+                      label: lang === 'en' ? 'Language' : 'Język',
+                      value: (
+                        <span translate="no" className="notranslate">
+                          {repo.lang}
+                        </span>
+                      ),
+                    });
+                  }
+                  if (readmeSpecs.domain || catDomainLabel) {
+                    metadataRows.push({
+                      label: lang === 'en' ? 'Domain' : 'Domena',
+                      value: readmeSpecs.domain || catDomainLabel,
+                    });
+                  }
+                  if (repo.createdYear) {
+                    metadataRows.push({
+                      label: lang === 'en' ? 'Year' : 'Rok',
+                      value: <span className="tabular-nums">{repo.createdYear}</span>,
+                    });
+                  }
+                  if (!repo.isPrivate) {
+                    metadataRows.push({
+                      label: lang === 'en' ? 'Stars' : 'Gwiazdki',
+                      value: <span className="tabular-nums">{repo.stars}</span>,
+                    });
+                  }
+                  if (typeof repo.commitsCount === 'number' && repo.commitsCount > 0) {
+                    metadataRows.push({
+                      label: lang === 'en' ? 'Commits' : 'Commity',
+                      value: <span className="tabular-nums">{repo.commitsCount}</span>,
+                    });
+                  }
+                  if (readmeSpecs.type) {
+                    metadataRows.push({ label: lang === 'en' ? 'Type' : 'Typ', value: readmeSpecs.type });
+                  }
+                  if (readmeSpecs.runtime) {
+                    metadataRows.push({ label: lang === 'en' ? 'Runtime' : 'Środowisko', value: readmeSpecs.runtime });
+                  }
+                  if (readmeSpecs.target) {
+                    metadataRows.push({ label: lang === 'en' ? 'Target' : 'Cel', value: readmeSpecs.target });
+                  }
+                  if (readmeSpecs.ui) {
+                    metadataRows.push({ label: lang === 'en' ? 'UI' : 'Interfejs', value: readmeSpecs.ui });
+                  }
+                  if (readmeSpecs.storage) {
+                    metadataRows.push({ label: lang === 'en' ? 'Storage' : 'Dane', value: readmeSpecs.storage });
+                  }
+                  if (relDate && pushedIso) {
+                    metadataRows.push({
+                      label: lang === 'en' ? 'Updated' : 'Aktualizacja',
+                      value: (
+                        <time dateTime={pushedIso} title={exactLocal}>
+                          {relDate}
+                        </time>
+                      ),
+                    });
+                  }
+                  if (repo.forkParent) {
+                    metadataRows.push({
+                      label: lang === 'en' ? 'Fork of' : 'Fork z',
+                      value: (
+                        <a
+                          href={`https://github.com/${repo.forkParent}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-theme-accent hover:underline inline-flex items-center gap-1 break-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-[4px]"
+                        >
+                          <span className="font-mono text-[13px]">{repo.forkParent}</span>
+                          <ExternalLink size={12} aria-hidden="true" className="shrink-0" />
+                        </a>
+                      ),
+                    });
+                  }
+
+                  const rawStaticFeatures =
+                    (lang === 'en' ? repo.featuresEn : repo.featuresPl) || repo.featuresPl || repo.featuresEn || [];
+                  const filteredStaticList = rawStaticFeatures
+                    .map((f) => stripMarkdownArtefacts(f, true))
+                    .filter((f) => f && !isBoilerplateText(f));
+                  const readmeFeatures = extractReadmeFeatures(activeReadmeSource);
+                  const highlightsList =
+                    readmeFeatures.length > 0 ? readmeFeatures : filteredStaticList;
+                  const visibleHighlights = showAllFeatures ? highlightsList : highlightsList.slice(0, 3);
+                  const hasMoreHighlights = highlightsList.length > 3;
+
+                  const stackItems = Array.from(
+                    new Set(
+                      (repo.capabilities || [])
+                        .map((c) => stripMarkdownArtefacts(c, false).trim())
+                        .filter(Boolean)
+                    )
+                  );
+
+                  return (
+                    <div className="min-[900px]:grid min-[900px]:grid-cols-2 min-[900px]:gap-8 min-[900px]:items-start space-y-5 min-[900px]:space-y-0">
+                      {/* Left Column: Concrete README Summary + Constraints + Secondary Actions + Plain Metadata + Stack */}
+                      <div className="space-y-5 min-w-0">
+                        {(finalSummary || readmeOverview.constraints.length > 0) && (
+                          <section className="space-y-2.5">
+                            {finalSummary && (
+                              <div>
+                                <p
+                                  id={overviewSummaryId}
+                                  ref={summaryRef}
+                                  className={`text-[15.5px] sm:text-[16.5px] leading-relaxed text-[var(--text)] break-words ${
+                                    !showFullDescription ? 'line-clamp-4' : ''
+                                  }`}
+                                >
+                                  {finalSummary}
+                                </p>
+                                {(isSummaryTruncated || showFullDescription) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowFullDescription((prev) => !prev)}
+                                    aria-expanded={showFullDescription}
+                                    aria-controls={overviewSummaryId}
+                                    className="mt-1 min-h-[44px] px-1 -ml-1 text-[14px] font-medium text-theme-accent hover:text-[var(--text)] inline-flex items-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-[6px]"
+                                  >
+                                    <span>
+                                      {showFullDescription
+                                        ? lang === 'en'
+                                          ? 'Show less'
+                                          : 'Pokaż mniej'
+                                        : lang === 'en'
+                                          ? 'Show more'
+                                          : 'Pokaż więcej'}
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
+                            {readmeOverview.constraints.length > 0 && (
+                              <div className="text-[14px] leading-relaxed text-[var(--text-dim)] space-y-1">
+                                {readmeOverview.constraints.length === 1 ? (
+                                  <p className="break-words">
+                                    <span className="font-medium text-[var(--text)]">
+                                      {lang === 'en' ? 'Requirements & limits: ' : 'Wymagania i ograniczenia: '}
+                                    </span>
+                                    <span>{readmeOverview.constraints[0]}</span>
+                                  </p>
+                                ) : (
+                                  <>
+                                    <p className="font-medium text-[var(--text)]">
+                                      {lang === 'en' ? 'Requirements & limits' : 'Wymagania i ograniczenia'}
+                                    </p>
+                                    <ul className="space-y-1 pl-4 list-disc">
+                                      {readmeOverview.constraints.map((item, idx) => (
+                                        <li key={idx} className="break-words">
+                                          {item}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </section>
+                        )}
+
+                        {/* Quiet Secondary Navigation Actions (Primary CTA stays solely in Footer) */}
+                        <div className="grid grid-cols-2 gap-3">
                           <button
                             type="button"
                             onClick={() => setActiveTab('code')}
-                            className="min-h-[44px] sm:min-h-[32px] px-2 -mx-2 sm:mx-0 sm:px-0 text-xs font-mono font-bold text-theme-accent hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors touch-manipulation shrink-0"
+                            className="h-[44px] min-h-[44px] px-4 rounded-[8px] border border-theme-border bg-theme-bg2/60 hover:bg-theme-bg2 hover:border-theme-border-strong text-[var(--text)] text-[14px] font-medium inline-flex items-center justify-center transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                           >
-                            <span>{lang === 'en' ? 'View README tab →' : 'Zobacz zakładkę README →'}</span>
+                            <span>README</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('ai')}
+                            className="h-[44px] min-h-[44px] px-4 rounded-[8px] border border-theme-border bg-theme-bg2/60 hover:bg-theme-bg2 hover:border-theme-border-strong text-[var(--text)] text-[14px] font-medium inline-flex items-center justify-center transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                          >
+                            <span>{lang === 'en' ? 'Ask AI' : 'Zapytaj AI'}</span>
                           </button>
                         </div>
-                        {showSourceInfoTooltip && (
-                          <p className="text-[11px] font-sans text-[var(--text-dim)] bg-theme-bg0 border border-theme-border rounded-[6px] px-2.5 py-1.5 leading-snug">
-                            {lang === 'en'
-                              ? 'Overview summary and technical deliverables are synthesized from GitHub repository metadata and README.md.'
-                              : 'Opis i lista funkcji pochodzą z metadanych repozytorium GitHub oraz pliku README.md.'}
-                          </p>
+
+                        {/* Plain Unboxed Metadata List (no ornamental heading) */}
+                        {metadataRows.length > 0 && (
+                          <section
+                            aria-label={lang === 'en' ? 'Repository metadata' : 'Metadane repozytorium'}
+                            className="pt-4 border-t border-theme-border"
+                          >
+                            <dl className="grid grid-cols-[minmax(88px,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 items-baseline">
+                              {metadataRows.map((row) => (
+                                <React.Fragment key={row.label}>
+                                  <dt className="text-[13px] font-normal text-[var(--text-dim)] leading-snug">
+                                    {row.label}
+                                  </dt>
+                                  <dd className="m-0 text-[14.5px] sm:text-[15px] font-medium text-[var(--text)] leading-snug break-words min-w-0">
+                                    {row.value}
+                                  </dd>
+                                </React.Fragment>
+                              ))}
+                            </dl>
+                          </section>
+                        )}
+
+                        {/* Stack */}
+                        {stackItems.length > 0 && (
+                          <section className="space-y-2.5 pt-4 border-t border-theme-border">
+                            <h3 className="text-[15px] font-semibold text-[var(--text)]">
+                              {lang === 'en' ? 'Stack' : 'Technologie'}
+                            </h3>
+                            <div className="tag-plain-list">
+                              {stackItems.map((cap, i) => (
+                                <span key={i} className="tag-plain">
+                                  {cap}
+                                </span>
+                              ))}
+                            </div>
+                          </section>
                         )}
                       </div>
-                    )}
-                  </div>
-                </div>
 
-                {/* Plugin Technical Specification Banner for PyPlanet / Openplanet plugins (Public repos only) */}
-                {!repo.isPrivate && (repo.cat.includes('pyplanet') || repo.cat.includes('openplanet')) && !repo.cat.includes('kul') && (
-                  <div className="p-3.5 sm:p-4 rounded-[8px] bg-theme-bg2 border border-theme-border space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-theme-border pb-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-7 h-7 flex items-center justify-center rounded-[6px] bg-theme-bg0 border border-theme-border text-[var(--text-dim)] shrink-0">
-                          <Boxes size={14} />
-                        </span>
-                        <h4 className="text-[13px] sm:text-[13.5px] font-mono font-semibold text-[var(--text)] truncate">
-                          {lang === 'en' ? 'Plugin specification' : 'Specyfikacja wtyczki'}
-                        </h4>
-                      </div>
-                      <span className="inline-flex items-center h-[22px] px-2 rounded-[6px] font-mono text-[11px] uppercase bg-transparent text-[var(--text-dim)] border border-theme-border font-semibold shrink-0">
-                        {repo.cat.includes('pyplanet') ? 'PyPlanet Dedicated' : 'Openplanet In-Game'}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono">
-                      <div className="p-2.5 rounded-[8px] bg-theme-bg0 border border-theme-border space-y-1">
-                        <div className="text-[var(--text-dim)] text-[11px] uppercase">{lang === 'en' ? 'Runtime' : 'Środowisko'}</div>
-                        <div className="text-white font-bold truncate">
-                          {repo.cat.includes('pyplanet') ? 'Python 3.8+ / Asyncio' : 'AngelScript / Native'}
-                        </div>
-                      </div>
-                      <div className="p-2.5 rounded-[8px] bg-theme-bg0 border border-theme-border space-y-1">
-                        <div className="text-[var(--text-dim)] text-[11px] uppercase">{lang === 'en' ? 'Target Game' : 'Docelowa Gra'}</div>
-                        <div className="text-white font-bold truncate">
-                          {(() => {
-                            const combinedMeta = `${repo.desc || ''} ${repo.longDescEn || ''} ${readmeContent || ''}`;
-                            if (/maniaplanet\s*4|\bmp4\b/i.test(combinedMeta)) return 'ManiaPlanet 4';
-                            if (/maniaplanet/i.test(combinedMeta) && !/trackmania\s*2020|tm2020/i.test(combinedMeta)) return 'ManiaPlanet';
-                            return 'TrackMania 2020';
-                          })()}
-                        </div>
-                      </div>
-                      <div className="p-2.5 rounded-[8px] bg-theme-bg0 border border-theme-border space-y-1">
-                        <div className="text-[var(--text-dim)] text-[11px] uppercase">{lang === 'en' ? 'UI Rendering' : 'Interfejs UI'}</div>
-                        <div className="text-white font-bold truncate">
-                          {repo.cat.includes('pyplanet') ? 'ManiaLink / ManiaScript' : 'Dear ImGui (60+ FPS)'}
-                        </div>
-                      </div>
-                      <div className="p-2.5 rounded-[8px] bg-theme-bg0 border border-theme-border space-y-1">
-                        <div className="text-[var(--text-dim)] text-[11px] uppercase">{lang === 'en' ? 'Status' : 'Status Wdrożenia'}</div>
-                        <div className="text-[var(--text)] font-bold flex items-center gap-1.5">
-                          <CheckCircle2 size={13} className="text-[#34d399] shrink-0" />
-                          <span className="truncate">{lang === 'en' ? 'Active / Verified' : 'Aktywna / Gotowa'}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Core Features (limited to first 4 by default with Show all N toggle) */}
-                {!repo.isPrivate && (() => {
-                  const GENERIC_FEATURE_PATTERNS = [
-                    /Implementation of core computational algorithms/i,
-                    /Modular architecture with input validation/i,
-                    /Practical engineering satisfying academic/i,
-                    /Comprehensive project documentation and technical design/i,
-                    /Modular software architecture with clean separation/i,
-                    /Optimized asynchronous I\/O/i,
-                    /Comprehensive edge-case error handling/i,
-                    /Standardized deployment tooling/i,
-                    /Implementacja kluczowych algorytmów/i,
-                    /Architektura modułowa z walidacją wejścia/i,
-                    /Praktyczna realizacja wymagań akademickich/i,
-                    /Kompletna dokumentacja projektowa/i,
-                    /Modularna architektura z wyraźnym podziałem/i,
-                    /Zoptymalizowana obsługa wejścia\/wyjścia/i,
-                    /Obsługa błędów brzegowych/i,
-                    /Kompletny zestaw skryptów/i,
-                    /Native in-game HUD interface rendered inside TrackMania/i,
-                    /Direct event handling and low-latency tick rendering loop/i,
-                    /Seamless integration into Openplanet menu tray/i,
-                    /Optimized memory allocation ensuring smooth 60\+ FPS/i,
-                    /Natywny interfejs użytkownika \(HUD\) renderowany w grze TrackMania/i,
-                    /Bezpośrednia obsługa zdarzeń silnika gry/i,
-                    /Integracja z menu i panelem ustawień Openplanet/i,
-                    /Zoptymalizowana obsługa pamięci zapewniająca brak spadków/i,
-                  ];
-                  const rawList = ((lang === 'en' ? repo.featuresEn : repo.featuresPl) || repo.featuresPl || repo.featuresEn || []);
-                  const filteredStaticList = rawList.filter(f => !GENERIC_FEATURE_PATTERNS.some(p => p.test(f)));
-                  const readmeFeatures = extractReadmeFeatures(readmeContent || repo.readme || '');
-                  const list = readmeFeatures.length > 0 && filteredStaticList.length === 0
-                    ? readmeFeatures
-                    : (filteredStaticList.length > 0 ? filteredStaticList : rawList);
-                  
-                  if (list.length === 0) return null;
-
-                  const visibleList = showAllFeatures ? list : list.slice(0, 4);
-                  const hasMore = list.length > 4;
-
-                  return (
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between border-b border-theme-border pb-2 gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-7 h-7 flex items-center justify-center rounded-[6px] bg-theme-bg2 border border-theme-border text-[var(--text-dim)] shrink-0">
-                            <CheckCircle2 size={14} />
-                          </div>
-                          <h4 className="text-[13px] sm:text-[13.5px] font-mono font-semibold text-[var(--text)] truncate">
-                            {lang === 'en' ? 'Core features' : 'Główne funkcje'}
-                          </h4>
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-[5px] bg-theme-bg2 border border-theme-border text-[11px] font-mono tabular-nums text-[var(--text-dim)] shrink-0">
-                            {list.length}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {visibleList.map((feature, idx) => (
-                          <div 
-                            key={idx}
-                            className="p-3 rounded-[8px] bg-theme-bg2 border border-theme-border hover:border-theme-accent/40 transition-colors flex items-start gap-2.5"
+                      {/* Right Column: Highlights + Architecture */}
+                      <div className="space-y-5 min-w-0">
+                        {isLoadingReadme && !readmeContent && highlightsList.length === 0 ? (
+                          <section
+                            className="space-y-3 pt-4 min-[900px]:pt-0 border-t min-[900px]:border-t-0 border-theme-border min-h-[168px]"
+                            aria-busy="true"
+                            aria-label={lang === 'en' ? 'Loading highlights' : 'Ładowanie funkcji'}
                           >
-                            <Check size={14} className="text-[#34d399] shrink-0 mt-0.5" />
-                            <p className={`text-[13px] text-[var(--text)] leading-relaxed font-sans break-words ${
-                              !showAllFeatures ? 'line-clamp-2 sm:line-clamp-none' : ''
-                            }`}>
-                              {renderFeatureWithLeadIn(feature)}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
+                            <div className="skeleton h-5 w-32" />
+                            <div className="skeleton h-10 w-full" />
+                            <div className="skeleton h-10 w-full" />
+                            <div className="skeleton h-10 w-5/6" />
+                          </section>
+                        ) : highlightsList.length > 0 ? (
+                          <section className="space-y-2.5 pt-4 min-[900px]:pt-0 border-t min-[900px]:border-t-0 border-theme-border">
+                            <h3 className="text-[15px] font-semibold text-[var(--text)]">
+                              {lang === 'en' ? 'Highlights' : 'Najważniejsze funkcje'}
+                            </h3>
 
-                      {hasMore && (
-                        <button
-                          type="button"
-                          onClick={() => setShowAllFeatures((prev) => !prev)}
-                          className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-3.5 rounded-[8px] border border-theme-border bg-theme-bg2 hover:bg-theme-bg3 hover:border-theme-accent/50 text-xs font-mono font-semibold text-theme-accent inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer touch-manipulation"
-                        >
-                          <span>
-                            {showAllFeatures
-                              ? (lang === 'en' ? 'Show fewer' : 'Pokaż mniej')
-                              : (lang === 'en' ? `Show all ${list.length} features` : `Pokaż wszystkie (${list.length})`)}
-                          </span>
-                          {showAllFeatures ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-                        </button>
-                      )}
+                            <ul id={overviewHighlightsId} className="divide-y divide-theme-border/60">
+                              {visibleHighlights.map((feature, idx) => (
+                                <li key={idx} className="py-2.5 first:pt-1 flex items-start gap-2.5 min-w-0">
+                                  <Check
+                                    size={15}
+                                    className="text-[var(--text-dim)] shrink-0 mt-1"
+                                    aria-hidden="true"
+                                  />
+                                  <p
+                                    className={`text-[15px] sm:text-[15.5px] text-[var(--text)] leading-relaxed break-words min-w-0 ${
+                                      !showAllFeatures ? 'line-clamp-2 min-[900px]:line-clamp-none' : ''
+                                    }`}
+                                  >
+                                    {renderFeatureWithLeadIn(feature)}
+                                  </p>
+                                </li>
+                              ))}
+                            </ul>
+
+                            {hasMoreHighlights && (
+                              <button
+                                type="button"
+                                onClick={() => setShowAllFeatures((prev) => !prev)}
+                                aria-expanded={showAllFeatures}
+                                aria-controls={overviewHighlightsId}
+                                className="min-h-[44px] px-3.5 rounded-[8px] border border-theme-border bg-theme-bg2/60 hover:bg-theme-bg2 hover:border-theme-border-strong text-[13.5px] font-medium text-[var(--text)] inline-flex items-center gap-1.5 transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                              >
+                                <span>
+                                  {showAllFeatures
+                                    ? lang === 'en'
+                                      ? 'Show fewer'
+                                      : 'Pokaż mniej'
+                                    : lang === 'en'
+                                      ? `Show all ${highlightsList.length}`
+                                      : `Pokaż wszystkie (${highlightsList.length})`}
+                                </span>
+                                {showAllFeatures ? (
+                                  <ChevronUp size={15} aria-hidden="true" />
+                                ) : (
+                                  <ChevronDown size={15} aria-hidden="true" />
+                                )}
+                              </button>
+                            )}
+                          </section>
+                        ) : null}
+
+                        <RepoArchitectureUml
+                          repo={repo}
+                          lang={lang}
+                          readmeContent={readmeContent}
+                          isLoadingReadme={isLoadingReadme}
+                        />
+                      </div>
                     </div>
                   );
                 })()}
 
-                {/* Architecture Model & Component Flow (Public repos only) */}
+                {/* Single Provenance Line at very bottom of Overview tab */}
                 {!repo.isPrivate && (
-                  <div className="space-y-2">
-                    <RepoArchitectureUml repo={repo} lang={lang} readmeContent={readmeContent} isLoadingReadme={isLoadingReadme} />
+                  <div className="pt-4 mt-2 border-t border-theme-border space-y-2">
+                    <div className="flex items-center gap-1.5 text-[13px] text-[var(--text-dim)]">
+                      <span>
+                        {lang === 'en'
+                          ? 'Source: repository metadata and README'
+                          : 'Źródło: metadane repozytorium i README'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowSourceInfoTooltip((prev) => !prev)}
+                        aria-expanded={showSourceInfoTooltip}
+                        aria-controls={overviewProvenanceId}
+                        aria-label={lang === 'en' ? 'Source details' : 'Szczegóły źródła'}
+                        className="min-w-[44px] min-h-[44px] -my-2 inline-flex items-center justify-center rounded-[6px] text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-theme-bg2 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                      >
+                        <Info size={14} aria-hidden="true" />
+                      </button>
+                    </div>
+                    {showSourceInfoTooltip && (
+                      <p
+                        id={overviewProvenanceId}
+                        className="text-[13px] text-[var(--text-dim)] leading-relaxed max-w-2xl"
+                      >
+                        {lang === 'en'
+                          ? `Overview details are derived deterministically from GitHub metadata and README documentation.${
+                              repo.pushedAt ? ` Last repository push: ${formatExactLocalDate(repo.pushedAt, lang)}.` : ''
+                            }`
+                          : `Szczegóły przeglądu są generowane deterministycznie z metadanych GitHub i dokumentacji README.${
+                              repo.pushedAt ? ` Ostatnia zmiana w repozytorium: ${formatExactLocalDate(repo.pushedAt, lang)}.` : ''
+                            }`}
+                      </p>
+                    )}
                   </div>
                 )}
-
-                {/* Capabilities and Tech Stack (Public repos only) */}
-                {!repo.isPrivate && repo.capabilities && repo.capabilities.length > 0 && (
-                  <div className="space-y-2.5">
-                    <div className="flex items-center gap-2.5 border-b border-theme-border pb-2">
-                      <span className="w-7 h-7 flex items-center justify-center rounded-[6px] bg-theme-bg2 border border-theme-border text-[var(--text-dim)] shrink-0">
-                        <Layers size={14} />
-                      </span>
-                      <h4 className="text-[13px] sm:text-[13.5px] font-mono font-semibold text-[var(--text)] truncate">
-                        {lang === 'en' ? 'Ecosystem & stack' : 'Ekosystem i technologie'}
-                      </h4>
-                    </div>
-                    <div className="tag-plain-list">
-                      {repo.capabilities.map((cap, i) => (
-                        <span key={i} className="tag-plain">
-                          {cap}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* System Metadata (key/value list omitting redundant language/fork chips) */}
-                {(repo.createdYear || safeIsoDate(repo.pushedAt)) && (
-                  <div className="space-y-2.5">
-                    <div className="flex items-center gap-2.5 border-b border-theme-border pb-2">
-                      <span className="w-7 h-7 flex items-center justify-center rounded-[6px] bg-theme-bg2 border border-theme-border text-[var(--text-dim)] shrink-0">
-                        <Database size={14} />
-                      </span>
-                      <h4 className="text-[13px] sm:text-[13.5px] font-mono font-semibold text-[var(--text)] truncate">
-                        {lang === 'en' ? 'Metadata' : 'Metadane'}
-                      </h4>
-                    </div>
-                    <dl className="kv">
-                      {repo.createdYear && (
-                        <>
-                          <dt>{lang === 'en' ? 'Created' : 'Utworzono'}</dt>
-                          <dd className="tabular-nums font-mono">{repo.createdYear}</dd>
-                        </>
-                      )}
-                      {(() => {
-                        const pushedIso = safeIsoDate(repo.pushedAt);
-                        if (!pushedIso) return null;
-                        const relDate = formatRelativeDate(pushedIso, lang);
-                        const exactLocal = formatExactLocalDate(pushedIso, lang);
-                        return (
-                          <>
-                            <dt>{lang === 'en' ? 'Updated' : 'Aktualizacja'}</dt>
-                            <dd>
-                              <time
-                                dateTime={pushedIso}
-                                title={exactLocal}
-                                data-tip={exactLocal}
-                                className="cursor-help font-mono"
-                              >
-                                {relDate}
-                              </time>
-                            </dd>
-                          </>
-                        );
-                      })()}
-                    </dl>
-                  </div>
-                )}
-
-                {/* Overview Quick Navigation Actions */}
-                <div className="pt-2.5 border-t border-theme-border action-list">
-                  {!repo.isPrivate && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('code')}
-                      className="action-list__btn btn--neutral"
-                    >
-                      <span className="inline-flex items-center gap-2 min-w-0">
-                        <Code size={14} className="text-theme-accent shrink-0" />
-                        <span>{lang === 'en' ? 'Read full README' : 'Czytaj pełny README'}</span>
-                      </span>
-                      <ArrowRight size={14} className="shrink-0" aria-hidden="true" />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('ai')}
-                    className="action-list__btn btn--ai"
-                  >
-                    <span className="inline-flex items-center gap-2 min-w-0">
-                      <Bot size={14} className="text-[#c084fc] shrink-0" />
-                      <span>{lang === 'en' ? 'Ask AI assistant' : 'Zapytaj asystenta AI'}</span>
-                    </span>
-                    <ArrowRight size={14} className="shrink-0" aria-hidden="true" />
-                  </button>
-                </div>
               </div>
             ) : activeTab === 'code' && !repo.isPrivate ? (
               <div className="min-w-0 max-w-full">
@@ -3774,7 +3877,7 @@ Instructions:
                             type="button"
                             onClick={handleCopyFullReadme}
                             disabled={!sanitizedReadme}
-                            className="h-8 px-2.5 rounded-[6px] border border-theme-border bg-theme-bg2 hover:border-[var(--border-strong)] hover:bg-theme-bg3 text-[var(--text-dim)] hover:text-[var(--text)] text-[11px] font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+                            className="h-8 px-2.5 rounded-[6px] border border-theme-border bg-theme-bg2 hover:border-[var(--border-strong)] hover:bg-theme-bg3 text-[var(--text-dim)] hover:text-[var(--text)] text-[11px] font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                           >
                             {readmeCopied ? <Check size={13} className="text-[#34d399]" /> : <Copy size={13} />}
                             <span>{readmeCopied ? (lang === 'en' ? 'Copied' : 'Skopiowano') : (lang === 'en' ? 'Copy README' : 'Kopiuj README')}</span>
@@ -3783,7 +3886,7 @@ Instructions:
                             href={computedRawReadmeUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="h-8 px-2.5 rounded-[6px] border border-theme-border bg-theme-bg2 hover:border-[var(--border-strong)] hover:bg-theme-bg3 text-[var(--text-dim)] hover:text-[var(--text)] text-[11px] font-mono inline-flex items-center gap-1.5 transition-colors"
+                            className="h-8 px-2.5 rounded-[6px] border border-theme-border bg-theme-bg2 hover:border-[var(--border-strong)] hover:bg-theme-bg3 text-[var(--text-dim)] hover:text-[var(--text)] text-[11px] font-mono inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                           >
                             <FileCode2 size={13} />
                             <span>{lang === 'en' ? 'View Raw' : 'Surowy plik'}</span>
@@ -3811,7 +3914,7 @@ Instructions:
                       tabIndex={showBackToTop ? 0 : -1}
                       aria-label={lang === 'en' ? 'Back to top' : 'Wróć na górę'}
                       data-tip={lang === 'en' ? 'Back to top' : 'Wróć na górę'}
-                      className={`to-top ${showBackToTop ? 'is-visible' : ''} flex items-center justify-center rounded-[8px] border border-theme-border-strong bg-theme-bg2/95 hover:bg-theme-bg3 hover:border-theme-accent text-[var(--text)] shadow-lg backdrop-blur-sm cursor-pointer touch-manipulation`}
+                      className={`to-top ${showBackToTop ? 'is-visible' : ''} flex items-center justify-center rounded-[8px] border border-theme-border-strong bg-theme-bg2/95 hover:bg-theme-bg3 hover:border-theme-accent text-[var(--text)] shadow-lg backdrop-blur-sm cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent`}
                     >
                       <ArrowUp size={16} aria-hidden="true" />
                     </button>
@@ -3839,7 +3942,7 @@ Instructions:
                       <button
                         type="button"
                         onClick={() => setReadmeRetryTick((c) => c + 1)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border-strong hover:border-theme-accent text-[var(--text)] text-[11px] font-mono uppercase tracking-wider cursor-pointer transition-colors"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-theme-bg2 hover:bg-theme-bg3 border border-theme-border-strong hover:border-theme-accent text-[var(--text)] text-[11px] font-mono uppercase tracking-wider cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
                       >
                         <RefreshCw size={12} />
                         <span>{lang === 'en' ? 'Retry Fetch' : 'Spróbuj ponownie'}</span>
@@ -3850,18 +3953,6 @@ Instructions:
               </div>
             ) : null}
             </div>
-            <div
-              aria-hidden="true"
-              className={`pointer-events-none absolute inset-x-0 top-0 h-5 bg-gradient-to-b from-theme-bg1 to-transparent z-10 transition-opacity duration-200 ${
-                showTopFade ? 'opacity-100' : 'opacity-0'
-              }`}
-            />
-            <div
-              aria-hidden="true"
-              className={`pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-theme-bg1 to-transparent z-10 transition-opacity duration-200 ${
-                showBottomFade ? 'opacity-100' : 'opacity-0'
-              }`}
-            />
             </div>
             </>
             )}
@@ -3869,7 +3960,7 @@ Instructions:
 
           {/* Footer (shown on Overview & README tabs; hidden completely on AI Chat tab) */}
           {activeTab !== 'ai' && (
-          <div className="modal__footer modal__footer--repo bg-theme-bg1 border-t border-theme-border px-3.5 sm:px-6 py-2.5 sm:py-3.5 flex flex-wrap items-center justify-between gap-2.5 font-medium min-w-0">
+          <div className="modal__footer modal__footer--repo bg-theme-bg1 border-t border-theme-border px-4 sm:px-6 py-2.5 sm:py-3.5 flex flex-wrap items-center justify-between gap-2.5 font-medium min-w-0">
             <div className="modal__footer-meta text-xs font-mono text-[var(--text-dim)] truncate">
               {repo.isPrivate ? (
                 <span>
@@ -3894,10 +3985,10 @@ Instructions:
               href={repo.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn-primary min-h-[44px] sm:min-h-[40px] sm:h-10 short:min-h-[34px] short:h-8 px-[18px] inline-flex items-center justify-center gap-2 rounded-[6px] text-xs font-mono uppercase tracking-[0.08em] cursor-pointer border-0 sm:ml-auto shrink-0"
+              className="btn-primary min-h-[44px] sm:min-h-[40px] sm:h-10 short:min-h-[34px] short:h-8 px-[18px] inline-flex items-center justify-center gap-2 rounded-[8px] text-[13px] font-sans font-semibold cursor-pointer border-0 sm:ml-auto shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-theme-bg1 focus-visible:ring-theme-accent"
             >
               <span>{lang === 'en' ? 'Open on GitHub' : 'Otwórz na GitHub'}</span>
-              <ExternalLink size={13} aria-hidden="true" />
+              <ExternalLink size={14} aria-hidden="true" />
             </a>
           </div>
           )}

@@ -40,6 +40,7 @@ import {
   QuotaCheckStatus
 } from '../lib/apiKeyStorage';
 import { MarkdownAlertBlockquote } from './MarkdownAlertBlockquote';
+import FlareHuntFlowGraph from './FlareHuntFlowGraph';
 import { handleClientSideBlogAiFallback, localizeQuotaCheckStatus, formatAiErrorChatMarkdown, streamAiChat, StreamAiError, isGeminiApiKey, HAS_BACKEND } from '../lib/clientAi';
 import { isClaudeRequest } from '../lib/claude';
 import { SavedChatSession } from '../lib/savedChatsStorage';
@@ -1391,7 +1392,11 @@ Instructions:
                                     {children}
                                   </MarkdownAlertBlockquote>
                                 ),
+                                pre: ({ children }: any) => <>{children}</>,
                                 code: ({ node, inline, className, children, ...props }: any) => {
+                                  if (typeof className === 'string' && className.includes('language-flare-hunt-graph')) {
+                                    return <FlareHuntFlowGraph lang={lang} />;
+                                  }
                                   const isInline = inline || (!className && typeof children === 'string' && !children.includes('\n'));
                                   if (isInline) {
                                     return (

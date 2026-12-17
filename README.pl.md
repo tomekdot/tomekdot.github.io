@@ -87,6 +87,12 @@ npm run preview
 
 ---
 
+## Aktualizacje zależności
+
+Zależności są utrzymywane przez [Dependabota](https://github.com/tomekdot/tomekdot.github.io/network/updates) (konfiguracja w `.github/dependabot.yml`): otwiera zgrupowane PR-y dla aktualizacji npm minor/patch oraz przestarzałych GitHub Actions, a CI uruchamia sprawdzenie typów, testy jednostkowe i build produkcyjny na każdym PR.
+
+---
+
 ## Licencja
 
 MIT (c) Tomasz Kaczak — zobacz [LICENSE](LICENSE).
