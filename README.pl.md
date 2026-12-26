@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="public/logo.png" alt="Logo tomekdot — kolorowa kula orb" width="112" height="112" />
+</p>
+
 # tomekdot — Interaktywne Portfolio Deweloperskie
 
 [![Build & Deploy](https://github.com/tomekdot/tomekdot.github.io/actions/workflows/deploy.yml/badge.svg)](https://github.com/tomekdot/tomekdot.github.io/actions/workflows/deploy.yml)

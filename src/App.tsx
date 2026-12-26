@@ -85,6 +85,9 @@ import {
   verifyGithubIdentity,
 } from './lib/githubAuth';
 
+// Single brand mark used in the navbar, hero and footer: the orb logo served locally.
+const BRAND_LOGO_SRC = './logo.png';
+
 // Lazy-load heavy modals, motion config, and console with automatic retry on transient chunk failure
 const ModalMotionConfig = lazyWithRetry(() => import('./components/ModalMotionConfig'));
 const RepoModal = lazyWithRetry(() => import('./components/RepoModal'));
@@ -1988,8 +1991,8 @@ export default function App() {
           >
             {!avatarError ? (
               <img 
-                src="https://avatars.githubusercontent.com/tomekdot?s=182" 
-                alt="tomekdot avatar mini" 
+                src={BRAND_LOGO_SRC} 
+                alt="tomekdot orb logo" 
                 width="28"
                 height="28"
                 loading="eager"
@@ -2337,8 +2340,8 @@ export default function App() {
             {!avatarError ? (
               <img 
                 className="w-full h-full rounded-full object-cover" 
-                src="https://avatars.githubusercontent.com/tomekdot?s=182" 
-                alt="tomekdot profile picture"
+                src={BRAND_LOGO_SRC} 
+                alt="tomekdot orb logo"
                 width="96"
                 height="96"
                 loading="eager"
@@ -4179,8 +4182,18 @@ export default function App() {
       >
         <div className="footer__inner relative">
           <div className="footer__brand pr-12 min-[1280px]:pr-0">
-            <div translate="no" className="footer__title notranslate">
-              © 2026 tomekdot
+            <div translate="no" className="footer__title notranslate flex items-center gap-2">
+              <img
+                src={BRAND_LOGO_SRC}
+                alt=""
+                aria-hidden="true"
+                width="24"
+                height="24"
+                loading="lazy"
+                decoding="async"
+                className="w-6 h-6 rounded-full border border-[var(--border-strong)] object-cover shrink-0"
+              />
+              <span>© 2026 tomekdot</span>
             </div>
             <p className="footer__desc">
               {appLang === 'en'
