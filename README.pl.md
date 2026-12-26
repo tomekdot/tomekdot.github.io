@@ -14,11 +14,9 @@ Interaktywne, dwujęzyczne (`EN` / `PL`) portfolio deweloperskie prezentujące o
 
 ## Podgląd wizualny
 
-> Dodaj zrzuty ekranu do `docs/screenshots/`, aby renderować podglądy bezpośrednio na GitHubie:
-
-| Wersja desktopowa (motyw dzienny / poranny) | Widok mobilny | Sieć Constellation |
+| Wersja desktopowa (motyw poranny) | Widok mobilny | Sieć Constellation |
 |---|---|---|
-| `docs/screenshots/desktop-preview.png` | `docs/screenshots/mobile-preview.png` | `docs/screenshots/constellation.gif` |
+| <img src="docs/screenshots/desktop-preview.png" alt="Podgląd portfolio na desktopie w porannym motywie" width="400" /> | <img src="docs/screenshots/mobile-preview.png" alt="Mobilny widok portfolio" width="160" /> | <img src="docs/screenshots/constellation.gif" alt="Animowana oś czasu sieci Constellation" width="400" /> |
 
 ---
 

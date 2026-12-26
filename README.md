@@ -14,11 +14,9 @@ Interactive bilingual (`EN` / `PL`) developer portfolio showcasing open-source T
 
 ## Visual Preview
 
-> Add captured assets under `docs/screenshots/` to render live previews directly on GitHub:
-
-| Desktop (Day / Morning Theme) | Mobile Responsive View | Constellation Network |
+| Desktop (Morning Theme) | Mobile Responsive View | Constellation Network |
 |---|---|---|
-| `docs/screenshots/desktop-preview.png` | `docs/screenshots/mobile-preview.png` | `docs/screenshots/constellation.gif` |
+| <img src="docs/screenshots/desktop-preview.png" alt="Desktop portfolio preview in the Morning theme" width="400" /> | <img src="docs/screenshots/mobile-preview.png" alt="Mobile responsive portfolio preview" width="160" /> | <img src="docs/screenshots/constellation.gif" alt="Animated Constellation Network timeline" width="400" /> |
 
 ---
 
