@@ -8,11 +8,13 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="color-scheme" content="dark light" />
 
-    <!-- Favicon, Manifest & Canonical -->
-    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <link rel="icon" type="image/x-icon" href="./favicon.ico" />
-    <link rel="apple-touch-icon" href="./logo.png" />
-    <link rel="manifest" href="./manifest.webmanifest" />
+    <!-- Favicon, Manifest & Canonical: the orb logo is the only brand mark -->
+    <link rel="icon" href="./favicon.ico?v=orb" sizes="any" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=orb" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=orb" />
+    <link rel="icon" type="image/png" sizes="16x16" href="./icons/favicon-16.png?v=orb" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=orb" />
+    <link rel="manifest" href="./manifest.webmanifest?v=orb" />
     <link rel="canonical" href="https://tomekdot.github.io/" />
 
     <!-- Agentic Resource Discovery (ARD v1.0) -->
@@ -41,10 +43,9 @@
     <meta name="twitter:image" content="https://tomekdot.github.io/og-card.jpg" />
     <meta name="twitter:image:alt" content="tomekdot interactive developer portfolio preview card" />
 
-    <!-- Preconnect for GitHub API & Avatar origins -->
+    <!-- Preconnect for GitHub API and preload the local orb logo -->
     <link rel="preconnect" href="https://api.github.com" crossorigin />
-    <link rel="preconnect" href="https://avatars.githubusercontent.com" crossorigin />
-    <link rel="preload" as="image" href="https://avatars.githubusercontent.com/tomekdot?s=182" fetchpriority="high" />
+    <link rel="preload" as="image" href="./logo.png" type="image/png" fetchpriority="high" />
 
     <!-- Structured Data (Schema.org Person) -->
     <script type="application/ld+json">
@@ -54,7 +55,7 @@
         "name": "tomekdot",
         "alternateName": "Tomasz",
         "url": "https://tomekdot.github.io/",
-        "image": "https://avatars.githubusercontent.com/tomekdot",
+        "image": "https://tomekdot.github.io/logo.png",
         "description": "Developer building Trackmania Openplanet & PyPlanet plugins, autonomous AI agent skills, and fullstack web tools.",
         "sameAs": [
           "https://github.com/tomekdot",
