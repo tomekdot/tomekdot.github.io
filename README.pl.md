@@ -14,11 +14,9 @@ Interaktywne, dwujęzyczne (`EN` / `PL`) portfolio deweloperskie prezentujące o
 
 ## Podgląd wizualny
 
-> Dodaj zrzuty ekranu do `docs/screenshots/`, aby renderować podglądy bezpośrednio na GitHubie:
-
-| Wersja desktopowa (motyw dzienny / poranny) | Widok mobilny | Sieć Constellation |
+| Wersja desktopowa (motyw poranny) | Widok mobilny | Sieć Constellation |
 |---|---|---|
-| `docs/screenshots/desktop-preview.png` | `docs/screenshots/mobile-preview.png` | `docs/screenshots/constellation.gif` |
+| <img src="docs/screenshots/desktop-preview.png" alt="Podgląd portfolio na desktopie w porannym motywie" width="400" /> | <img src="docs/screenshots/mobile-preview.png" alt="Mobilny widok portfolio" width="160" /> | <img src="docs/screenshots/constellation.gif" alt="Animowana oś czasu sieci Constellation" width="400" /> |
 
 ---
 
@@ -63,7 +61,7 @@ Klucze chmurowe lub lokalne endpointy konfiguruje się w **Ustawieniach AI**:
 - **Bundler:** Vite 8 (`^8.4.4`, `@vitejs/plugin-react@^6.3.1`)
 - **Środowisko:** Node.js `>=20.19.0 <23`
 - **Stylowanie:** Tailwind CSS v4 (`@tailwindcss/vite`)
-- **Ruch i Markdown:** `motion`, `lucide-react`, `react-markdown`, `remark-gfm`, `rehype-raw`
+- **Ruch i Markdown:** `motion`, `lucide-react`, `react-markdown`, `remark-gfm`, `rehype-raw`, `rehype-sanitize`
 - **Testy:** Wbudowany runner testów Node.js przez `tsx --test` (`src/lib/__tests__/`)
 - **Cel uruchomieniowy:** Statyczny build `dist/` wdrażany na GitHub Pages przez GitHub Actions
 

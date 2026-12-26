@@ -2,4 +2,5 @@ User-agent: *
 Allow: /
 
 # Agentic Resource Discovery & LLM specifications
+Agentmap: https://tomekdot.github.io/.well-known/ard.json
 Sitemap: https://tomekdot.github.io/sitemap.xml

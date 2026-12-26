@@ -36,6 +36,8 @@ import {
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
+import rehypeSanitize from 'rehype-sanitize';
+import { readmeSanitizeSchema } from '../lib/readmeSanitizeSchema';
 import { Repository } from '../types';
 import { CATEGORIES, getLanguageColor } from '../data';
 import RepoArchitectureUml, { renderInlineMarkdown, extractReadmeFeatures, extractReadmeSpecs } from './RepoArchitectureUml';
@@ -1564,7 +1566,10 @@ export default function RepoModal({
     return createReadmeRehypePlugin([repo?.name || '', currentRepoName]);
   }, [repo?.name, currentRepoName]);
 
-  const rehypeReadmePlugins = React.useMemo(() => [rehypeRaw, rehypeReadmePlugin], [rehypeReadmePlugin]);
+  const rehypeReadmePlugins = React.useMemo(
+    () => [rehypeRaw, [rehypeSanitize, readmeSanitizeSchema] as [typeof rehypeSanitize, typeof readmeSanitizeSchema], rehypeReadmePlugin],
+    [rehypeReadmePlugin]
+  );
 
   const preParsedReadmeHeadings = React.useMemo(() => {
     if (!sanitizedReadme) return [];

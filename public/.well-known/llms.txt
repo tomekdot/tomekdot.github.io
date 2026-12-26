@@ -9,7 +9,7 @@
 - Technical Journal: Research articles exploring server automation, reactive telemetry, and AI systems
 
 ## AI Catalog & Agentic Resource Discovery
-- ARD v1.0 Catalog: https://tomekdot.github.io/.well-known/ai-catalog.json
+- ARD v1.0 Catalog: https://tomekdot.github.io/.well-known/ard.json (legacy alias: /.well-known/ai-catalog.json)
 - ARD Schema Identifier: `urn:air:tomekdot.github.io:portfolio:repositories`
 - Supported AI Models: Google Gemini (Gemini Flash Latest), Ollama (Local PC / Server), LM Studio
 

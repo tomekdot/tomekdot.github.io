@@ -14,11 +14,9 @@ Interactive bilingual (`EN` / `PL`) developer portfolio showcasing open-source T
 
 ## Visual Preview
 
-> Add captured assets under `docs/screenshots/` to render live previews directly on GitHub:
-
-| Desktop (Day / Morning Theme) | Mobile Responsive View | Constellation Network |
+| Desktop (Morning Theme) | Mobile Responsive View | Constellation Network |
 |---|---|---|
-| `docs/screenshots/desktop-preview.png` | `docs/screenshots/mobile-preview.png` | `docs/screenshots/constellation.gif` |
+| <img src="docs/screenshots/desktop-preview.png" alt="Desktop portfolio preview in the Morning theme" width="400" /> | <img src="docs/screenshots/mobile-preview.png" alt="Mobile responsive portfolio preview" width="160" /> | <img src="docs/screenshots/constellation.gif" alt="Animated Constellation Network timeline" width="400" /> |
 
 ---
 
@@ -63,7 +61,7 @@ Configure cloud keys or local endpoints inside **AI Settings**:
 - **Bundler:** Vite 8 (`^8.4.4`, `@vitejs/plugin-react@^6.3.1`)
 - **Runtime:** Node.js `>=20.19.0 <23`
 - **Styling:** Tailwind CSS v4 (`@tailwindcss/vite`)
-- **Motion & Markdown:** `motion`, `lucide-react`, `react-markdown`, `remark-gfm`, `rehype-raw`
+- **Motion & Markdown:** `motion`, `lucide-react`, `react-markdown`, `remark-gfm`, `rehype-raw`, `rehype-sanitize`
 - **Testing:** Node.js built-in test runner via `tsx --test` (`src/lib/__tests__/`)
 - **Runtime Target:** Static `dist/` build deployed to GitHub Pages by GitHub Actions
 
