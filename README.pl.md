@@ -63,7 +63,7 @@ Klucze chmurowe lub lokalne endpointy konfiguruje się w **Ustawieniach AI**:
 - **Bundler:** Vite 8 (`^8.4.4`, `@vitejs/plugin-react@^6.3.1`)
 - **Środowisko:** Node.js `>=20.19.0 <23`
 - **Stylowanie:** Tailwind CSS v4 (`@tailwindcss/vite`)
-- **Ruch i Markdown:** `motion`, `lucide-react`, `react-markdown`, `remark-gfm`, `rehype-raw`
+- **Ruch i Markdown:** `motion`, `lucide-react`, `react-markdown`, `remark-gfm`, `rehype-raw`, `rehype-sanitize`
 - **Testy:** Wbudowany runner testów Node.js przez `tsx --test` (`src/lib/__tests__/`)
 - **Cel uruchomieniowy:** Statyczny build `dist/` wdrażany na GitHub Pages przez GitHub Actions
 

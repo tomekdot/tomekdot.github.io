@@ -15,8 +15,14 @@
       "purpose": "any maskable"
     },
     {
+      "src": "./logo.png",
+      "sizes": "225x225",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
       "src": "./favicon.ico",
-      "sizes": "48x48",
+      "sizes": "32x32",
       "type": "image/x-icon"
     }
   ]

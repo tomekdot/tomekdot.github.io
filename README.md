@@ -63,7 +63,7 @@ Configure cloud keys or local endpoints inside **AI Settings**:
 - **Bundler:** Vite 8 (`^8.4.4`, `@vitejs/plugin-react@^6.3.1`)
 - **Runtime:** Node.js `>=20.19.0 <23`
 - **Styling:** Tailwind CSS v4 (`@tailwindcss/vite`)
-- **Motion & Markdown:** `motion`, `lucide-react`, `react-markdown`, `remark-gfm`, `rehype-raw`
+- **Motion & Markdown:** `motion`, `lucide-react`, `react-markdown`, `remark-gfm`, `rehype-raw`, `rehype-sanitize`
 - **Testing:** Node.js built-in test runner via `tsx --test` (`src/lib/__tests__/`)
 - **Runtime Target:** Static `dist/` build deployed to GitHub Pages by GitHub Actions
 

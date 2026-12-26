@@ -7,8 +7,8 @@
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://tomekdot.github.io/ai-catalog.json</loc>
-    <lastmod>2026-11-11</lastmod>
+    <loc>https://tomekdot.github.io/.well-known/ard.json</loc>
+    <lastmod>2026-12-26</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>

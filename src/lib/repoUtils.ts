@@ -155,6 +155,7 @@ export function slugifyHeading(text: string): string {
   const normalized = text
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\u0141\u0142]/g, 'l')
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, ' ')
     .trim()

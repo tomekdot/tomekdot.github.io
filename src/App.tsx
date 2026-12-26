@@ -1032,7 +1032,7 @@ export default function App() {
         );
       }
 
-      const { translateReposBatchViaAi } = await import('./lib/repoTranslate');
+      const { translateReposBatchViaAi } = await import('./lib/repoTranslateAi');
       const upgraded = await translateReposBatchViaAi(pending, HAS_BACKEND, controller.signal);
       if (controller.signal.aborted || Object.keys(upgraded).length === 0) return;
 

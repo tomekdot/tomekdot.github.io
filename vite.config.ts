@@ -22,6 +22,7 @@ export default defineConfig(() => {
         'react-markdown',
         'remark-gfm',
         'rehype-raw',
+        'rehype-sanitize',
       ],
     },
     build: {
