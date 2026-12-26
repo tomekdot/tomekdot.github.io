@@ -42,7 +42,7 @@ import {
 import { Repository, CategoryKey, BlogPost } from '../types';
 import { CATEGORIES, getLanguageColor } from '../data';
 import { formatStarsCount, formatForksCount, pluralizePolish } from '../lib/pluralize';
-import { safeDateYmd, safeTimeMs, safeRepoYear } from '../lib/repoUtils';
+import { formatDisplayDate, safeTimeMs, safeRepoYear } from '../lib/repoUtils';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 
 interface DeveloperStatsModalProps {
@@ -204,7 +204,7 @@ export default function DeveloperStatsModal({
       const months = Math.floor(diffDays / 30);
       return lang === 'en' ? `${months} ${months === 1 ? 'month' : 'months'} ago` : `${months} ${months === 1 ? 'miesiąc' : 'miesięcy'} temu`;
     }
-    return safeDateYmd(isoDate) || (lang === 'en' ? 'Archived' : 'Archiwalny');
+    return formatDisplayDate(isoDate, lang) || (lang === 'en' ? 'Archived' : 'Archiwalny');
   };
 
   const modalContent = (
@@ -580,7 +580,7 @@ export default function DeveloperStatsModal({
                 <div className="space-y-2.5 sm:space-y-3 land:space-y-2 relative before:absolute before:left-2.5 sm:before:left-4 before:top-3 before:bottom-3 before:w-px before:bg-theme-border">
                   {recentChanges.slice(0, activityLimit).map((repo, index) => {
                     const seqNumber = String(index + 1).padStart(2, '0');
-                    const pushedYmd = safeDateYmd(repo.pushedAt);
+                    const pushedDate = formatDisplayDate(repo.pushedAt, lang);
                     return (
                       <div
                         key={repo.name}
@@ -628,10 +628,10 @@ export default function DeveloperStatsModal({
                             </p>
 
                             <div className="flex items-center gap-x-2.5 gap-y-1 text-[11px] font-mono text-[var(--text-dim)] pt-0.5 flex-wrap tabular-nums">
-                              {pushedYmd && (
+                              {pushedDate && (
                                 <span className="text-[var(--text-dim)] inline-flex items-center gap-1">
                                   <Calendar size={10} />
-                                  <span>{pushedYmd}</span>
+                                  <span>{pushedDate}</span>
                                 </span>
                               )}
                               <span className="inline-flex items-center gap-1 text-[var(--text)]">

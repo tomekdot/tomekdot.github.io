@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { InlineRichText } from './MarkdownAlertBlockquote';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { getPlatformShortcutInfo } from '../lib/platformShortcut';
 import {
   AIProviderId,
   PROVIDERS_CONFIG,
@@ -465,11 +466,15 @@ export default function LocalEnvModal({
     !hasSavedAiKey && Boolean(serverKeyInfo && (serverKeyInfo.gemini || serverKeyInfo.claude));
 
   const handlePasteClipboard = useCallback(async () => {
+    const pasteKey = getPlatformShortcutInfo().format('V');
     try {
       if (!navigator.clipboard?.readText) {
         setStatusMsg({
           kind: 'info',
-          text: lang === 'en' ? 'Clipboard paste unavailable in this browser — paste with Ctrl+V.' : 'Wklejanie ze schowka niedostępne — użyj Ctrl+V.',
+          text:
+            lang === 'en'
+              ? `Clipboard paste unavailable in this browser — paste with ${pasteKey}.`
+              : `Wklejanie ze schowka niedostępne — użyj ${pasteKey}.`,
         });
         return;
       }
@@ -481,7 +486,10 @@ export default function LocalEnvModal({
     } catch {
       setStatusMsg({
         kind: 'info',
-        text: lang === 'en' ? 'Clipboard access blocked — paste directly with Ctrl+V.' : 'Brak dostępu do schowka — wklej skrótem Ctrl+V.',
+        text:
+          lang === 'en'
+            ? `Clipboard access blocked — paste directly with ${pasteKey}.`
+            : `Brak dostępu do schowka — wklej skrótem ${pasteKey}.`,
       });
     }
   }, [lang]);

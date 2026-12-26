@@ -7,8 +7,8 @@ import { useEffect, RefObject } from 'react';
 
 /**
  * Keeps full-screen mobile `.modal--sheet` dialogs fitted to `window.visualViewport`
- * when an on-screen software keyboard appears on iOS/Android, ensuring pinned
- * composers stay visible and the message log retains usable vertical space.
+ * across Chrome and Firefox (portrait & landscape, top or bottom collapsible address
+ * bars, and on-screen software keyboards) without frame thrashing or layout jumps.
  */
 export function useVisualViewportSheet(
   isActive: boolean,
@@ -30,53 +30,72 @@ export function useVisualViewportSheet(
     const isSheetViewport = () =>
       window.matchMedia('(max-width: 639px), (max-height: 520px)').matches;
 
-    let lastHeight = '';
-    let lastTransform = '';
+    let lastHeightPx = 0;
+    let lastOffsetTopPx = 0;
     let wasSheet = false;
+    let rafId = 0;
 
-    const syncViewport = () => {
+    const applyViewport = () => {
+      rafId = 0;
       const target = sheetRef.current;
       if (!target) return;
 
       if (!isSheetViewport() || !vv) {
-        if (wasSheet || lastHeight !== '' || lastTransform !== '') {
+        if (wasSheet || lastHeightPx !== 0 || lastOffsetTopPx !== 0) {
           target.style.height = '';
           target.style.maxHeight = '';
           target.style.transform = '';
-          lastHeight = '';
-          lastTransform = '';
+          lastHeightPx = 0;
+          lastOffsetTopPx = 0;
           wasSheet = false;
         }
         return;
       }
 
       wasSheet = true;
-      const nextHeight = `${Math.max(240, Math.round(vv.height))}px`;
-      const nextOffsetTop = Math.max(0, Math.round(vv.offsetTop));
-      const nextTransform = nextOffsetTop > 0 ? `translateY(${nextOffsetTop}px)` : '';
+      const nextHeightPx = Math.max(240, Math.round(vv.height));
+      const rawOffsetTop = Math.max(0, Math.round(vv.offsetTop));
+      const nextOffsetTopPx = rawOffsetTop > 1 ? rawOffsetTop : 0;
 
-      if (nextHeight === lastHeight && nextTransform === lastTransform) {
+      // Ignore 1px rounding jitter during browser toolbar collapse animations
+      if (
+        lastHeightPx !== 0 &&
+        Math.abs(nextHeightPx - lastHeightPx) <= 1 &&
+        Math.abs(nextOffsetTopPx - lastOffsetTopPx) <= 1
+      ) {
         return;
       }
 
-      lastHeight = nextHeight;
-      lastTransform = nextTransform;
+      lastHeightPx = nextHeightPx;
+      lastOffsetTopPx = nextOffsetTopPx;
+      const nextHeight = `${nextHeightPx}px`;
       target.style.height = nextHeight;
       target.style.maxHeight = nextHeight;
-      target.style.transform = nextTransform;
+      target.style.transform = nextOffsetTopPx > 0 ? `translateY(${nextOffsetTopPx}px)` : '';
       onViewportResize?.();
     };
 
-    syncViewport();
+    const scheduleSync = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(applyViewport);
+    };
 
-    vv?.addEventListener('resize', syncViewport);
-    vv?.addEventListener('scroll', syncViewport);
-    window.addEventListener('resize', syncViewport);
+    applyViewport();
+
+    vv?.addEventListener('resize', scheduleSync);
+    vv?.addEventListener('scroll', scheduleSync);
+    window.addEventListener('resize', scheduleSync);
+    window.addEventListener('orientationchange', scheduleSync);
 
     return () => {
-      vv?.removeEventListener('resize', syncViewport);
-      vv?.removeEventListener('scroll', syncViewport);
-      window.removeEventListener('resize', syncViewport);
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      vv?.removeEventListener('resize', scheduleSync);
+      vv?.removeEventListener('scroll', scheduleSync);
+      window.removeEventListener('resize', scheduleSync);
+      window.removeEventListener('orientationchange', scheduleSync);
       const target = sheetRef.current;
       if (target) {
         target.style.height = '';

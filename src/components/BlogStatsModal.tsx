@@ -30,6 +30,7 @@ import ChatPanel, { ChatPromptAction } from './ChatPanel';
 import ArticlePicker from './ArticlePicker';
 import { BlogPost } from '../types';
 import { BLOG_POSTS as FALLBACK_BLOG_POSTS, calculateReadingTime } from '../data';
+import { formatDisplayDate } from '../lib/repoUtils';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useAiSettings } from '../hooks/useAiSettings';
 import { useVisualViewportSheet } from '../hooks/useVisualViewportSheet';
@@ -91,13 +92,7 @@ export default function BlogStatsModal({
   const indexListRef = useRef<HTMLDivElement>(null);
 
   const formatArticleDate = (dateStr: string): string => {
-    const parsed = new Date(dateStr);
-    if (Number.isNaN(parsed.getTime())) return dateStr;
-    return parsed.toLocaleDateString(lang === 'en' ? 'en-GB' : 'pl-PL', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
+    return formatDisplayDate(dateStr, lang) || dateStr;
   };
 
   // Chat State
@@ -799,7 +794,7 @@ Instructions:
             className="modal-window modal--sheet bg-theme-bg1 border border-theme-border shadow-[0_0_0_1px_rgba(2,6,23,0.6),0_24px_60px_-12px_rgba(2,6,23,0.9),0_0_120px_rgba(2,6,23,0.6)] font-mono text-xs select-text"
           >
           {/* Header */}
-          <div className="modal__header px-3.5 sm:px-5 desk:px-6 pt-3.5 sm:pt-4 pb-3 border-b border-theme-border bg-theme-bg1 modal-header-glow shadow-[0_12px_24px_-12px_rgba(2,6,23,0.8)] relative z-20 flex items-center justify-between gap-2 min-w-0">
+          <div className="modal__header px-3.5 sm:px-5 desk:px-6 pt-3.5 sm:pt-4 pb-3 short:py-1.5 border-b border-theme-border bg-theme-bg1 modal-header-glow shadow-[0_12px_24px_-12px_rgba(2,6,23,0.8)] relative z-20 flex items-center justify-between gap-2 min-w-0">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <div className="w-7 h-7 rounded-[6px] bg-theme-bg2 border border-theme-border text-theme-accent flex items-center justify-center shrink-0">
                 <FileText size={15} />
@@ -953,7 +948,7 @@ Instructions:
                             <span className={isSelected ? 'text-theme-accent font-semibold' : 'text-[var(--text-dim)]'}>
                               #{p.id}
                             </span>
-                            <span>{p.date}</span>
+                            <span>{formatArticleDate(p.date)}</span>
                           </div>
                           <div className="inspector__title mt-1">
                             {pTitle}
@@ -1052,7 +1047,7 @@ Instructions:
                               >
                                 <div className="inspector__meta flex items-center justify-between gap-2 tabular-nums">
                                   <span className={isSelected ? 'text-theme-accent font-semibold' : 'text-[var(--text-dim)]'}>#{p.id}</span>
-                                  <span>{p.date}</span>
+                                  <span>{formatArticleDate(p.date)}</span>
                                 </div>
                                 <div className="inspector__title mt-0.5">{lang === 'en' ? p.titleEn : p.titlePl}</div>
                               </button>
@@ -1065,12 +1060,12 @@ Instructions:
 
                   {selectedPost && (
                     <>
-                      {/* Sticky Article Header */}
-                      <div className="inspector__article-head px-4 sm:px-6 pt-3.5 pb-0 space-y-2.5">
+                      {/* Sticky Article Header (scrolls away on short landscape screens) */}
+                      <div className="inspector__article-head px-4 sm:px-6 pt-3.5 short:pt-2 pb-0 space-y-2.5 short:space-y-1.5">
                         {/* Meta + Segmented Version Switcher */}
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 text-xs font-mono text-[var(--text-dim)] tabular-nums">
-                            <span>{selectedPost.date}</span>
+                            <span>{formatArticleDate(selectedPost.date)}</span>
                             <span>·</span>
                             <span>{selectedReadTime}</span>
                           </div>
@@ -1115,7 +1110,7 @@ Instructions:
 
                         {/* Article Title & Actions */}
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                          <h3 className="text-xl sm:text-2xl font-sans font-bold leading-[1.3] [text-wrap:balance] text-[var(--text)] break-words min-w-0">
+                          <h3 className="text-xl sm:text-2xl short:text-lg font-sans font-bold leading-[1.3] short:leading-snug [text-wrap:balance] text-[var(--text)] break-words min-w-0">
                             {lang === 'en' ? selectedPost.titleEn : selectedPost.titlePl}
                           </h3>
 

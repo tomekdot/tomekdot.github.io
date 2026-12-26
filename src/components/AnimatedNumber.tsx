@@ -2,87 +2,133 @@ import React, { useEffect, useRef, useState } from 'react';
 
 export default function AnimatedNumber({ value }: { value: number }) {
   const spanRef = useRef<HTMLSpanElement | null>(null);
-  const [hasAnimated, setHasAnimated] = useState(false);
-  const [displayValue, setDisplayValue] = useState<number>(() => {
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      return value;
-    }
-    return 0;
-  });
-  const currentDisplayedRef = useRef(displayValue);
-  currentDisplayedRef.current = displayValue;
+  const hasPlayedRef = useRef(false);
+  const lastValueRef = useRef(value);
+  // Real value is ALWAYS rendered in the DOM from the first render (SSR, off-screen, reduced motion, hidden tab).
+  const [displayValue, setDisplayValue] = useState<number>(value);
+  const [isAnimating, setIsAnimating] = useState(false);
 
-  // Trigger initial count-up once scrolled into view
+  // Keep displayed value synced if the underlying stat changes.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) {
+    if (value !== lastValueRef.current) {
+      lastValueRef.current = value;
+      setIsAnimating(false);
       setDisplayValue(value);
-      setHasAnimated(true);
+    }
+  }, [value]);
+
+  // Progressive visual-only count-up when genuinely visible in an active, non-reduced-motion tab.
+  useEffect(() => {
+    if (typeof window === 'undefined' || hasPlayedRef.current || value <= 0) return;
+
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced || document.hidden) {
+      hasPlayedRef.current = true;
+      setIsAnimating(false);
+      setDisplayValue(value);
       return;
     }
 
     const el = spanRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') {
-      setHasAnimated(true);
+      hasPlayedRef.current = true;
       return;
     }
+
+    let animationFrameId = 0;
+    let isCancelled = false;
+
+    const snapToFinal = () => {
+      if (animationFrameId) {
+        window.cancelAnimationFrame(animationFrameId);
+        animationFrameId = 0;
+      }
+      if (!isCancelled) {
+        setIsAnimating(false);
+        setDisplayValue(value);
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        hasPlayedRef.current = true;
+        snapToFinal();
+      }
+    };
+
+    const startCountUp = () => {
+      if (hasPlayedRef.current || isCancelled || document.hidden) return;
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        hasPlayedRef.current = true;
+        snapToFinal();
+        return;
+      }
+
+      hasPlayedRef.current = true;
+      setIsAnimating(true);
+      setDisplayValue(0);
+
+      let startTimestamp: number | null = null;
+      const duration = 650;
+
+      const step = (timestamp: number) => {
+        if (isCancelled || document.hidden) {
+          snapToFinal();
+          return;
+        }
+        if (startTimestamp === null) startTimestamp = timestamp;
+        const progress = Math.min((timestamp - startTimestamp) / duration, 1);
+        const easeProgress = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress);
+        const current = Math.round(easeProgress * value);
+        setDisplayValue(current);
+
+        if (progress < 1) {
+          animationFrameId = window.requestAnimationFrame(step);
+        } else {
+          animationFrameId = 0;
+          setIsAnimating(false);
+          setDisplayValue(value);
+        }
+      };
+
+      animationFrameId = window.requestAnimationFrame(step);
+    };
 
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          setHasAnimated(true);
           observer.disconnect();
+          startCountUp();
         }
       },
       { threshold: 0.15 }
     );
 
     observer.observe(el);
-    return () => observer.disconnect();
-  }, [value]);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
-  useEffect(() => {
-    if (!hasAnimated) return;
-
-    const reduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) {
-      setDisplayValue(value);
-      return;
-    }
-
-    const startValue = currentDisplayedRef.current;
-    if (value === startValue) return;
-
-    let startTimestamp: number | null = null;
-    let animationFrameId = 0;
-    const duration = 700;
-
-    const step = (timestamp: number) => {
-      if (!startTimestamp) startTimestamp = timestamp;
-      const progress = Math.min((timestamp - startTimestamp) / duration, 1);
-      const easeProgress = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress);
-      const current = Math.round(easeProgress * (value - startValue) + startValue);
-      setDisplayValue(current);
-
-      if (progress < 1) {
-        animationFrameId = window.requestAnimationFrame(step);
-      } else {
-        setDisplayValue(value);
-      }
-    };
-
-    animationFrameId = window.requestAnimationFrame(step);
     return () => {
+      isCancelled = true;
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (animationFrameId) window.cancelAnimationFrame(animationFrameId);
     };
-  }, [value, hasAnimated]);
+  }, [value]);
+
+  if (isAnimating) {
+    return (
+      <span ref={spanRef} className="tabular-nums">
+        <span className="sr-only">{value}</span>
+        <span aria-hidden="true" className="select-none">
+          {displayValue}
+        </span>
+      </span>
+    );
+  }
 
   return (
     <span ref={spanRef} className="tabular-nums">
-      {displayValue}
+      {value}
     </span>
   );
 }

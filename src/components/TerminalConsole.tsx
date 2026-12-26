@@ -25,6 +25,7 @@ interface TerminalConsoleProps {
   onOpenLocalEnv?: () => void;
   isOpen?: boolean;
   onToggle?: (open?: boolean) => void;
+  isScrollHidden?: boolean;
 }
 
 export default function TerminalConsole({ 
@@ -35,7 +36,8 @@ export default function TerminalConsole({
   onOpenRepo,
   onOpenLocalEnv,
   isOpen: propIsOpen,
-  onToggle
+  onToggle,
+  isScrollHidden: controlledHidden,
 }: TerminalConsoleProps) {
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const isOpen = propIsOpen !== undefined ? propIsOpen : internalIsOpen;
@@ -73,17 +75,19 @@ export default function TerminalConsole({
 
   // Virtual keyboard offset detection for mobile landscape
   const [keyboardOffset, setKeyboardOffset] = useState(0);
-  const [isMobileScrollHidden, setIsMobileScrollHidden] = useState(false);
+  const [internalScrollHidden, setInternalScrollHidden] = useState(false);
   const [footerLift, setFooterLift] = useState(0);
   const lastScrollYRef = useRef(0);
+  const isControlledHidden = controlledHidden !== undefined;
+  const isMobileScrollHidden = isOpen ? false : (isControlledHidden ? controlledHidden : internalScrollHidden);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (isControlledHidden || typeof window === 'undefined') return;
     lastScrollYRef.current = window.scrollY;
 
     const handleScroll = () => {
-      if (isOpen || window.innerWidth >= 600) {
-        setIsMobileScrollHidden(false);
+      if (isOpen || window.innerWidth >= 768) {
+        setInternalScrollHidden(false);
         lastScrollYRef.current = window.scrollY;
         return;
       }
@@ -95,20 +99,20 @@ export default function TerminalConsole({
         document.documentElement.scrollHeight
       );
       const nearTop = y <= 24;
-      const nearBottom = y + window.innerHeight >= docHeight - 120;
+      const nearBottom = y + window.innerHeight >= docHeight - 100;
 
       if (nearTop || nearBottom || delta < -4) {
-        setIsMobileScrollHidden(false);
+        setInternalScrollHidden(false);
       } else if (delta > 4 && y > 40) {
-        setIsMobileScrollHidden(true);
+        setInternalScrollHidden(true);
       }
 
       lastScrollYRef.current = y;
     };
 
     const handleResize = () => {
-      if (window.innerWidth >= 600) {
-        setIsMobileScrollHidden(false);
+      if (window.innerWidth >= 768) {
+        setInternalScrollHidden(false);
       }
     };
 
@@ -118,7 +122,7 @@ export default function TerminalConsole({
       window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('resize', handleResize);
     };
-  }, [isOpen]);
+  }, [isOpen, isControlledHidden]);
 
   // Footer already reserves dedicated bottom/right clearance (.app-footer-safe / .footer__inner),
   // so keep footerLift at 0 instead of shooting the FAB upward over Developer Stats.
@@ -407,11 +411,11 @@ export default function TerminalConsole({
         <div 
           id="terminal_toggle_wrapper"
           style={footerLift > 0 && !isOpen ? ({ '--lift': `${footerLift}px` } as React.CSSProperties) : undefined}
-          className={`terminal-fab floating-terminal-corner group/term flex flex-col items-end gap-1.5 shrink-0 transition-[transform,opacity] duration-200 ${
+          className={`terminal-fab floating-terminal-corner group/term flex flex-col items-end gap-1.5 shrink-0 ${
             footerLift > 0 && !isOpen ? 'is-lifted' : ''
           } ${
             isMobileScrollHidden && !isOpen
-              ? 'translate-y-[calc(100%+2rem)] opacity-0 pointer-events-none min-[600px]:translate-y-0 min-[600px]:opacity-100 min-[600px]:pointer-events-auto'
+              ? 'translate-y-[calc(100%+4rem)] opacity-0 pointer-events-none md:translate-y-0 md:opacity-100 md:pointer-events-auto'
               : 'translate-y-0 opacity-100 pointer-events-auto'
           }`}
         >

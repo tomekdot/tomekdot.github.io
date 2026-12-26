@@ -71,7 +71,8 @@ import AnimatedNumber from './components/AnimatedNumber';
 import MinimizedDock, { MinimizedWindowItem } from './components/MinimizedDock';
 import GlobalTooltip from './components/GlobalTooltip';
 import { useFocusTrap } from './hooks/useFocusTrap';
-import { formatDisplayDate, lazyWithRetry, safeDateYmd, safeRepoYear, safeTimeMs, sanitizeRepo } from './lib/repoUtils';
+import { formatDisplayDate, lazyWithRetry, safeRepoYear, safeTimeMs, sanitizeRepo } from './lib/repoUtils';
+import { getPlatformShortcutInfo } from './lib/platformShortcut';
 import { HAS_BACKEND } from './lib/env';
 import { SavedChatSession } from './lib/savedChatsStorage';
 import { needsPolishTranslation, resolveRepoPolishDesc } from './lib/repoTranslate';
@@ -107,6 +108,7 @@ function ModalLoadingFallback({ lang }: { lang: 'en' | 'pl' }) {
 }
 
 export default function App() {
+  const platformShortcut = useMemo(() => getPlatformShortcutInfo(), []);
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<'projects' | 'blog'>('projects');
   const [selectedBlogPost, setSelectedBlogPost] = useState<BlogPost | null>(null);
   const [blogSearchQuery, setBlogSearchQuery] = useState('');
@@ -234,6 +236,9 @@ export default function App() {
   const [aiConfigVersion, setAiConfigVersion] = useState(0);
   const [isTerminalOpen, setIsTerminalOpen] = useState(false);
   const [terminalMounted, setTerminalMounted] = useState(false);
+  const [isBottomBarHidden, setIsBottomBarHidden] = useState(false);
+  const [isDockSheetOpen, setIsDockSheetOpen] = useState(false);
+  const lastBottomScrollYRef = useRef(0);
   const [avatarError, setAvatarError] = useState(false);
   const [activeSection, setActiveSection] = useState<'none' | 'featured' | 'projects' | 'journal'>('none');
   const [activeFeaturedIndex, setActiveFeaturedIndex] = useState(0);
@@ -1136,7 +1141,7 @@ export default function App() {
   }, [visibleStatsRepos]);
 
   // Category item counts synchronized with hidePrivate visibility toggle
-  const categoryCounts = useMemo(() => {
+  const { categoryCounts, multiCategoryRepoCount } = useMemo(() => {
     const visibleList = reposList.filter(repo => {
       return !hidePrivate || !repo.isPrivate;
     });
@@ -1146,7 +1151,8 @@ export default function App() {
     (Object.keys(CATEGORIES) as CategoryKey[]).forEach(catKey => {
       counts[catKey] = visibleList.filter(r => r.cat.includes(catKey)).length;
     });
-    return counts;
+    const multiCount = visibleList.filter(r => Array.isArray(r.cat) && new Set(r.cat.filter(Boolean)).size > 1).length;
+    return { categoryCounts: counts, multiCategoryRepoCount: multiCount };
   }, [reposList, hidePrivate]);
 
   // Sorted categories alphabetically by localized label for clean alphabetical navigation
@@ -1672,6 +1678,55 @@ export default function App() {
     };
   }, [minimizedDockItems.length, isAnyModalOpen]);
 
+  // Single synchronized mobile (< 768px) auto-hide controller for both MinimizedDock and Terminal FAB
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    lastBottomScrollYRef.current = window.scrollY;
+
+    if (isTerminalOpen || isDockSheetOpen || isAnyModalOpen) {
+      setIsBottomBarHidden(false);
+      return;
+    }
+
+    const handleScroll = () => {
+      if (window.innerWidth >= 768) {
+        setIsBottomBarHidden(false);
+        lastBottomScrollYRef.current = window.scrollY;
+        return;
+      }
+
+      const y = window.scrollY;
+      const delta = y - lastBottomScrollYRef.current;
+      const docHeight = Math.max(
+        document.body.scrollHeight,
+        document.documentElement.scrollHeight
+      );
+      const nearTop = y <= 24;
+      const nearBottom = y + window.innerHeight >= docHeight - 100;
+
+      if (nearTop || nearBottom || delta < -4) {
+        setIsBottomBarHidden(false);
+      } else if (delta > 4 && y > 40) {
+        setIsBottomBarHidden(true);
+      }
+
+      lastBottomScrollYRef.current = y;
+    };
+
+    const handleResize = () => {
+      if (window.innerWidth >= 768) {
+        setIsBottomBarHidden(false);
+      }
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleResize, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [isTerminalOpen, isDockSheetOpen, isAnyModalOpen]);
+
   const handleFeaturedScroll = useCallback(() => {
     const el = featuredCarouselRef.current;
     if (!el || featuredRepos.length === 0) return;
@@ -1919,10 +1974,10 @@ export default function App() {
   ]);
 
   return (
-    <div className="min-h-screen min-h-[100dvh] bg-transparent text-editorial-text font-sans flex flex-col justify-between overflow-x-clip selection:bg-editorial-accent selection:text-editorial-bg border-2 sm:border-4 md:border-8 border-theme-border">
+    <div className="min-h-screen min-h-[100svh] bg-transparent text-editorial-text font-sans flex flex-col justify-between overflow-x-clip selection:bg-editorial-accent selection:text-editorial-bg border-2 sm:border-4 md:border-8 border-theme-border">
       
       {/* 1. Compact Sticky Header Toolbar */}
-      <nav id="top_app_navbar" className="sticky top-0 z-40 bg-theme-bg0/80 border-b border-theme-border shadow-[0_8px_24px_-8px_rgba(2,6,23,0.75)] backdrop-blur-[8px]">
+      <nav id="top_app_navbar" className="sticky top-0 z-40 pt-[env(safe-area-inset-top,0px)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] bg-theme-bg0/80 border-b border-theme-border shadow-[0_8px_24px_-8px_rgba(2,6,23,0.75)] backdrop-blur-[8px]">
         <div className="h-14 px-2.5 min-[360px]:px-3 sm:px-6 flex items-center justify-between gap-1.5 min-[360px]:gap-2 sm:gap-4">
         <div className="flex items-center gap-2 min-[360px]:gap-3 sm:gap-5 min-w-0 flex-1">
           <button
@@ -2000,11 +2055,20 @@ export default function App() {
               setIsCommandPaletteOpen(true);
             }}
             aria-label={appLang === 'en' ? 'Command palette' : 'Paleta poleceń'}
-            title={appLang === 'en' ? 'Command palette (Ctrl/Cmd+K)' : 'Paleta poleceń (Ctrl/Cmd+K)'}
+            aria-keyshortcuts={platformShortcut.ariaKeyShortcuts('K')}
+            title={
+              appLang === 'en'
+                ? `Command palette (${platformShortcut.format('K')})`
+                : `Paleta poleceń (${platformShortcut.format('K')})`
+            }
             className="hidden min-[360px]:flex w-11 h-11 sm:w-auto sm:min-w-[44px] sm:px-3 items-center justify-center gap-1.5 text-[var(--text-dim)] hover:text-white border border-theme-border bg-theme-bg1 hover:bg-theme-bg2 hover:border-theme-accent/60 transition-colors font-mono cursor-pointer shrink-0 text-xs"
           >
-            <Command size={15} className="text-theme-accent shrink-0" />
-            <span className="hidden lg:inline font-semibold">⌘K</span>
+            {platformShortcut.isApple ? (
+              <Command size={15} className="text-theme-accent shrink-0" aria-hidden="true" />
+            ) : (
+              <Search size={15} className="text-theme-accent shrink-0" aria-hidden="true" />
+            )}
+            <span className="hidden lg:inline font-semibold">{platformShortcut.format('K')}</span>
           </button>
 
           {/* Theme Mode Menu (Auto · Active / Morning / Day / Evening / Night) */}
@@ -2180,7 +2244,11 @@ export default function App() {
                   className="min-[360px]:hidden w-full min-h-[44px] px-3 flex items-center justify-between text-[var(--text)] hover:text-white hover:bg-theme-bg2 transition-colors cursor-pointer"
                 >
                   <span className="inline-flex items-center gap-2.5">
-                    <Command size={15} className="text-theme-accent" />
+                    {platformShortcut.isApple ? (
+                      <Command size={15} className="text-theme-accent" aria-hidden="true" />
+                    ) : (
+                      <Search size={15} className="text-theme-accent" aria-hidden="true" />
+                    )}
                     <span>{appLang === 'en' ? 'Command Palette' : 'Paleta poleceń'}</span>
                   </span>
                 </button>
@@ -2654,7 +2722,7 @@ export default function App() {
                       onClick={() => setSelectedCategory('all')}
                       className={`w-full flex items-center justify-between gap-2 pl-3 pr-2.5 py-2 text-left transition-colors cursor-pointer rounded-none border-l-2 ${
                         selectedCategory === 'all'
-                          ? 'bg-theme-accent/[0.1] border-theme-accent text-theme-accent font-semibold'
+                          ? 'bg-theme-accent/[0.08] border-theme-accent text-theme-accent font-semibold'
                           : 'border-transparent text-[var(--text)] hover:bg-theme-bg2 hover:text-white'
                       }`}
                     >
@@ -2677,7 +2745,7 @@ export default function App() {
                           onClick={() => setSelectedCategory(catSpec.key)}
                           className={`w-full flex items-center justify-between gap-2 pl-3 pr-2.5 py-2 text-left transition-colors cursor-pointer rounded-none border-l-2 ${
                             isSelected
-                              ? 'bg-theme-accent/[0.1] border-theme-accent text-theme-accent font-semibold'
+                              ? 'bg-theme-accent/[0.08] border-theme-accent text-theme-accent font-semibold'
                               : 'border-transparent text-[var(--text)] hover:bg-theme-bg2 hover:text-white'
                           }`}
                         >
@@ -2731,6 +2799,13 @@ export default function App() {
                       </div>
                     )}
                   </nav>
+                  {multiCategoryRepoCount > 0 && (
+                    <p className="px-2 pt-1 text-[11.5px] leading-snug text-[var(--text-dim)] font-sans">
+                      {appLang === 'en'
+                        ? `${multiCategoryRepoCount} ${multiCategoryRepoCount === 1 ? 'repo appears' : 'repos appear'} in 2 categories (${categoryCounts.all || 0} unique total).`
+                        : `${multiCategoryRepoCount} ${multiCategoryRepoCount === 1 ? 'projekt jest' : 'projekty są'} w 2 kategoriach (${categoryCounts.all || 0} unikalnych).`}
+                    </p>
+                  )}
                 </div>
               );
             })() : (
@@ -3000,9 +3075,9 @@ export default function App() {
                       <GitCommit size={12} className="text-theme-accent shrink-0" aria-hidden="true" />
                       <span className="truncate">{appLang === 'en' ? 'Latest update' : 'Ostatnia zmiana'}</span>
                     </span>
-                    {safeDateYmd(stats.latestUpdated.pushedAt) && (
+                    {formatDisplayDate(stats.latestUpdated.pushedAt, appLang) && (
                       <span className="text-[var(--text-dim)] font-mono text-[11px] shrink-0 tabular-nums">
-                        {safeDateYmd(stats.latestUpdated.pushedAt)}
+                        {formatDisplayDate(stats.latestUpdated.pushedAt, appLang)}
                       </span>
                     )}
                   </div>
@@ -3274,7 +3349,7 @@ export default function App() {
                         onClick={() => setIsYearFilterOpen(!isYearFilterOpen)}
                         className={`h-10 flex items-center justify-center gap-1.5 px-2.5 @xl:px-3 border transition-colors cursor-pointer text-[11px] desk:text-xs uppercase tracking-wider rounded-none shrink-0 min-w-0 group ${
                           !isFullYearRange
-                            ? 'border-theme-accent bg-theme-accent/10 text-theme-accent font-bold'
+                            ? 'border-theme-accent bg-theme-accent/[0.08] text-theme-accent font-bold'
                             : isYearFilterOpen
                               ? 'border-theme-accent/60 bg-theme-bg1 text-theme-accent'
                               : 'border-theme-border bg-theme-bg2 hover:border-theme-accent/50 text-[var(--text-dim)] hover:text-white'
@@ -3574,6 +3649,7 @@ export default function App() {
                                 repo={repo}
                                 onSelect={handleSelectRepo}
                                 lang={appLang}
+                                contextCategoryKey={catSpec.key}
                               />
                             ))}
                           </div>
@@ -3599,28 +3675,36 @@ export default function App() {
           ) : (
             <>
               {/* Blog posts search view & layout controls */}
-              <div className="space-y-2 sm:space-y-2.5 mb-4 sm:mb-6">
-                <div className="flex flex-col lg:flex-row gap-2 sm:gap-3 items-stretch lg:items-center justify-between">
+              <div className="space-y-2.5 mb-4 sm:mb-6">
+                <div className="flex flex-col lg:flex-row gap-2.5 justify-between items-stretch lg:items-center">
                   {/* Left: Search input */}
                   <div className="relative flex-1 min-w-0">
                     <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-editorial-muted shrink-0 pointer-events-none" size={14} />
                     <input
                       type="text"
                       id="blog_search_input"
-                      placeholder={appLang === 'en' ? "Search journal articles by title, keywords or content..." : "Szukaj artykułów po tytule, słowach kluczowych lub treści..."}
+                      placeholder={appLang === 'en' ? 'Search articles by title, keywords or content' : 'Szukaj artykułów po tytule, słowach kluczowych lub treści'}
                       value={blogSearchQuery}
                       onChange={(e) => setBlogSearchQuery(e.target.value)}
-                      className="w-full h-10 bg-editorial-sidebar-bg border border-editorial-border focus:border-editorial-accent focus:ring-0 rounded-none pl-10 pr-9 py-2 text-xs sm:text-sm outline-none text-white placeholder:text-zinc-600 transition-all font-mono uppercase tracking-wide box-border"
+                      className="w-full h-10 bg-editorial-sidebar-bg border border-editorial-border focus:border-editorial-accent focus:ring-0 rounded-none pl-10 pr-10 py-2 text-sm outline-none text-white placeholder:text-[var(--text-dim)]/75 transition-all font-sans box-border"
                     />
-                    {blogSearchQuery && (
+                    {blogSearchQuery ? (
                       <button
                         type="button"
                         onClick={() => setBlogSearchQuery('')}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-editorial-muted hover:text-white p-0.5 cursor-pointer"
-                        title="Clear search"
+                        aria-label={appLang === 'en' ? 'Clear search' : 'Wyczyść wyszukiwanie'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center text-editorial-muted hover:text-white cursor-pointer"
+                        title={appLang === 'en' ? 'Clear search' : 'Wyczyść wyszukiwanie'}
                       >
                         <X size={14} />
                       </button>
+                    ) : (
+                      <kbd
+                        aria-hidden="true"
+                        className="hidden sm:inline-flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[11px] font-mono text-[var(--text-dim)] bg-theme-bg2 border border-theme-border rounded-[4px] pointer-events-none"
+                      >
+                        /
+                      </kbd>
                     )}
                   </div>
 
@@ -3665,76 +3749,85 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Filters sub-row */}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-                  <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center w-full sm:w-auto">
-                    {/* Tag filter dropdown */}
-                    <div className="relative flex items-center min-w-0 h-10">
-                      <label htmlFor="blog_tag_filter_select" className="sr-only">
-                        {appLang === 'en' ? 'Filter blog posts by tag' : 'Filtruj wpisy bloga według tagu'}
-                      </label>
-                      <select
-                        id="blog_tag_filter_select"
-                        value={selectedBlogTag}
-                        onChange={(e) => setSelectedBlogTag(e.target.value)}
-                        aria-label={appLang === 'en' ? 'Filter blog posts by tag' : 'Filtruj wpisy bloga według tagu'}
-                        className="w-full h-10 bg-theme-bg2 border border-theme-border text-[11px] sm:text-xs text-[var(--text)] font-mono px-2.5 sm:px-3 pr-7 sm:pr-8 rounded-none focus:border-theme-accent focus:outline-none transition-colors appearance-none cursor-pointer uppercase truncate"
-                      >
-                        <option value="all">{appLang === 'en' ? 'ALL TAGS' : 'WSZYSTKIE'}</option>
-                        {allBlogTags.map(tag => (
-                          <option key={tag} value={tag}>#{tag.toUpperCase()}</option>
-                        ))}
-                      </select>
-                      <div className="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none text-[var(--text-dim)]">
-                        <ChevronDown size={11} />
+                {/* Filters sub-row: aligned identically to Projects toolbar */}
+                <div className="@container">
+                  <div className="flex flex-col @2xl:flex-row @2xl:items-center @2xl:justify-between gap-2 text-xs font-mono">
+                    <div className="grid grid-cols-2 @lg:flex @lg:flex-nowrap @lg:items-center gap-2 w-full @2xl:w-auto min-w-0">
+                      {/* Tag filter dropdown */}
+                      <div className="relative flex items-center min-w-0 h-10">
+                        <label htmlFor="blog_tag_filter_select" className="sr-only">
+                          {appLang === 'en' ? 'Filter blog posts by tag' : 'Filtruj wpisy bloga według tagu'}
+                        </label>
+                        <select
+                          id="blog_tag_filter_select"
+                          value={selectedBlogTag}
+                          onChange={(e) => setSelectedBlogTag(e.target.value)}
+                          aria-label={appLang === 'en' ? 'Filter blog posts by tag' : 'Filtruj wpisy bloga według tagu'}
+                          className="w-full @lg:w-auto h-10 bg-theme-bg2 border border-theme-border text-xs text-[var(--text)] font-sans px-2.5 @xl:px-3 pr-7 @xl:pr-8 rounded-none focus:border-theme-accent focus:outline-none transition-colors appearance-none cursor-pointer truncate"
+                        >
+                          <option value="all">{appLang === 'en' ? 'Tag: All' : 'Tag: Wszystkie'}</option>
+                          {allBlogTags.map(tag => (
+                            <option key={tag} value={tag}>#{tag}</option>
+                          ))}
+                        </select>
+                        <div className="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none text-[var(--text-dim)]">
+                          <ChevronDown size={11} />
+                        </div>
                       </div>
+
+                      {/* Sort dropdown */}
+                      <div className="relative flex items-center min-w-0 h-10">
+                        <label htmlFor="blog_sort_filter_select" className="sr-only">
+                          {appLang === 'en' ? 'Sort blog posts' : 'Sortuj wpisy bloga'}
+                        </label>
+                        <select
+                          id="blog_sort_filter_select"
+                          value={blogSortBy}
+                          onChange={(e) => setBlogSortBy(e.target.value as any)}
+                          aria-label={appLang === 'en' ? 'Sort blog posts' : 'Sortuj wpisy bloga'}
+                          className="w-full @lg:w-auto h-10 bg-theme-bg2 border border-theme-border text-xs text-[var(--text)] font-sans px-2.5 @xl:px-3 pr-7 @xl:pr-8 rounded-none focus:border-theme-accent focus:outline-none transition-colors appearance-none cursor-pointer truncate"
+                        >
+                          <option value="latest">{appLang === 'en' ? 'Sort: Newest' : 'Sortuj: Najnowsze'}</option>
+                          <option value="readingTime">{appLang === 'en' ? 'Sort: Read time' : 'Sortuj: Czas czytania'}</option>
+                          <option value="title">{appLang === 'en' ? 'Sort: Title (A–Z)' : 'Sortuj: Tytuł (A–Z)'}</option>
+                        </select>
+                        <div className="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none text-[var(--text-dim)]">
+                          <ChevronDown size={11} />
+                        </div>
+                      </div>
+
+                      {(blogSearchQuery !== '' || selectedBlogTag !== 'all') && (
+                        <button
+                          type="button"
+                          id="blog_clear_filters_btn"
+                          onClick={() => {
+                            setBlogSearchQuery('');
+                            setSelectedBlogTag('all');
+                          }}
+                          className="h-10 flex items-center justify-center gap-1.5 px-3 bg-theme-bg1 border border-theme-accent/60 text-xs text-theme-accent hover:text-white transition-all font-sans rounded-none cursor-pointer shrink-0"
+                          title={appLang === 'en' ? 'Reset active filters' : 'Wyczyść filtry'}
+                        >
+                          <X size={11} />
+                          <span>{appLang === 'en' ? 'Reset' : 'Wyczyść'}</span>
+                        </button>
+                      )}
                     </div>
 
-                    {/* Sort dropdown */}
-                    <div className="relative flex items-center min-w-0 h-10">
-                      <label htmlFor="blog_sort_filter_select" className="sr-only">
-                        {appLang === 'en' ? 'Sort blog posts' : 'Sortuj wpisy bloga'}
-                      </label>
-                      <select
-                        id="blog_sort_filter_select"
-                        value={blogSortBy}
-                        onChange={(e) => setBlogSortBy(e.target.value as any)}
-                        aria-label={appLang === 'en' ? 'Sort blog posts' : 'Sortuj wpisy bloga'}
-                        className="w-full h-10 bg-theme-bg2 border border-theme-border text-[11px] sm:text-xs text-[var(--text)] font-mono px-2.5 sm:px-3 pr-7 sm:pr-8 rounded-none focus:border-theme-accent focus:outline-none transition-colors appearance-none cursor-pointer uppercase truncate"
-                      >
-                        <option value="latest">{appLang === 'en' ? '🕒 NEWEST' : '🕒 NAJNOWSZE'}</option>
-                        <option value="readingTime">{appLang === 'en' ? '⏱ READ TIME' : '⏱ CZAS CZYTANIA'}</option>
-                        <option value="title">{appLang === 'en' ? 'A-Z TITLE' : 'A-Z TYTUŁ'}</option>
-                      </select>
-                      <div className="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none text-[var(--text-dim)]">
-                        <ChevronDown size={11} />
-                      </div>
-                    </div>
-
-                    {(blogSearchQuery !== '' || selectedBlogTag !== 'all') && (
-                      <button
-                        type="button"
-                        id="blog_clear_filters_btn"
-                        onClick={() => {
-                          setBlogSearchQuery('');
-                          setSelectedBlogTag('all');
-                        }}
-                        className="h-10 flex items-center gap-1.5 px-3 bg-theme-bg1 border border-theme-accent/60 text-[11px] sm:text-xs text-theme-accent hover:text-white transition-all uppercase tracking-wider rounded-none cursor-pointer shrink-0"
-                        title={appLang === 'en' ? 'Reset active filters' : 'Wyczyść filtry'}
-                      >
-                        <X size={11} />
-                        <span>{appLang === 'en' ? 'Reset' : 'Wyczyść'}</span>
-                      </button>
-                    )}
+                    <span
+                      className={`text-xs font-mono shrink-0 whitespace-nowrap tabular-nums transition-colors duration-200 ${
+                        isBlogStreamPulsing ? 'text-[#4ade80] font-bold' : 'text-[var(--text-dim)]'
+                      }`}
+                    >
+                      {filteredBlogPosts.length}{' '}
+                      {appLang === 'en'
+                        ? filteredBlogPosts.length === 1 ? 'article' : 'articles'
+                        : filteredBlogPosts.length === 1
+                          ? 'artykuł'
+                          : filteredBlogPosts.length >= 2 && filteredBlogPosts.length <= 4
+                            ? 'artykuły'
+                            : 'artykułów'}
+                    </span>
                   </div>
-
-                  <span
-                    className={`text-xs font-mono tabular-nums transition-colors duration-200 ${
-                      isBlogStreamPulsing ? 'text-[#4ade80] font-bold' : 'text-[var(--text-dim)]'
-                    }`}
-                  >
-                    {filteredBlogPosts.length} {appLang === 'en' ? 'articles found' : 'artykułów'}
-                  </span>
                 </div>
               </div>
 
@@ -3980,8 +4073,8 @@ export default function App() {
                         <GitCommit size={12} className="text-theme-accent shrink-0" aria-hidden="true" />
                         <span>{appLang === 'en' ? 'Latest update' : 'Ostatnia zmiana'}</span>
                       </span>
-                      {safeDateYmd(stats.latestUpdated.pushedAt) && (
-                        <span className="text-[var(--text-dim)] font-mono tabular-nums shrink-0">{safeDateYmd(stats.latestUpdated.pushedAt)}</span>
+                      {formatDisplayDate(stats.latestUpdated.pushedAt, appLang) && (
+                        <span className="text-[var(--text-dim)] font-mono tabular-nums shrink-0">{formatDisplayDate(stats.latestUpdated.pushedAt, appLang)}</span>
                       )}
                     </div>
                     <p className="text-[13px] font-semibold font-mono text-[var(--text)] truncate">{stats.latestUpdated.name}</p>
@@ -4182,7 +4275,13 @@ export default function App() {
 
       {/* 6 & 7. Modals (Portals) + Unified Minimized Window Dock Tray */}
       {!isAnyModalOpen && (
-        <MinimizedDock items={minimizedDockItems} lang={appLang} />
+        <MinimizedDock
+          items={minimizedDockItems}
+          lang={appLang}
+          isScrollHidden={isBottomBarHidden}
+          isTerminalOpen={isTerminalOpen}
+          onSheetOpenChange={setIsDockSheetOpen}
+        />
       )}
 
       {(repoMounted || blogMounted || statsMounted || blogStatsMounted || galaxyMounted || commandPaletteMounted || localEnvMounted) && (
@@ -4432,6 +4531,7 @@ export default function App() {
               onOpenRepo={handleSelectRepo}
               onOpenLocalEnv={() => setIsLocalEnvModalOpen(true)}
               isOpen={isTerminalOpen}
+              isScrollHidden={isBottomBarHidden}
               onToggle={(next) => setIsTerminalOpen((prev) => (next !== undefined ? next : !prev))}
             />
           </Suspense>
@@ -4440,7 +4540,11 @@ export default function App() {
         <div className={isAnyModalOpen ? 'hidden' : ''}>
           <div
             id="terminal_toggle_wrapper"
-            className="terminal-fab floating-terminal-corner group/term flex flex-col items-end gap-1.5 shrink-0"
+            className={`terminal-fab floating-terminal-corner group/term flex flex-col items-end gap-1.5 shrink-0 ${
+              isBottomBarHidden
+                ? 'translate-y-[calc(100%+4rem)] opacity-0 pointer-events-none md:translate-y-0 md:opacity-100 md:pointer-events-auto'
+                : 'translate-y-0 opacity-100 pointer-events-auto'
+            }`}
           >
             <button
               type="button"
@@ -4515,7 +4619,7 @@ export default function App() {
                         onClick={() => { setSelectedCategory('all'); setIsMobileSidebarOpen(false); }}
                         className={`w-full min-h-[44px] flex items-center justify-between pl-3 pr-3 border-l-2 font-medium ${
                           selectedCategory === 'all'
-                            ? 'bg-theme-accent/[0.1] border-theme-accent text-theme-accent font-semibold'
+                            ? 'bg-theme-accent/[0.08] border-theme-accent text-theme-accent font-semibold'
                             : 'border-transparent text-[var(--text)]/90 hover:bg-[var(--bg-2)]'
                         }`}
                       >
@@ -4534,7 +4638,7 @@ export default function App() {
                             onClick={() => { setSelectedCategory(catSpec.key); setIsMobileSidebarOpen(false); }}
                             className={`w-full min-h-[44px] flex items-center justify-between pl-3 pr-3 border-l-2 font-medium ${
                               isSelected
-                                ? 'bg-theme-accent/[0.1] border-theme-accent text-theme-accent font-semibold'
+                                ? 'bg-theme-accent/[0.08] border-theme-accent text-theme-accent font-semibold'
                                 : 'border-transparent text-[var(--text)] hover:bg-[var(--bg-2)]'
                             }`}
                           >

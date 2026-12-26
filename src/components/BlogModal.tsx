@@ -11,6 +11,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { BlogPost } from '../types';
 import { calculateReadingTime } from '../data';
+import { formatDisplayDate } from '../lib/repoUtils';
 import MarqueeText from './MarqueeText';
 import { MarkdownAlertBlockquote } from './MarkdownAlertBlockquote';
 import FlareHuntFlowGraph from './FlareHuntFlowGraph';
@@ -280,7 +281,7 @@ export default function BlogModal({
               <div className="modal__meta flex flex-wrap items-center gap-1.5 sm:gap-2 font-mono text-[11px] text-[var(--text-dim)]">
                 <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] bg-theme-bg2 border border-theme-border text-[var(--text)] font-medium whitespace-nowrap shrink-0 tabular-nums">
                   <Calendar size={11} className="text-[var(--text-dim)] shrink-0" />
-                  {post.date}
+                  {formatDisplayDate(post.date, lang) || post.date}
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] bg-theme-bg2 border border-theme-border text-[var(--text-dim)] font-medium whitespace-nowrap shrink-0">
                   <Clock size={11} className="text-theme-accent shrink-0" />

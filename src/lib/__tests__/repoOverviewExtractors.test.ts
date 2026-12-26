@@ -7,7 +7,9 @@ import {
   extractReadmeSpecs,
   extractRepoFiles,
   isBoilerplateText,
+  normalizeEllipsis,
   stripMarkdownArtefacts,
+  truncateAtSentenceBoundary,
 } from '../repoOverviewExtractors';
 
 describe('repoOverviewExtractors', () => {
@@ -21,6 +23,59 @@ describe('repoOverviewExtractors', () => {
       'Fast search: Finds maps using Alt+M'
     );
     assert.equal(stripMarkdownArtefacts('🚀 **Core engine** with [docs](https://example.com)', false), 'Core engine with docs');
+  });
+
+  it('preserves angle-bracket URL placeholders while stripping known HTML tags', () => {
+    assert.equal(
+      stripMarkdownArtefacts('Use https://<worker>.<account>.workers.dev with <token> and <b>bold</b> <div>box</div> <script>alert(1)</script>.', false),
+      'Use https://<worker>.<account>.workers.dev with <token> and bold box alert(1) .'
+    );
+    assert.equal(
+      stripMarkdownArtefacts('Endpoint: `https://<worker>.<account>.workers.dev/ml/claim` and <img src="x" onerror="y">', true),
+      'Endpoint: `https://<worker>.<account>.workers.dev/ml/claim` and'
+    );
+  });
+
+  it('normalizes repeated dots into a single ellipsis and truncates at sentence boundaries', () => {
+    assert.equal(normalizeEllipsis('someone else\'s database....'), 'someone else\'s database…');
+    assert.equal(normalizeEllipsis('database.…'), 'database…');
+    assert.equal(normalizeEllipsis('wait .… what'), 'wait … what');
+    assert.equal(normalizeEllipsis('loading...'), 'loading…');
+
+    const multi = 'The first sentence clearly explains the core goal of this plugin. The second sentence adds extra details about deployment quotas and limits that go past the cap.';
+    assert.equal(
+      truncateAtSentenceBoundary(multi, 100),
+      'The first sentence clearly explains the core goal of this plugin.'
+    );
+
+    const singleLong = 'This is a single long sentence without any early period that should cut cleanly between words instead of chopping midword';
+    const cut = truncateAtSentenceBoundary(singleLong, 60);
+    assert.ok(cut.endsWith('…'));
+    assert.ok(!cut.endsWith('….'));
+    assert.ok(!cut.includes('....'));
+    assert.ok(cut.length <= 60);
+  });
+
+  it('keeps only the first intro paragraph as summary and strips leading Requirements & limits label', () => {
+    const flareHuntReadme = `
+# flare-hunt
+
+A "find the flare" quest for ManiaPlanet / Trackmania maps: one live HUD panel, silent MediaTracker triggers that report claims, and durable storage in Cloudflare D1.
+
+Second intro paragraph that should not be merged into the summary block.
+
+**Requirements & limits:** Run your own worker. There is no shared public instance: every map or server must deploy its own copy and use its own https://<worker>.<account>.workers.dev URL, so players on one map never consume another owner's Cloudflare quota or write to someone else's database....
+`;
+    const overview = extractReadmeOverview(flareHuntReadme);
+    assert.equal(
+      overview.summary,
+      'A "find the flare" quest for ManiaPlanet / Trackmania maps: one live HUD panel, silent MediaTracker triggers that report claims, and durable storage in Cloudflare D1.'
+    );
+    assert.equal(overview.constraints.length, 1);
+    assert.match(overview.constraints[0], /^Run your own worker\./);
+    assert.match(overview.constraints[0], /https:\/\/<worker>\.<account>\.workers\.dev/);
+    assert.ok(!overview.constraints[0].includes('....'));
+    assert.ok(overview.constraints[0].endsWith('…'));
   });
 
   it('extracts concrete README overview summary and documented constraints without badges or install steps', () => {

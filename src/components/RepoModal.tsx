@@ -45,7 +45,7 @@ import ChatPanel, { ChatPromptAction } from './ChatPanel';
 import ReadmeContentsPicker from './ReadmeContentsPicker';
 import { ChatMessageItem } from './ChatMessageView';
 import { MarkdownAlertBlockquote } from './MarkdownAlertBlockquote';
-import { safeIsoDate, formatRelativeDate, formatCompactRelativeDate, formatExactLocalDate, slugifyHeading } from '../lib/repoUtils';
+import { safeIsoDate, formatDisplayDate, formatRelativeDate, formatCompactRelativeDate, formatExactLocalDate, slugifyHeading } from '../lib/repoUtils';
 import { SavedChatSession } from '../lib/savedChatsStorage';
 import { buildGithubHeaders, clearStoredGithubToken, getStoredGithubToken } from '../lib/githubAuth';
 import { 
@@ -177,6 +177,34 @@ function renderFeatureWithLeadIn(text: string): React.ReactNode {
       <span className="text-[var(--text)]/90">{renderInlineMarkdown(rest)}</span>
     </>
   );
+}
+
+/**
+ * Renders plain text safely while wrapping URLs or tokens containing angle-bracket
+ * placeholders (e.g. https://<worker>.<account>.workers.dev or <token>) in inline <code>.
+ * Uses pure React text nodes — never injects raw HTML.
+ */
+function renderTextWithPlaceholders(text: string): React.ReactNode {
+  if (!text || !text.includes('<')) return text;
+  const pattern = /(https?:\/\/[^\s,;)"]*(?:<[a-zA-Z0-9_.\-/]+>)+[^\s,;)"]*|(?<![a-zA-Z0-9])<[a-zA-Z][a-zA-Z0-9_.\-/]{0,40}>(?![a-zA-Z0-9]))/g;
+  const parts = text.split(pattern);
+  if (parts.length === 1) return text;
+
+  return parts.map((part, idx) => {
+    if (!part) return null;
+    if (part.includes('<') && part.includes('>')) {
+      return (
+        <code
+          key={idx}
+          translate="no"
+          className="px-1 py-0.5 bg-theme-bg2 border border-theme-border/70 font-mono text-[0.88em] text-[var(--text)] rounded-[4px] break-all notranslate"
+        >
+          {part}
+        </code>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
 }
 
 interface RepoModalProps {
@@ -1402,13 +1430,17 @@ export default function RepoModal({
   const [showFullTitleTooltip, setShowFullTitleTooltip] = useState(false);
   const [showFullDescription, setShowFullDescription] = useState(false);
   const [isSummaryTruncated, setIsSummaryTruncated] = useState(false);
+  const [showAllConstraints, setShowAllConstraints] = useState(false);
+  const [isConstraintsTruncated, setIsConstraintsTruncated] = useState(false);
   const [showAllFeatures, setShowAllFeatures] = useState(false);
   const [showSourceInfoTooltip, setShowSourceInfoTooltip] = useState(false);
   const [isReadmeMoreOpen, setIsReadmeMoreOpen] = useState(false);
   const summaryRef = useRef<HTMLParagraphElement>(null);
+  const constraintsRef = useRef<HTMLDivElement>(null);
   const readmeMoreRef = useRef<HTMLDivElement>(null);
   const titleHoldTimerRef = useRef<number | null>(null);
   const overviewSummaryId = React.useId();
+  const overviewConstraintsId = React.useId();
   const overviewHighlightsId = React.useId();
   const overviewProvenanceId = React.useId();
 
@@ -1831,6 +1863,8 @@ export default function RepoModal({
       setShowFullTitleTooltip(false);
       setShowFullDescription(false);
       setIsSummaryTruncated(false);
+      setShowAllConstraints(false);
+      setIsConstraintsTruncated(false);
       setShowAllFeatures(false);
       setShowSourceInfoTooltip(false);
       setIsReadmeMoreOpen(false);
@@ -1856,7 +1890,28 @@ export default function RepoModal({
       ro.observe(el);
     }
     return () => ro?.disconnect();
-  }, [repo?.name, lang, isOpen, isMinimized, activeTab, showFullDescription]);
+  }, [repo?.name, lang, isOpen, isMinimized, activeTab, showFullDescription, readmeContent]);
+
+  React.useLayoutEffect(() => {
+    const el = constraintsRef.current;
+    if (!el || !isOpen || isMinimized || activeTab !== 'info') {
+      setIsConstraintsTruncated(false);
+      return;
+    }
+    const measure = () => {
+      if (!constraintsRef.current) return;
+      if (!showAllConstraints) {
+        setIsConstraintsTruncated(constraintsRef.current.scrollHeight > constraintsRef.current.clientHeight + 2);
+      }
+    };
+    measure();
+    let ro: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(measure);
+      ro.observe(el);
+    }
+    return () => ro?.disconnect();
+  }, [repo?.name, lang, isOpen, isMinimized, activeTab, showAllConstraints, readmeContent]);
 
   // Ensure modal body stays properly at top and header expands on tab changes
   useEffect(() => {
@@ -2903,7 +2958,7 @@ Instructions:
                   }`}
                 >
                   {/* Row 1: Break-safe Title (max 2 lines, stepped mobile font, middle-ellipsis fallback) + 44px Minimize & Close */}
-                  <div className="flex items-start justify-between gap-3 min-w-0 w-full relative">
+                  <div className="flex items-center justify-between gap-3 min-w-0 w-full relative">
                     <div className="min-w-0 flex-1 pr-1 relative">
                       <h2
                         title={repo.name}
@@ -2983,7 +3038,7 @@ Instructions:
                   </div>
 
                   {/* Row 2: Single stable horizontal metadata line (never wraps/jumps on mobile or scroll) */}
-                  <div className="modal__meta-wrap flex items-center justify-between gap-2.5 text-[12.5px] font-sans text-[var(--text-dim)] min-w-0">
+                  <div className="modal__meta-wrap flex items-center justify-between gap-3 text-[12.5px] font-sans text-[var(--text-dim)] min-w-0">
                     <div className="min-w-0 flex-1 flex items-center gap-1.5 overflow-hidden">
                       {repo.lang && (
                         <span translate="no" className="inline-flex items-center gap-1.5 text-[var(--text)] font-medium notranslate shrink-0">
@@ -2992,23 +3047,18 @@ Instructions:
                         </span>
                       )}
                       {domainLabel && (
-                        <span className="min-w-0 truncate">
-                          {repo.lang ? ` · ${domainLabel}` : domainLabel}
-                        </span>
+                        <>
+                          {repo.lang && <span aria-hidden="true" className="shrink-0">·</span>}
+                          <span className="min-w-0 truncate">{domainLabel}</span>
+                        </>
                       )}
                       {repo.isPrivate && (
-                        <span className="text-rose-400 font-medium whitespace-nowrap shrink-0">
-                          {(repo.lang || domainLabel) ? ' · ' : ''}
-                          {lang === 'en' ? 'Private' : 'Prywatne'}
-                        </span>
-                      )}
-                      {repo.isFork && (
-                        <span className="whitespace-nowrap shrink-0">
-                          {(repo.lang || domainLabel || repo.isPrivate) ? ' · ' : ''}
-                          {repo.isContributed
-                            ? (lang === 'en' ? 'Contributed fork' : 'Wkład własny (Fork)')
-                            : 'Fork'}
-                        </span>
+                        <>
+                          {(repo.lang || domainLabel) && <span aria-hidden="true" className="shrink-0">·</span>}
+                          <span className="text-rose-400 font-medium whitespace-nowrap shrink-0">
+                            {lang === 'en' ? 'Private' : 'Prywatne'}
+                          </span>
+                        </>
                       )}
                     </div>
 
@@ -3046,8 +3096,12 @@ Instructions:
                   {/* Compact single-line fork parent link under header meta */}
                   {repo.isFork && (() => {
                     const forkLabel = repo.forkParent
-                      ? (lang === 'en' ? `Fork of ${repo.forkParent}` : `Fork z ${repo.forkParent}`)
-                      : (lang === 'en' ? 'Forked repository' : 'Sforkowane repozytorium');
+                      ? repo.isContributed
+                        ? (lang === 'en' ? `Contributed fork of ${repo.forkParent}` : `Fork (wkład własny): ${repo.forkParent}`)
+                        : (lang === 'en' ? `Fork of ${repo.forkParent}` : `Fork z ${repo.forkParent}`)
+                      : repo.isContributed
+                        ? (lang === 'en' ? 'Contributed fork' : 'Wkład własny (Fork)')
+                        : (lang === 'en' ? 'Forked repository' : 'Sforkowane repozytorium');
                     const forkHref = repo.forkParent
                       ? `https://github.com/${repo.forkParent}`
                       : `https://github.com/tomekdot/${repo.name}/network/members`;
@@ -3424,15 +3478,6 @@ Instructions:
                         ? 'Source code, commit history, and README documentation are private and not publicly indexed.'
                         : 'Kod źródłowy, historia commitów oraz dokumentacja README są prywatne i niedostępne publicznie.'}
                     </p>
-                    <div className="pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('ai')}
-                        className="h-[44px] min-h-[44px] px-4 rounded-[8px] border border-theme-border bg-theme-bg2/60 hover:bg-theme-bg2 hover:border-theme-border-strong text-[var(--text)] text-[14px] font-medium inline-flex items-center justify-center transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
-                      >
-                        <span>{lang === 'en' ? 'Ask AI' : 'Zapytaj AI'}</span>
-                      </button>
-                    </div>
                   </div>
                 ) : (() => {
                   const isVehicleDetector = repo.name.toLowerCase() === 'vehicle-detector-dev';
@@ -3479,42 +3524,26 @@ Instructions:
                   }
                   const finalSummary = cleanSummary || cleanCandidate(repo.desc || '');
 
-                  const pushedIso = safeIsoDate(repo.pushedAt);
-                  const relDate = pushedIso ? formatRelativeDate(pushedIso, lang) : '';
-                  const exactLocal = pushedIso ? formatExactLocalDate(pushedIso, lang) : '';
+                  const secondaryCatLabels = (Array.isArray(repo.cat) ? repo.cat.slice(1) : [])
+                    .map((key) => {
+                      const spec = CATEGORIES[key];
+                      return spec ? (lang === 'en' ? (spec.shortLabelEn || spec.labelEn) : (spec.shortLabelPl || spec.labelPl)) : '';
+                    })
+                    .filter(Boolean);
 
-                  const primaryCat = repo.cat?.[0];
-                  const catDomainLabel = primaryCat && CATEGORIES[primaryCat]
-                    ? (lang === 'en' ? CATEGORIES[primaryCat].labelEn : CATEGORIES[primaryCat].labelPl)
-                    : undefined;
-
+                  // Details list shows ONLY fields not already present in the shared header
+                  // (header already displays language, category, stars, and relative updated date).
                   const metadataRows: Array<{ label: string; value: React.ReactNode }> = [];
-                  if (repo.lang) {
+                  if (secondaryCatLabels.length > 0) {
                     metadataRows.push({
-                      label: lang === 'en' ? 'Language' : 'Język',
-                      value: (
-                        <span translate="no" className="notranslate">
-                          {repo.lang}
-                        </span>
-                      ),
-                    });
-                  }
-                  if (readmeSpecs.domain || catDomainLabel) {
-                    metadataRows.push({
-                      label: lang === 'en' ? 'Domain' : 'Domena',
-                      value: readmeSpecs.domain || catDomainLabel,
+                      label: lang === 'en' ? 'Also in' : 'Również w',
+                      value: secondaryCatLabels.join(', '),
                     });
                   }
                   if (repo.createdYear) {
                     metadataRows.push({
                       label: lang === 'en' ? 'Year' : 'Rok',
                       value: <span className="tabular-nums">{repo.createdYear}</span>,
-                    });
-                  }
-                  if (!repo.isPrivate) {
-                    metadataRows.push({
-                      label: lang === 'en' ? 'Stars' : 'Gwiazdki',
-                      value: <span className="tabular-nums">{repo.stars}</span>,
                     });
                   }
                   if (typeof repo.commitsCount === 'number' && repo.commitsCount > 0) {
@@ -3537,16 +3566,6 @@ Instructions:
                   }
                   if (readmeSpecs.storage) {
                     metadataRows.push({ label: lang === 'en' ? 'Storage' : 'Dane', value: readmeSpecs.storage });
-                  }
-                  if (relDate && pushedIso) {
-                    metadataRows.push({
-                      label: lang === 'en' ? 'Updated' : 'Aktualizacja',
-                      value: (
-                        <time dateTime={pushedIso} title={exactLocal}>
-                          {relDate}
-                        </time>
-                      ),
-                    });
                   }
                   if (repo.forkParent) {
                     metadataRows.push({
@@ -3586,93 +3605,96 @@ Instructions:
 
                   return (
                     <div className="min-[900px]:grid min-[900px]:grid-cols-2 min-[900px]:gap-8 min-[900px]:items-start space-y-5 min-[900px]:space-y-0">
-                      {/* Left Column: Concrete README Summary + Constraints + Secondary Actions + Plain Metadata + Stack */}
+                      {/* Left Column: Intro Summary + Requirements & limits + Non-duplicated Details + Stack */}
                       <div className="space-y-5 min-w-0">
-                        {(finalSummary || readmeOverview.constraints.length > 0) && (
-                          <section className="space-y-2.5">
-                            {finalSummary && (
-                              <div>
-                                <p
-                                  id={overviewSummaryId}
-                                  ref={summaryRef}
-                                  className={`text-[15.5px] sm:text-[16.5px] leading-relaxed text-[var(--text)] break-words ${
-                                    !showFullDescription ? 'line-clamp-4' : ''
-                                  }`}
-                                >
-                                  {finalSummary}
-                                </p>
-                                {(isSummaryTruncated || showFullDescription) && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setShowFullDescription((prev) => !prev)}
-                                    aria-expanded={showFullDescription}
-                                    aria-controls={overviewSummaryId}
-                                    className="mt-1 min-h-[44px] px-1 -ml-1 text-[14px] font-medium text-theme-accent hover:text-[var(--text)] inline-flex items-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-[6px]"
-                                  >
-                                    <span>
-                                      {showFullDescription
-                                        ? lang === 'en'
-                                          ? 'Show less'
-                                          : 'Pokaż mniej'
-                                        : lang === 'en'
-                                          ? 'Show more'
-                                          : 'Pokaż więcej'}
-                                    </span>
-                                  </button>
-                                )}
-                              </div>
-                            )}
-
-                            {readmeOverview.constraints.length > 0 && (
-                              <div className="text-[14px] leading-relaxed text-[var(--text-dim)] space-y-1">
-                                {readmeOverview.constraints.length === 1 ? (
-                                  <p className="break-words">
-                                    <span className="font-medium text-[var(--text)]">
-                                      {lang === 'en' ? 'Requirements & limits: ' : 'Wymagania i ograniczenia: '}
-                                    </span>
-                                    <span>{readmeOverview.constraints[0]}</span>
-                                  </p>
-                                ) : (
-                                  <>
-                                    <p className="font-medium text-[var(--text)]">
-                                      {lang === 'en' ? 'Requirements & limits' : 'Wymagania i ograniczenia'}
-                                    </p>
-                                    <ul className="space-y-1 pl-4 list-disc">
-                                      {readmeOverview.constraints.map((item, idx) => (
-                                        <li key={idx} className="break-words">
-                                          {item}
-                                        </li>
-                                      ))}
-                                    </ul>
-                                  </>
-                                )}
-                              </div>
+                        {finalSummary && (
+                          <section>
+                            <p
+                              id={overviewSummaryId}
+                              ref={summaryRef}
+                              className={`text-[15.5px] sm:text-[16.5px] leading-relaxed text-[var(--text)] break-words ${
+                                !showFullDescription ? 'line-clamp-4' : ''
+                              }`}
+                            >
+                              {renderTextWithPlaceholders(finalSummary)}
+                            </p>
+                            {(isSummaryTruncated || showFullDescription) && (
+                              <button
+                                type="button"
+                                onClick={() => setShowFullDescription((prev) => !prev)}
+                                aria-expanded={showFullDescription}
+                                aria-controls={overviewSummaryId}
+                                className="mt-0.5 min-h-[44px] px-1 -ml-1 text-[14px] font-medium text-theme-accent hover:text-[var(--text)] inline-flex items-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-[6px]"
+                              >
+                                <span>
+                                  {showFullDescription
+                                    ? lang === 'en'
+                                      ? 'Show less'
+                                      : 'Pokaż mniej'
+                                    : lang === 'en'
+                                      ? 'Show more'
+                                      : 'Pokaż więcej'}
+                                </span>
+                              </button>
                             )}
                           </section>
                         )}
 
-                        {/* Quiet Secondary Navigation Actions (Primary CTA stays solely in Footer) */}
-                        <div className="grid grid-cols-2 gap-3">
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab('code')}
-                            className="h-[44px] min-h-[44px] px-4 rounded-[8px] border border-theme-border bg-theme-bg2/60 hover:bg-theme-bg2 hover:border-theme-border-strong text-[var(--text)] text-[14px] font-medium inline-flex items-center justify-center transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+                        {readmeOverview.constraints.length > 0 && (
+                          <section
+                            aria-label={lang === 'en' ? 'Requirements & limits' : 'Wymagania i ograniczenia'}
+                            className="pt-3.5 border-t border-theme-border/70 space-y-1.5"
                           >
-                            <span>README</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab('ai')}
-                            className="h-[44px] min-h-[44px] px-4 rounded-[8px] border border-theme-border bg-theme-bg2/60 hover:bg-theme-bg2 hover:border-theme-border-strong text-[var(--text)] text-[14px] font-medium inline-flex items-center justify-center transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
-                          >
-                            <span>{lang === 'en' ? 'Ask AI' : 'Zapytaj AI'}</span>
-                          </button>
-                        </div>
+                            <h3 className="text-[13.5px] font-semibold text-[var(--text)]">
+                              {lang === 'en' ? 'Requirements & limits' : 'Wymagania i ograniczenia'}
+                            </h3>
+                            <div
+                              id={overviewConstraintsId}
+                              ref={constraintsRef}
+                              className={`text-[14px] leading-relaxed text-[var(--text-dim)] space-y-1 ${
+                                !showAllConstraints ? 'line-clamp-3' : ''
+                              }`}
+                            >
+                              {readmeOverview.constraints.length === 1 ? (
+                                <p className="break-words">
+                                  {renderTextWithPlaceholders(readmeOverview.constraints[0])}
+                                </p>
+                              ) : (
+                                <ul className="space-y-1 pl-4 list-disc">
+                                  {readmeOverview.constraints.map((item, idx) => (
+                                    <li key={idx} className="break-words">
+                                      {renderTextWithPlaceholders(item)}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                            {(isConstraintsTruncated || showAllConstraints) && (
+                              <button
+                                type="button"
+                                onClick={() => setShowAllConstraints((prev) => !prev)}
+                                aria-expanded={showAllConstraints}
+                                aria-controls={overviewConstraintsId}
+                                className="min-h-[44px] px-1 -ml-1 text-[13.5px] font-medium text-theme-accent hover:text-[var(--text)] inline-flex items-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent rounded-[6px]"
+                              >
+                                <span>
+                                  {showAllConstraints
+                                    ? lang === 'en'
+                                      ? 'Show less'
+                                      : 'Pokaż mniej'
+                                    : lang === 'en'
+                                      ? 'Show more'
+                                      : 'Pokaż więcej'}
+                                </span>
+                              </button>
+                            )}
+                          </section>
+                        )}
 
-                        {/* Plain Unboxed Metadata List (no ornamental heading) */}
+                        {/* Plain Unboxed Metadata List (only fields NOT already in the header) */}
                         {metadataRows.length > 0 && (
                           <section
-                            aria-label={lang === 'en' ? 'Repository metadata' : 'Metadane repozytorium'}
+                            aria-label={lang === 'en' ? 'Repository details' : 'Szczegóły repozytorium'}
                             className="pt-4 border-t border-theme-border"
                           >
                             <dl className="grid grid-cols-[minmax(88px,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 items-baseline">
@@ -3810,10 +3832,10 @@ Instructions:
                       >
                         {lang === 'en'
                           ? `Overview details are derived deterministically from GitHub metadata and README documentation.${
-                              repo.pushedAt ? ` Last repository push: ${formatExactLocalDate(repo.pushedAt, lang)}.` : ''
+                              repo.pushedAt ? ` Last repository push: ${formatDisplayDate(repo.pushedAt, lang)}.` : ''
                             }`
                           : `Szczegóły przeglądu są generowane deterministycznie z metadanych GitHub i dokumentacji README.${
-                              repo.pushedAt ? ` Ostatnia zmiana w repozytorium: ${formatExactLocalDate(repo.pushedAt, lang)}.` : ''
+                              repo.pushedAt ? ` Ostatnia zmiana w repozytorium: ${formatDisplayDate(repo.pushedAt, lang)}.` : ''
                             }`}
                       </p>
                     )}

@@ -2,7 +2,7 @@
 
 [![Build & Deploy](https://github.com/tomekdot/tomekdot.github.io/actions/workflows/deploy.yml/badge.svg)](https://github.com/tomekdot/tomekdot.github.io/actions/workflows/deploy.yml)
 ![React 19](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=white)
-![TypeScript 6](https://img.shields.io/badge/TypeScript-6-3178c6?logo=typescript&logoColor=white)
+![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178c6?logo=typescript&logoColor=white)
 ![Vite 8](https://img.shields.io/badge/Vite-8-646cff?logo=vite&logoColor=white)
 ![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06b6d4?logo=tailwindcss&logoColor=white)
 
@@ -59,8 +59,9 @@ Klucze chmurowe lub lokalne endpointy konfiguruje się w **Ustawieniach AI**:
 
 ## Stack technologiczny
 
-- **Framework:** React 19 + TypeScript 6 (`^6.0.3`)
-- **Bundler:** Vite 8 (`^8.4.2`, `@vitejs/plugin-react@^5.2.0`)
+- **Framework:** React 19 + TypeScript 7 (`^7.0.2`)
+- **Bundler:** Vite 8 (`^8.4.4`, `@vitejs/plugin-react@^6.3.1`)
+- **Środowisko:** Node.js `>=20.19.0 <23`
 - **Stylowanie:** Tailwind CSS v4 (`@tailwindcss/vite`)
 - **Ruch i Markdown:** `motion`, `lucide-react`, `react-markdown`, `remark-gfm`, `rehype-raw`
 - **Testy:** Wbudowany runner testów Node.js przez `tsx --test` (`src/lib/__tests__/`)

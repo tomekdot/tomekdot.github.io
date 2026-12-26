@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { ChevronDown, Check, X } from 'lucide-react';
 import { BlogPost } from '../types';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { formatDisplayDate } from '../lib/repoUtils';
 
 interface ArticlePickerProps {
   posts: BlogPost[];
@@ -298,7 +299,7 @@ export default function ArticlePicker({
                             #{p.id}
                           </span>
                           <span className="text-[var(--text-dim)]">·</span>
-                          <span className="text-[var(--text-dim)]">{p.date}</span>
+                          <span className="text-[var(--text-dim)]">{formatDisplayDate(p.date, lang)}</span>
                         </div>
                         <div
                           className={`font-sans text-[13px] sm:text-[14px] leading-snug line-clamp-2 ${

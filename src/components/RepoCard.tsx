@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { FolderGit2, Star, GitFork, Calendar, Lock } from 'lucide-react';
-import { Repository } from '../types';
+import { CategoryKey, Repository } from '../types';
 import { CATEGORIES, getLanguageColor } from '../data';
 import { formatStarsCount } from '../lib/pluralize';
 
@@ -14,13 +14,26 @@ interface RepoCardProps {
   onSelect: (repo: Repository) => void;
   lang: 'en' | 'pl';
   compact?: boolean;
+  contextCategoryKey?: CategoryKey;
   key?: string;
 }
 
-const RepoCard = React.memo(function RepoCard({ repo, onSelect, lang, compact }: RepoCardProps) {
+const RepoCard = React.memo(function RepoCard({ repo, onSelect, lang, compact, contextCategoryKey }: RepoCardProps) {
   const primaryCatKey = (Array.isArray(repo.cat) && repo.cat[0]) || 'other';
   const catSpec = CATEGORIES[primaryCatKey] || CATEGORIES.other;
   const catLabel = lang === 'en' ? (catSpec.shortLabelEn || catSpec.labelEn) : (catSpec.shortLabelPl || catSpec.labelPl);
+  const extraCatKeys = Array.isArray(repo.cat) && repo.cat.length > 1
+    ? repo.cat.filter((k) => k && (contextCategoryKey ? k !== contextCategoryKey : k !== primaryCatKey))
+    : [];
+  const extraCatLabels = extraCatKeys
+    .map((k) => {
+      const spec = CATEGORIES[k];
+      return spec ? (lang === 'en' ? (spec.shortLabelEn || spec.labelEn) : (spec.shortLabelPl || spec.labelPl)) : '';
+    })
+    .filter(Boolean);
+  const alsoInNote = extraCatLabels.length > 0
+    ? (lang === 'en' ? `also in ${extraCatLabels.join(', ')}` : `też w ${extraCatLabels.join(', ')}`)
+    : '';
   const displayLang = repo.lang && repo.lang.trim() !== '' ? repo.lang : 'Shell/Other';
   const langColor = getLanguageColor(repo.lang || displayLang);
   const forkBorderClass = repo.isFork ? 'border-l-[3px] border-l-[#93c5fd]' : '';
@@ -77,9 +90,14 @@ const RepoCard = React.memo(function RepoCard({ repo, onSelect, lang, compact }:
 
           {/* Metadata row: language + year + stars (>0) + non-truncated category + CTA */}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0 w-full font-mono text-xs text-[var(--text-dim)] pt-2.5 border-t border-theme-border mt-auto">
-            <span className="repo-card__category inline-flex items-center px-2 py-0.5 text-xs font-mono uppercase bg-theme-bg2 border border-theme-border text-[var(--text-dim)] group-hover:border-theme-accent/60 group-hover:text-theme-accent transition-colors font-medium tracking-wider rounded-[6px]">
+            <span className="repo-card__category inline-flex items-center px-2 py-0.5 text-xs font-mono bg-theme-bg2 border border-theme-border text-[var(--text-dim)] group-hover:border-theme-accent/60 group-hover:text-theme-accent transition-colors font-medium rounded-[6px]">
               {catLabel}
             </span>
+            {alsoInNote && (
+              <span className="text-[11px] font-sans text-[var(--text-dim)] whitespace-nowrap">
+                {alsoInNote}
+              </span>
+            )}
             {repo.createdYear && (
               <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-xs font-mono uppercase tracking-wider text-[var(--text-dim)] font-medium tabular-nums" title={lang === 'en' ? 'Created year' : 'Rok utworzenia'}>
                 <Calendar size={11} className="text-[var(--text-dim)] shrink-0" />
@@ -183,9 +201,16 @@ const RepoCard = React.memo(function RepoCard({ repo, onSelect, lang, compact }:
 
           {/* Row 2: Non-truncated category badge + Details CTA */}
           <div className="repo-card__bottom">
-            <span className="repo-card__category inline-flex items-center px-2 py-0.5 text-xs font-mono uppercase tracking-wider bg-theme-bg2 border border-theme-border text-[var(--text-dim)] group-hover:border-theme-accent/60 group-hover:text-theme-accent transition-colors font-medium rounded-[6px]">
-              {catLabel}
-            </span>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+              <span className="repo-card__category inline-flex items-center px-2 py-0.5 text-xs font-mono bg-theme-bg2 border border-theme-border text-[var(--text-dim)] group-hover:border-theme-accent/60 group-hover:text-theme-accent transition-colors font-medium rounded-[6px]">
+                {catLabel}
+              </span>
+              {alsoInNote && (
+                <span className="text-[11.5px] font-sans text-[var(--text-dim)] whitespace-nowrap">
+                  {alsoInNote}
+                </span>
+              )}
+            </div>
             <span
               id={`view_details_${repo.name}`}
               className="repo-card__cta text-theme-accent group-hover:text-[#7dd3fc] transition-colors flex items-center gap-1 text-xs font-mono font-bold uppercase tracking-widest"
