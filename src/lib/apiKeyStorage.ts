@@ -134,23 +134,25 @@ const MODEL_LOCALIZED_META: Record<
 
 function toAIModelOption(m: ModelInfo): AIModelOption {
   const meta = MODEL_LOCALIZED_META[m.id];
-  const priceIn = `$${m.inPer1M.toFixed(2)}`;
-  const priceOut = `$${m.outPer1M.toFixed(2)}`;
+  const hasKnownPrice = m.inPer1M > 0 || m.outPer1M > 0;
+  const priceIn = hasKnownPrice ? `$${m.inPer1M.toFixed(2)}` : undefined;
+  const priceOut = hasKnownPrice ? `$${m.outPer1M.toFixed(2)}` : undefined;
   const shortName = m.name.replace(/^(Gemini|Claude)\s+/i, '');
-  const tierPl = m.default ? 'Domyślny' : m.freeTier ? 'Free tier' : 'Paid';
-  const tierEn = m.default ? 'Default' : m.freeTier ? 'Free tier' : 'Paid';
+  const tierPl = m.default ? 'Domyślny' : m.freeTier ? 'Free tier' : hasKnownPrice ? 'Paid' : 'Nowy';
+  const tierEn = m.default ? 'Default' : m.freeTier ? 'Free tier' : hasKnownPrice ? 'Paid' : 'New';
+  const priceSuffix = hasKnownPrice ? ` • ${priceIn}/${priceOut}` : ' • Auto-sync';
   return {
     id: m.id,
     nameEn: m.name,
     namePl: m.name,
     noteEn: meta?.noteEn ?? m.note,
-    notePl: meta?.notePl ?? m.note,
+    notePl: meta?.notePl ?? (hasKnownPrice ? m.note : 'Wykryty automatycznie (sprawdź cennik)'),
     priceIn,
     priceOut,
-    labelPl: `${shortName} (${tierPl} • ${priceIn}/${priceOut})`,
-    labelEn: `${shortName} (${tierEn} • ${priceIn}/${priceOut})`,
-    badge: meta?.badge ?? (m.default ? 'Default' : m.freeTier ? 'Free' : 'Paid'),
-    badges: meta?.badges ?? (m.default ? ['Default'] : m.freeTier ? ['Free'] : ['Paid']),
+    labelPl: `${shortName} (${tierPl}${priceSuffix})`,
+    labelEn: `${shortName} (${tierEn}${priceSuffix})`,
+    badge: meta?.badge ?? (m.default ? 'Default' : m.freeTier ? 'Free' : hasKnownPrice ? 'Paid' : 'New'),
+    badges: meta?.badges ?? (m.default ? ['Default'] : m.freeTier ? ['Free'] : hasKnownPrice ? ['Paid'] : ['New']),
   };
 }
 
@@ -348,20 +350,48 @@ export const PROVIDERS_CONFIG: Record<AIProviderId, AIProviderInfo> = {
   },
 };
 
+export interface OpenAICompatPreset {
+  id: string;
+  label: string;
+  url: string;
+  defModel: string;
+  docUrl: string;
+  keyHint?: string;
+}
+
+export const CUSTOM_OPENAI_PRESETS: OpenAICompatPreset[] = [
+  { id: 'ollama', label: 'Ollama', url: 'http://localhost:11434/v1', defModel: 'llama3.2', docUrl: 'https://ollama.com/' },
+  { id: 'lmstudio', label: 'LM Studio', url: 'http://localhost:1234/v1', defModel: 'local-model', docUrl: 'https://lmstudio.ai/' },
+  { id: 'deepseek', label: 'DeepSeek', url: 'https://api.deepseek.com/v1', defModel: 'deepseek-chat', docUrl: 'https://platform.deepseek.com/api_keys', keyHint: 'sk-...' },
+  { id: 'openrouter', label: 'OpenRouter', url: 'https://openrouter.ai/api/v1', defModel: 'deepseek/deepseek-chat', docUrl: 'https://openrouter.ai/keys', keyHint: 'sk-or-...' },
+  { id: 'groq', label: 'Groq', url: 'https://api.groq.com/openai/v1', defModel: 'llama-3.3-70b-versatile', docUrl: 'https://console.groq.com/keys', keyHint: 'gsk_...' },
+  { id: 'openai', label: 'OpenAI', url: 'https://api.openai.com/v1', defModel: 'gpt-4o-mini', docUrl: 'https://platform.openai.com/api-keys', keyHint: 'sk-...' },
+  { id: 'xai', label: 'xAI (Grok)', url: 'https://api.x.ai/v1', defModel: 'grok-3-mini', docUrl: 'https://console.x.ai/', keyHint: 'xai-...' },
+  { id: 'mistral', label: 'Mistral', url: 'https://api.mistral.ai/v1', defModel: 'mistral-small-latest', docUrl: 'https://console.mistral.ai/api-keys/' },
+  { id: 'custom', label: 'Custom', url: 'http://localhost:8080/v1', defModel: 'local-model', docUrl: 'https://github.com/tomekdot' },
+];
+
 /**
- * Helper to dynamically fetch active model IDs from a local OpenAI-compatible endpoint (e.g. GET /v1/models or GET /models).
+ * Helper to dynamically fetch active model IDs from any OpenAI-compatible endpoint
+ * (GET /v1/models or GET /models), optionally passing a Bearer API key header.
  */
-export async function fetchLocalModels(baseUrl: string): Promise<string[]> {
+export async function fetchLocalModels(baseUrl: string, apiKey?: string): Promise<string[]> {
   try {
     const cleanUrl = baseUrl.trim().replace(/\/+$/, '');
     if (!cleanUrl) return [];
-    const endpoint = cleanUrl.endsWith('/models') 
-      ? cleanUrl 
-      : cleanUrl.endsWith('/v1') 
-        ? `${cleanUrl}/models` 
+    const endpoint = cleanUrl.endsWith('/models')
+      ? cleanUrl
+      : cleanUrl.endsWith('/v1')
+        ? `${cleanUrl}/models`
         : `${cleanUrl}/v1/models`;
 
-    const res = await fetch(endpoint, { method: 'GET' });
+    const headers: Record<string, string> = {};
+    const cleanKey = (apiKey || '').trim();
+    if (cleanKey && cleanKey !== 'local') {
+      headers['Authorization'] = `Bearer ${cleanKey}`;
+    }
+
+    const res = await fetch(endpoint, { method: 'GET', headers });
     if (!res.ok) return [];
     const json = await res.json();
     if (Array.isArray(json.data)) {

@@ -2180,14 +2180,47 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
     }
   }
 
-  // 2. Direct client-side OpenAI / OpenRouter / Groq API call (when no backend or non-Gemini/non-Claude key)
+  // 2. Direct client-side OpenAI-compatible API call (DeepSeek, OpenRouter, Groq, OpenAI, xAI, Mistral, or custom URL)
   if (customApiKey && !isGeminiApiKey(customApiKey, customProvider) && !isClaude && customApiKey !== 'local') {
     let endpoint = 'https://api.openai.com/v1/chat/completions';
     let defaultModel = 'gpt-4o-mini';
     let provLabel = 'OpenAI';
     const extraHeaders: Record<string, string> = {};
+    const cleanBase = (customBaseUrl || '').trim().replace(/\/+$/, '');
 
-    if (customApiKey.startsWith('sk-or-')) {
+    if (cleanBase && /^https?:\/\//i.test(cleanBase)) {
+      endpoint = cleanBase.endsWith('/chat/completions')
+        ? cleanBase
+        : cleanBase.endsWith('/v1')
+          ? `${cleanBase}/chat/completions`
+          : `${cleanBase}/v1/chat/completions`;
+      const lowerBase = cleanBase.toLowerCase();
+      if (lowerBase.includes('deepseek')) {
+        defaultModel = 'deepseek-chat';
+        provLabel = 'DeepSeek';
+      } else if (lowerBase.includes('openrouter')) {
+        defaultModel = 'deepseek/deepseek-chat';
+        provLabel = 'OpenRouter';
+        extraHeaders['HTTP-Referer'] = 'https://tomekdot.github.io';
+        extraHeaders['X-Title'] = 'tomekdot Portfolio AI';
+      } else if (lowerBase.includes('groq.com')) {
+        defaultModel = 'llama-3.3-70b-versatile';
+        provLabel = 'Groq';
+      } else if (lowerBase.includes('api.x.ai')) {
+        defaultModel = 'grok-3-mini';
+        provLabel = 'xAI (Grok)';
+      } else if (lowerBase.includes('mistral.ai')) {
+        defaultModel = 'mistral-small-latest';
+        provLabel = 'Mistral';
+      } else {
+        try {
+          provLabel = new URL(cleanBase).hostname;
+        } catch {
+          provLabel = 'Custom API';
+        }
+        defaultModel = 'local-model';
+      }
+    } else if (customApiKey.startsWith('sk-or-')) {
       endpoint = 'https://openrouter.ai/api/v1/chat/completions';
       defaultModel = 'meta-llama/llama-3.3-70b-instruct';
       provLabel = 'OpenRouter';
@@ -2197,6 +2230,10 @@ export async function handleClientSideAiFallback(options: ClientAiQueryOptions):
       endpoint = 'https://api.groq.com/openai/v1/chat/completions';
       defaultModel = 'llama-3.3-70b-versatile';
       provLabel = 'Groq';
+    } else if (customApiKey.startsWith('xai-')) {
+      endpoint = 'https://api.x.ai/v1/chat/completions';
+      defaultModel = 'grok-3-mini';
+      provLabel = 'xAI (Grok)';
     }
 
     try {

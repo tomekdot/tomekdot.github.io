@@ -78,6 +78,7 @@ import { formatGitHubStars } from '../lib/pluralize';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useAiSettings } from '../hooks/useAiSettings';
 import { useVisualViewportSheet } from '../hooks/useVisualViewportSheet';
+import { useDocumentScrollModal, resetModalScrollTop } from '../hooks/useDocumentScrollModal';
 
 const LANG_ACRONYMS: Record<string, string> = {
   'JavaScript': 'JS',
@@ -1450,11 +1451,13 @@ export default function RepoModal({
     escapeDisabled: isChatSettingsOpen || isReadmeMoreOpen || isSavedChatsDrawerOpen,
   });
 
+  const isDocScroll = useDocumentScrollModal(isOpen && !isMinimized && activeTab !== 'ai');
+
   const handleViewportResize = React.useCallback(() => {
     setViewportTick(t => t + 1);
   }, []);
 
-  useVisualViewportSheet(isOpen && !isMinimized, modalWindowRef, handleViewportResize);
+  useVisualViewportSheet(isOpen && !isMinimized && !isDocScroll, modalWindowRef, handleViewportResize);
 
   // Dynamic README
   const [readmeContent, setReadmeContent] = useState<string | null>(null);
@@ -1501,14 +1504,16 @@ export default function RepoModal({
   }, []);
 
   const syncScrollControls = React.useCallback(() => {
-    const el = modalBodyRef.current;
-    if (!el || activeTab !== 'code') {
+    if (activeTab !== 'code') {
       setShowBackToTop((prev) => (prev ? false : prev));
       return;
     }
-    const nextBackToTop = el.scrollTop >= 400;
+    const scrollTop = isDocScroll
+      ? (window.scrollY || document.documentElement.scrollTop || 0)
+      : (modalBodyRef.current?.scrollTop || 0);
+    const nextBackToTop = scrollTop >= 400;
     setShowBackToTop((prev) => (prev === nextBackToTop ? prev : nextBackToTop));
-  }, [activeTab]);
+  }, [activeTab, isDocScroll]);
 
   const scheduleSyncScrollControls = React.useCallback(() => {
     if (scrollBackTopRafRef.current !== null) return;
@@ -1526,6 +1531,9 @@ export default function RepoModal({
     }
     const rafId = window.requestAnimationFrame(syncScrollControls);
     window.addEventListener('resize', scheduleSyncScrollControls);
+    if (isDocScroll) {
+      window.addEventListener('scroll', scheduleSyncScrollControls, { passive: true });
+    }
     return () => {
       window.cancelAnimationFrame(rafId);
       if (scrollBackTopRafRef.current !== null) {
@@ -1533,8 +1541,11 @@ export default function RepoModal({
         scrollBackTopRafRef.current = null;
       }
       window.removeEventListener('resize', scheduleSyncScrollControls);
+      if (isDocScroll) {
+        window.removeEventListener('scroll', scheduleSyncScrollControls);
+      }
     };
-  }, [isOpen, isMinimized, activeTab, repo?.name, isLoadingReadme, readmeContent, syncScrollControls, scheduleSyncScrollControls]);
+  }, [isOpen, isMinimized, activeTab, isDocScroll, repo?.name, isLoadingReadme, readmeContent, syncScrollControls, scheduleSyncScrollControls]);
 
   // Stop Chat AI Generation
   const handleStopChatAi = () => {
@@ -1605,12 +1616,19 @@ export default function RepoModal({
     programmaticScrollLockRef.current = smooth && !reducedMotion
       ? { targetId: '__intro__', until: performance.now() + 650 }
       : null;
-    container.scrollTo({
-      top: 0,
-      behavior: smooth && !reducedMotion ? 'smooth' : 'auto',
-    });
+    if (isDocScroll) {
+      window.scrollTo({
+        top: 0,
+        behavior: smooth && !reducedMotion ? 'smooth' : 'auto',
+      });
+    } else {
+      container.scrollTo({
+        top: 0,
+        behavior: smooth && !reducedMotion ? 'smooth' : 'auto',
+      });
+    }
     setActiveHeadingId('__intro__');
-  }, []);
+  }, [isDocScroll]);
 
   const scrollToHeading = React.useCallback((id: string) => {
     if (!id || id === '__intro__') {
@@ -1621,22 +1639,35 @@ export default function RepoModal({
     const target = document.getElementById(id);
     if (!container || !target) return;
     const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const stickyOffset = 16;
-    const delta = target.getBoundingClientRect().top - container.getBoundingClientRect().top;
-    const targetTop = Math.max(0, container.scrollTop + delta - stickyOffset);
-    programmaticScrollLockRef.current = !reducedMotion
-      ? { targetId: id, until: performance.now() + 650 }
-      : null;
-    container.scrollTo({
-      top: targetTop,
-      behavior: reducedMotion ? 'auto' : 'smooth',
-    });
+    if (isDocScroll) {
+      const headerEl = modalWindowRef.current?.querySelector('.modal__header') as HTMLElement | null;
+      const stickyOffset = (headerEl?.offsetHeight || 48) + 12;
+      const targetTop = Math.max(0, window.scrollY + target.getBoundingClientRect().top - stickyOffset);
+      programmaticScrollLockRef.current = !reducedMotion
+        ? { targetId: id, until: performance.now() + 650 }
+        : null;
+      window.scrollTo({
+        top: targetTop,
+        behavior: reducedMotion ? 'auto' : 'smooth',
+      });
+    } else {
+      const stickyOffset = 16;
+      const delta = target.getBoundingClientRect().top - container.getBoundingClientRect().top;
+      const targetTop = Math.max(0, container.scrollTop + delta - stickyOffset);
+      programmaticScrollLockRef.current = !reducedMotion
+        ? { targetId: id, until: performance.now() + 650 }
+        : null;
+      container.scrollTo({
+        top: targetTop,
+        behavior: reducedMotion ? 'auto' : 'smooth',
+      });
+    }
     if (!target.hasAttribute('tabindex')) {
       target.setAttribute('tabindex', '-1');
     }
     target.focus({ preventScroll: true });
     setActiveHeadingId(id);
-  }, [scrollToReadmeTop]);
+  }, [isDocScroll, scrollToReadmeTop]);
 
   const readmeRenderContextValue = React.useMemo(
     () => ({ repo, lang, scrollToHeading }),
@@ -1684,14 +1715,24 @@ export default function RepoModal({
     const container = modalBodyRef.current;
     if (!container || activeTab !== 'code' || resolvedReadmeHeadings.length === 0) return;
 
+    const currentScrollTop = isDocScroll
+      ? (window.scrollY || document.documentElement.scrollTop || 0)
+      : container.scrollTop;
+    const headerEl = isDocScroll
+      ? (modalWindowRef.current?.querySelector('.modal__header') as HTMLElement | null)
+      : null;
+    const baseTop = isDocScroll ? (headerEl?.offsetHeight || 48) : container.getBoundingClientRect().top;
+    const viewportHeight = isDocScroll ? window.innerHeight : container.clientHeight;
+    const scrollHeight = isDocScroll ? document.documentElement.scrollHeight : container.scrollHeight;
+
     const lock = programmaticScrollLockRef.current;
     if (lock && performance.now() < lock.until) {
       if (lock.targetId === '__intro__') {
-        if (container.scrollTop > 12) return;
+        if (currentScrollTop > 12) return;
       } else {
         const targetEl = document.getElementById(lock.targetId);
         if (targetEl) {
-          const delta = targetEl.getBoundingClientRect().top - container.getBoundingClientRect().top;
+          const delta = targetEl.getBoundingClientRect().top - baseTop;
           if (Math.abs(delta - 16) > 14) return;
         }
       }
@@ -1700,12 +1741,11 @@ export default function RepoModal({
       programmaticScrollLockRef.current = null;
     }
 
-    const containerRect = container.getBoundingClientRect();
-    const anchorOffset = Math.min(84, Math.max(48, Math.round(container.clientHeight * 0.14)));
+    const anchorOffset = Math.min(84, Math.max(48, Math.round(viewportHeight * 0.14)));
 
     const firstEl = document.getElementById(resolvedReadmeHeadings[0].id);
-    if (container.scrollTop <= 16 && firstEl) {
-      const firstTop = firstEl.getBoundingClientRect().top - containerRect.top;
+    if (currentScrollTop <= 16 && firstEl) {
+      const firstTop = firstEl.getBoundingClientRect().top - baseTop;
       if (firstTop > anchorOffset) {
         setActiveHeadingId((prev) => (prev === '__intro__' ? prev : '__intro__'));
         return;
@@ -1716,7 +1756,7 @@ export default function RepoModal({
     for (let i = 0; i < resolvedReadmeHeadings.length; i++) {
       const el = document.getElementById(resolvedReadmeHeadings[i].id);
       if (!el) continue;
-      const topRel = el.getBoundingClientRect().top - containerRect.top;
+      const topRel = el.getBoundingClientRect().top - baseTop;
       if (topRel <= anchorOffset) {
         matchedId = resolvedReadmeHeadings[i].id;
       } else {
@@ -1724,17 +1764,17 @@ export default function RepoModal({
       }
     }
 
-    const remaining = container.scrollHeight - container.scrollTop - container.clientHeight;
-    if (remaining <= 4 && container.scrollTop > 0) {
+    const remaining = scrollHeight - currentScrollTop - viewportHeight;
+    if (remaining <= 4 && currentScrollTop > 0) {
       const lastId = resolvedReadmeHeadings[resolvedReadmeHeadings.length - 1].id;
       const lastEl = document.getElementById(lastId);
-      if (lastEl && lastEl.getBoundingClientRect().top - containerRect.top < container.clientHeight - 24) {
+      if (lastEl && lastEl.getBoundingClientRect().top - baseTop < viewportHeight - 24) {
         matchedId = lastId;
       }
     }
 
     setActiveHeadingId((prev) => (prev === matchedId ? prev : matchedId));
-  }, [activeTab, resolvedReadmeHeadings]);
+  }, [activeTab, isDocScroll, resolvedReadmeHeadings]);
 
   const scheduleSyncActiveHeading = React.useCallback(() => {
     if (scrollSpyRafRef.current !== null) return;
@@ -1761,6 +1801,9 @@ export default function RepoModal({
     container.addEventListener('wheel', cancelLockOnUserScroll, { passive: true });
     container.addEventListener('touchstart', cancelLockOnUserScroll, { passive: true });
     window.addEventListener('resize', scheduleSyncActiveHeading);
+    if (isDocScroll) {
+      window.addEventListener('scroll', scheduleSyncActiveHeading, { passive: true });
+    }
     return () => {
       window.cancelAnimationFrame(rafId);
       if (scrollSpyRafRef.current !== null) {
@@ -1771,8 +1814,11 @@ export default function RepoModal({
       container.removeEventListener('wheel', cancelLockOnUserScroll);
       container.removeEventListener('touchstart', cancelLockOnUserScroll);
       window.removeEventListener('resize', scheduleSyncActiveHeading);
+      if (isDocScroll) {
+        window.removeEventListener('scroll', scheduleSyncActiveHeading);
+      }
     };
-  }, [isOpen, isMinimized, activeTab, resolvedReadmeHeadings, syncActiveHeading, scheduleSyncActiveHeading]);
+  }, [isOpen, isMinimized, activeTab, isDocScroll, resolvedReadmeHeadings, syncActiveHeading, scheduleSyncActiveHeading]);
 
   // Keep active desktop TOC link visible inside TOC nav container ONLY (never scrolls modalBodyRef)
   useEffect(() => {
@@ -1923,10 +1969,12 @@ export default function RepoModal({
     setIsHeaderCollapsed(false);
     setIsReadmeMoreOpen(false);
     setShowSourceInfoTooltip(false);
-    if (modalBodyRef.current) {
+    if (isOpen && !isMinimized) {
+      resetModalScrollTop(modalBodyRef.current, isDocScroll);
+    } else if (modalBodyRef.current) {
       modalBodyRef.current.scrollTop = 0;
     }
-  }, [activeTab]);
+  }, [activeTab, isOpen, isMinimized, isDocScroll]);
 
   // Generate Archival Summary directly inside AI Terminal
   const handleGenerateArchivalSummaryInChat = async () => {
@@ -2916,6 +2964,7 @@ Instructions:
           exit={{ opacity: prefersReducedMotion ? 1 : 0 }}
           transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16 }}
           className="modal-overlay z-50 pointer-events-auto"
+          data-doc-scroll={isDocScroll ? 'true' : undefined}
         >
           {/* Backdrop overlay */}
           <div
@@ -3452,7 +3501,7 @@ Instructions:
                 </span>
               </div>
             )}
-            <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+            <div className="modal-scroll-wrap relative flex-1 min-h-0 flex flex-col overflow-hidden">
             <div 
               ref={modalBodyRef}
               tabIndex={0}

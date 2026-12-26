@@ -44,6 +44,7 @@ import { CATEGORIES, getLanguageColor } from '../data';
 import { formatStarsCount, formatForksCount, pluralizePolish } from '../lib/pluralize';
 import { formatDisplayDate, safeTimeMs, safeRepoYear } from '../lib/repoUtils';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { useDocumentScrollModal, resetModalScrollTop } from '../hooks/useDocumentScrollModal';
 
 interface DeveloperStatsModalProps {
   isOpen: boolean;
@@ -70,19 +71,30 @@ export default function DeveloperStatsModal({
   const modalWindowRef = useRef<HTMLDivElement>(null);
   const [showBottomFade, setShowBottomFade] = useState(false);
 
+  const isDocScroll = useDocumentScrollModal(isOpen);
+
   useFocusTrap(isOpen, modalWindowRef, onClose);
 
   const syncBottomFade = React.useCallback(() => {
+    if (isDocScroll) {
+      const docEl = document.documentElement;
+      const scrollTop = window.scrollY || docEl.scrollTop || 0;
+      const remaining = docEl.scrollHeight - scrollTop - window.innerHeight;
+      setShowBottomFade(remaining > 10);
+      return;
+    }
     const el = modalBodyRef.current;
     if (!el) return;
     const remaining = el.scrollHeight - el.scrollTop - el.clientHeight;
     setShowBottomFade(remaining > 10);
-  }, []);
+  }, [isDocScroll]);
 
   // Reset scroll and evaluate bottom fade on tab/filter change, resize, or modal open
   useEffect(() => {
     const el = modalBodyRef.current;
-    if (el) {
+    if (isOpen) {
+      resetModalScrollTop(el, isDocScroll);
+    } else if (el) {
       el.scrollTop = 0;
     }
     if (!el || !isOpen) {
@@ -96,12 +108,18 @@ export default function DeveloperStatsModal({
       ro.observe(el);
     }
     window.addEventListener('resize', syncBottomFade);
+    if (isDocScroll) {
+      window.addEventListener('scroll', syncBottomFade, { passive: true });
+    }
     return () => {
       window.cancelAnimationFrame(rafId);
       ro?.disconnect();
       window.removeEventListener('resize', syncBottomFade);
+      if (isDocScroll) {
+        window.removeEventListener('scroll', syncBottomFade);
+      }
     };
-  }, [activeTab, filterCategory, pluginsLimit, activityLimit, isOpen, syncBottomFade]);
+  }, [activeTab, filterCategory, pluginsLimit, activityLimit, isOpen, isDocScroll, syncBottomFade]);
 
   useEffect(() => {
     setPluginsLimit(20);
@@ -217,6 +235,7 @@ export default function DeveloperStatsModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.12 }}
           className="modal-overlay z-50"
+          data-doc-scroll={isDocScroll ? 'true' : undefined}
         >
           {/* Backdrop */}
           <div
@@ -326,7 +345,7 @@ export default function DeveloperStatsModal({
           </div>
 
           {/* 4. Tab Body Content */}
-          <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-theme-bg1">
+          <div className="modal-scroll-wrap relative flex-1 min-h-0 flex flex-col overflow-hidden bg-theme-bg1">
             <div 
               ref={modalBodyRef}
               onScroll={syncBottomFade}
@@ -833,7 +852,7 @@ export default function DeveloperStatsModal({
             </div>
             <div
               aria-hidden="true"
-              className={`pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-theme-bg1 via-theme-bg1/80 to-transparent z-10 transition-opacity duration-200 ${
+              className={`modal__bottom-fade pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-theme-bg1 via-theme-bg1/80 to-transparent z-10 transition-opacity duration-200 ${
                 showBottomFade ? 'opacity-100' : 'opacity-0'
               }`}
             />

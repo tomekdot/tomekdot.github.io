@@ -34,6 +34,7 @@ import { formatDisplayDate } from '../lib/repoUtils';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useAiSettings } from '../hooks/useAiSettings';
 import { useVisualViewportSheet } from '../hooks/useVisualViewportSheet';
+import { useDocumentScrollModal, resetModalScrollTop } from '../hooks/useDocumentScrollModal';
 import {
   getMaxOutputTokens,
   isSessionQuotaExhausted,
@@ -117,18 +118,29 @@ export default function BlogStatsModal({
 
   useFocusTrap(isOpen, modalWindowRef, onClose, { escapeDisabled: isChatSettingsOpen || isSavedChatsDrawerOpen });
 
+  const isDocScroll = useDocumentScrollModal(isOpen && activeTab !== 'interactive_chat');
+
   const handleViewportResize = useCallback(() => {
     setViewportTick((t) => t + 1);
   }, []);
-  useVisualViewportSheet(isOpen, modalWindowRef, handleViewportResize);
+  useVisualViewportSheet(isOpen && !isDocScroll, modalWindowRef, handleViewportResize);
 
-  const updateReaderProgress = (el: HTMLElement | null) => {
+  const updateReaderProgress = useCallback((el: HTMLElement | null) => {
     const bar = readerProgressBarRef.current;
-    if (!el || !bar) return;
+    if (!bar) return;
+    if (isDocScroll) {
+      const docEl = document.documentElement;
+      const scrollTop = window.scrollY || docEl.scrollTop || 0;
+      const scrollable = Math.max(0, docEl.scrollHeight - window.innerHeight);
+      const ratio = scrollable > 0 ? Math.min(1, Math.max(0, scrollTop / scrollable)) : 0;
+      bar.style.transform = `scaleX(${ratio})`;
+      return;
+    }
+    if (!el) return;
     const scrollable = el.scrollHeight - el.clientHeight;
     const ratio = scrollable > 0 ? Math.min(1, Math.max(0, el.scrollTop / scrollable)) : 0;
     bar.style.transform = `scaleX(${ratio})`;
-  };
+  }, [isDocScroll]);
 
   const handleArticleSelectionCheck = () => {
     if (typeof window === 'undefined') return;
@@ -160,10 +172,12 @@ export default function BlogStatsModal({
 
   // Reset scroll on tab change or modal open
   useEffect(() => {
-    if (modalBodyRef.current) {
+    if (isOpen) {
+      resetModalScrollTop(modalBodyRef.current, isDocScroll);
+    } else if (modalBodyRef.current) {
       modalBodyRef.current.scrollTop = 0;
     }
-  }, [activeTab, isOpen]);
+  }, [activeTab, isOpen, isDocScroll]);
 
   // Stop AI Generation / Analysis
   const handleStopAi = () => {
@@ -196,15 +210,27 @@ export default function BlogStatsModal({
     }
   }, [isOpen]);
 
-  // Reset reader progress bar when switching post or version mode
+  // Reset reader progress bar when switching post or version mode and keep progress synced in doc-scroll mode
   useEffect(() => {
     if (readerProgressBarRef.current) {
       readerProgressBarRef.current.style.transform = 'scaleX(0)';
     }
-    if (articleScrollRef.current) {
+    if (isOpen) {
+      resetModalScrollTop(articleScrollRef.current, isDocScroll);
+    } else if (articleScrollRef.current) {
       articleScrollRef.current.scrollTop = 0;
     }
-  }, [selectedPostId, versionMode, activeTab, isOpen]);
+    if (!isOpen || !isDocScroll || activeTab !== 'synthesis') return;
+    const onScroll = () => updateReaderProgress(articleScrollRef.current);
+    const rafId = window.requestAnimationFrame(onScroll);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [selectedPostId, versionMode, activeTab, isOpen, isDocScroll, updateReaderProgress]);
 
   const postsList = useMemo(() => {
     return blogPosts && blogPosts.length > 0 ? blogPosts : FALLBACK_BLOG_POSTS;
@@ -771,6 +797,7 @@ Instructions:
           exit={{ opacity: 0 }}
           transition={{ duration: 0.14 }}
           className="modal-overlay z-50"
+          data-doc-scroll={isDocScroll ? 'true' : undefined}
         >
           {/* Backdrop */}
           <div
@@ -882,7 +909,7 @@ Instructions:
           {/* Body */}
           <div 
             ref={modalBodyRef}
-            className="relative flex-1 min-h-0 min-w-0 w-full bg-theme-bg1 flex flex-col overflow-hidden"
+            className="modal-scroll-wrap relative flex-1 min-h-0 min-w-0 w-full bg-theme-bg1 flex flex-col overflow-hidden"
           >
             {/* TAB 1: SYNTHESIS & VERSION COMPARISON (Two-column Journal Inspector) */}
             {activeTab === 'synthesis' && (() => {
@@ -1579,7 +1606,7 @@ Instructions:
               const hiddenTagCount = Math.max(0, sortedTagsWithCount.length - 8);
 
               return (
-              <div className="flex-1 min-h-0 flex flex-col font-mono min-w-0 overflow-hidden">
+              <div className="modal-doc-expand flex-1 min-h-0 flex flex-col font-mono min-w-0 overflow-hidden">
                 {/* Filter & Search Bar */}
                 <div className="shrink-0 p-3 sm:px-5 sm:py-3.5 border-b border-theme-border bg-theme-bg1 space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1674,11 +1701,11 @@ Instructions:
                 </div>
 
                 {/* Article List with Bottom Scroll Fade */}
-                <div className="relative flex-1 min-h-0 overflow-hidden">
+                <div className="modal-doc-expand relative flex-1 min-h-0 overflow-hidden">
                   <div
                     ref={indexListRef}
                     role="list"
-                    className="h-full overflow-y-auto modal-scroll-safe p-3 sm:px-5 sm:py-3.5 space-y-2.5 scrollbar-thin scrollbar-thumb-theme-border"
+                    className="modal-doc-expand h-full overflow-y-auto modal-scroll-safe p-3 sm:px-5 sm:py-3.5 space-y-2.5 scrollbar-thin scrollbar-thumb-theme-border"
                   >
                     {filteredPosts.length === 0 ? (
                       <div className="py-12 text-center space-y-2 text-xs font-mono text-[var(--text-dim)]">
