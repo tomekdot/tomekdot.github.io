@@ -1,0 +1,54 @@
+name: Sync AI Models (Gemini & Claude)
+
+on:
+  schedule:
+    # Runs every Monday at 06:00 UTC (same cadence as Dependabot)
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync-models:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 22 with npm cache
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci || npm install
+
+      - name: Sync Gemini & Claude model snapshot
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: npm run models:sync
+
+      - name: Verify types and tests after sync
+        run: npm run lint && npm test
+
+      - name: Open Pull Request if models changed
+        uses: peter-evans/create-pull-request@v7
+        with:
+          commit-message: "chore(models): sync Gemini & Claude model catalog"
+          branch: chore/sync-ai-models
+          delete-branch: true
+          title: "chore(models): sync Gemini & Claude model catalog"
+          labels: dependencies
+          body: |
+            Automated weekly sync of active **Google Gemini** and **Anthropic Claude** model IDs.
+
+            Updated files:
+            - `src/lib/models.snapshot.json`
+            - `README.md` and `README.pl.md` (`AI-MODELS-TABLE`)
+
+            Type-check (`npm run lint`) and unit tests (`npm test`) passed before opening this PR.
+            If a new model shows `Auto-synced model (check provider pricing)`, you can optionally add pricing/notes in `CURATED_MODEL_META` inside `src/lib/ai-models.ts`.

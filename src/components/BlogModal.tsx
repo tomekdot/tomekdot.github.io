@@ -16,6 +16,7 @@ import MarqueeText from './MarqueeText';
 import { MarkdownAlertBlockquote } from './MarkdownAlertBlockquote';
 import FlareHuntFlowGraph from './FlareHuntFlowGraph';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { useDocumentScrollModal, resetModalScrollTop } from '../hooks/useDocumentScrollModal';
 
 interface BlogModalProps {
   post: BlogPost | null;
@@ -51,11 +52,24 @@ export default function BlogModal({
   const modalBodyRef = useRef<HTMLDivElement>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
 
+  const isDocScroll = useDocumentScrollModal(isOpen && !isMinimized);
+
   useFocusTrap(isOpen && !isMinimized, modalWindowRef, onClose);
 
-  const updateScrollIndicators = () => {
-    const el = modalBodyRef.current;
+  const updateScrollIndicators = React.useCallback(() => {
     const bar = progressBarRef.current;
+    if (isDocScroll) {
+      const docEl = document.documentElement;
+      const scrollTop = window.scrollY || docEl.scrollTop || 0;
+      const scrollable = Math.max(0, docEl.scrollHeight - window.innerHeight);
+      if (bar) {
+        const ratio = scrollable > 0 ? Math.min(1, Math.max(0, scrollTop / scrollable)) : 0;
+        bar.style.transform = `scaleX(${ratio})`;
+      }
+      setShowBottomFade(scrollable - scrollTop > 10);
+      return;
+    }
+    const el = modalBodyRef.current;
     if (!el) return;
     const scrollable = el.scrollHeight - el.clientHeight;
     if (bar) {
@@ -63,12 +77,14 @@ export default function BlogModal({
       bar.style.transform = `scaleX(${ratio})`;
     }
     setShowBottomFade(scrollable - el.scrollTop > 10);
-  };
+  }, [isDocScroll]);
 
   // Scroll to top, reset progress bar, and evaluate bottom fade when opening or resizing
   useEffect(() => {
     const el = modalBodyRef.current;
-    if (el) {
+    if (isOpen && !isMinimized) {
+      resetModalScrollTop(el, isDocScroll);
+    } else if (el) {
       el.scrollTop = 0;
     }
     if (progressBarRef.current) {
@@ -82,8 +98,7 @@ export default function BlogModal({
     }
 
     const syncFade = () => {
-      const scrollable = el.scrollHeight - el.clientHeight;
-      setShowBottomFade(scrollable - el.scrollTop > 10);
+      updateScrollIndicators();
     };
     const rafId = window.requestAnimationFrame(syncFade);
 
@@ -93,13 +108,19 @@ export default function BlogModal({
       ro.observe(el);
     }
     window.addEventListener('resize', syncFade);
+    if (isDocScroll) {
+      window.addEventListener('scroll', syncFade, { passive: true });
+    }
 
     return () => {
       window.cancelAnimationFrame(rafId);
       ro?.disconnect();
       window.removeEventListener('resize', syncFade);
+      if (isDocScroll) {
+        window.removeEventListener('scroll', syncFade);
+      }
     };
-  }, [post?.id, isOpen, isMinimized, lang]);
+  }, [post?.id, isOpen, isMinimized, lang, isDocScroll, updateScrollIndicators]);
 
   if (!post) return null;
 
@@ -186,6 +207,7 @@ export default function BlogModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
           className="modal-overlay z-50 pointer-events-auto"
+          data-doc-scroll={isDocScroll ? 'true' : undefined}
         >
           {/* Backdrop overlay */}
           <div
@@ -300,19 +322,18 @@ export default function BlogModal({
                   </button>
                 ))}
               </div>
-            </div>
-
-            {/* Reading Progress Bar (2px, sky-400) */}
-            <div className="h-[2px] w-full bg-theme-bg2 shrink-0 overflow-hidden" aria-hidden="true">
-              <div
-                ref={progressBarRef}
-                className="h-full w-full bg-theme-accent origin-left transition-transform duration-75"
-                style={{ transform: 'scaleX(0)' }}
-              />
+              {/* Reading Progress Bar (2px, sky-400) anchored to bottom edge of sticky header */}
+              <div className="h-[2px] w-full bg-theme-bg2 shrink-0 overflow-hidden absolute inset-x-0 bottom-0" aria-hidden="true">
+                <div
+                  ref={progressBarRef}
+                  className="h-full w-full bg-theme-accent origin-left transition-transform duration-75"
+                  style={{ transform: 'scaleX(0)' }}
+                />
+              </div>
             </div>
 
             {/* Scrollable Blog Content Block with Non-Scrolling Bottom Fade Overlay */}
-            <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-theme-bg1">
+            <div className="modal-scroll-wrap relative flex-1 min-h-0 flex flex-col overflow-hidden bg-theme-bg1">
               <div 
                 ref={modalBodyRef}
                 onScroll={updateScrollIndicators}
@@ -408,7 +429,7 @@ export default function BlogModal({
               </div>
               <div
                 aria-hidden="true"
-                className={`pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-theme-bg1 via-theme-bg1/80 to-transparent z-10 transition-opacity duration-200 ${
+                className={`modal__bottom-fade pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-theme-bg1 via-theme-bg1/80 to-transparent z-10 transition-opacity duration-200 ${
                   showBottomFade ? 'opacity-100' : 'opacity-0'
                 }`}
               />

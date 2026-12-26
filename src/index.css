@@ -1025,6 +1025,100 @@ body.has-dock {
   overscroll-behavior-y: contain;
 }
 
+/* Native root-document scroll mode for full-screen mobile/landscape reader modals.
+ * Firefox for Android (GeckoView) only collapses its dynamic search/address bar
+ * when the root document scrolls, never when scrolling an inner fixed box. */
+html.modal-doc-scroll,
+body.modal-doc-scroll {
+  overflow: visible !important;
+  overflow-x: clip !important;
+  height: auto !important;
+  min-height: 100svh !important;
+  overscroll-behavior-y: auto !important;
+}
+
+body.modal-doc-scroll #root {
+  display: none !important;
+}
+
+.modal-overlay[data-doc-scroll="true"] {
+  position: relative !important;
+  inset: auto !important;
+  display: block !important;
+  height: auto !important;
+  min-height: 100vh !important;
+  min-height: 100svh !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  overscroll-behavior: auto !important;
+  background: var(--bg-1) !important;
+}
+
+.modal-overlay[data-doc-scroll="true"] > :first-child[class*="inset-0"] {
+  display: none !important;
+}
+
+.modal-overlay[data-doc-scroll="true"] .modal-window,
+.modal-overlay[data-doc-scroll="true"] .modal-window--md,
+.modal-overlay[data-doc-scroll="true"] .modal-window--sm {
+  position: relative !important;
+  inset: auto !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 100vh !important;
+  min-height: 100svh !important;
+  max-height: none !important;
+  border-radius: 0 !important;
+  border-width: 0 !important;
+  overflow: visible !important;
+}
+
+.modal-overlay[data-doc-scroll="true"] .modal__header {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 30 !important;
+}
+
+.modal-overlay[data-doc-scroll="true"] .modal-scroll-wrap,
+.modal-overlay[data-doc-scroll="true"] .modal-doc-expand {
+  flex: none !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
+  overflow-x: clip !important;
+}
+
+.modal-overlay[data-doc-scroll="true"] .modal__body,
+.modal-overlay[data-doc-scroll="true"] .inspector,
+.modal-overlay[data-doc-scroll="true"] .inspector__article {
+  flex: none !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
+  overflow-x: clip !important;
+  overscroll-behavior: auto !important;
+}
+
+.modal-overlay[data-doc-scroll="true"] .modal-scroll-safe {
+  overscroll-behavior-y: auto !important;
+}
+
+.modal-overlay[data-doc-scroll="true"] .modal__bottom-fade {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+}
+
+.modal-overlay[data-doc-scroll="true"] .to-top {
+  position: fixed !important;
+  right: max(16px, env(safe-area-inset-right, 0px)) !important;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px)) !important;
+  margin: 0 !important;
+}
+
 /* Firefox Mobile specific adaptation for dynamic/persistent bottom toolbar */
 @supports (-moz-appearance: none) {
   .floating-terminal-corner {

@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/__tests__/*.test.ts"
+    "test": "tsx --test src/lib/__tests__/*.test.ts",
+    "models:sync": "node scripts/sync-ai-models.mjs"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.3.1",

@@ -37,16 +37,18 @@ Interaktywne, dwujęzyczne (`EN` / `PL`) portfolio deweloperskie prezentujące o
 
 ## Obsługiwani dostawcy AI i modele
 
-Klucze chmurowe lub lokalne endpointy konfiguruje się w **Ustawieniach AI**:
+Klucze chmurowe lub lokalne endpointy konfiguruje się w **Ustawieniach AI**. Aktywne identyfikatory modeli Gemini i Claude znajdują się w `src/lib/models.snapshot.json`; cotygodniowy workflow GitHub Actions (`.github/workflows/sync-ai-models.yml`) odświeża je i otwiera PR, gdy się zmienią.
 
+<!-- AI-MODELS-TABLE:START -->
 | Dostawca | Uwierzytelnianie | Domyślny model | Obsługiwane modele / endpointy |
 |---|---|---|---|
-| **Google Gemini** | Nagłówek (`x-goog-api-key`) przez `AIza...` (Google AI Studio) lub `AQ....` (Vertex AI Express) | `gemini-3.1-flash-lite` | `gemini-3.1-flash-lite`, `gemini-3.5-flash-lite`, `gemini-3.8-flash`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-argon`, `gemini-4-carbon` |
-| **Anthropic Claude** | Nagłówek (`x-api-key`) przez `sk-ant-...` | `claude-haiku-5-5` | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-2` |
+| **Google Gemini** | Nagłówek (`x-goog-api-key`) przez `AIza...` (Google AI Studio) lub `AQ....` (Vertex AI Express) | `gemini-3.1-flash-lite` | `gemini-3.1-flash-lite`, `gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-3.7-flash`, `gemini-3.8-flash`, `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-helium`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-helium` |
+| **Anthropic Claude** | Nagłówek (`x-api-key`) przez `sk-ant-...` | `claude-haiku-5-5` | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-sonnet-5-6`, `claude-opus-5-5`, `claude-opus-5-6`, `claude-fable-5-2` |
 | **Ollama (lokalnie)** | Brak (lokalna pętla zwrotna) | `llama3.2` | `http://localhost:11434/v1` (automatyczne wykrywanie modeli przez `/v1/models`) |
 | **LM Studio (lokalnie)** | Brak (lokalna pętla zwrotna) | `local-model` | `http://localhost:1234/v1` |
-| **Własny endpoint zgodny z OpenAI** | Opcjonalny klucz bearer | `local-model` | Dowolny lokalny vLLM / proxy z `/v1/chat/completions` |
+| **Własny endpoint zgodny z OpenAI** | Opcjonalny klucz bearer | Dowolny identyfikator modelu | **DeepSeek**, **OpenRouter**, **Groq**, **OpenAI**, **xAI (Grok)**, **Mistral**, vLLM lub dowolny endpoint `/v1/chat/completions` (skan `/v1/models` na żywo) |
 | **Silnik wiedzy offline** | Wbudowany | Deterministyczny | Automatycznie odpowiada na pytania o portfolio/repozytoria offline lub po wyczerpaniu limitu chmury |
+<!-- AI-MODELS-TABLE:END -->
 
 ---
 
@@ -86,6 +88,9 @@ npm run build
 
 # 4. Podgląd builda produkcyjnego lokalnie
 npm run preview
+
+# 5. Synchronizacja aktywnych identyfikatorów modeli Gemini i Claude do src/lib/models.snapshot.json oraz obu tabel README
+GEMINI_API_KEY=... ANTHROPIC_API_KEY=... npm run models:sync
 ```
 
 ---

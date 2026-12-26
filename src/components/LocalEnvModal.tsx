@@ -28,6 +28,7 @@ import { useFocusTrap } from '../hooks/useFocusTrap';
 import { getPlatformShortcutInfo } from '../lib/platformShortcut';
 import {
   AIProviderId,
+  CUSTOM_OPENAI_PRESETS,
   PROVIDERS_CONFIG,
   clearLocalAIKey,
   detectKeyProviderMismatch,
@@ -357,18 +358,18 @@ export default function LocalEnvModal({
     loadModeStateFromStorage(nextMode, false);
   };
 
-  // Discover local models when in Local mode
-  const handleRefreshLocalModels = useCallback(async (urlOverride?: string) => {
+  // Discover models from local or cloud OpenAI-compatible API (using optional Bearer key)
+  const handleRefreshLocalModels = useCallback(async (urlOverride?: string, keyOverride?: string) => {
     const targetUrl = (urlOverride ?? baseUrlInput).trim();
     if (!targetUrl) return;
-    const found = await fetchLocalModels(targetUrl);
+    const found = await fetchLocalModels(targetUrl, keyOverride ?? keyInput);
     if (found.length > 0) {
       setDiscoveredModels(found);
       setSelectedModel((prev) => (found.includes(prev) ? prev : found[0]));
       setIsCustomModel(false);
       setCustomModelInput('');
     }
-  }, [baseUrlInput]);
+  }, [baseUrlInput, keyInput]);
 
   // Combined model list for current AI provider
   const modelOptions = useMemo(() => {
@@ -769,8 +770,8 @@ export default function LocalEnvModal({
         ? 'sk-ant-...'
         : mode === 'local'
           ? lang === 'en'
-            ? 'Leave empty for standard Ollama / LM Studio'
-            : 'Zostaw puste dla Ollama / LM Studio'
+            ? 'sk-... / gsk_... (empty for Ollama / LM Studio)'
+            : 'sk-... / gsk_... (puste dla Ollama / LM Studio)'
           : 'ghp_... or github_pat_...';
 
   return createPortal(
@@ -904,7 +905,7 @@ export default function LocalEnvModal({
                       [
                         { id: 'gemini', en: 'Google Gemini', pl: 'Google Gemini' },
                         { id: 'claude', en: 'Anthropic Claude', pl: 'Anthropic Claude' },
-                        { id: 'local', en: 'Local model', pl: 'Model lokalny' },
+                        { id: 'local', en: 'Custom API', pl: 'Inne API' },
                         { id: 'github', en: 'GitHub', pl: 'GitHub' },
                       ] as const
                     ).map((opt) => {
@@ -929,12 +930,12 @@ export default function LocalEnvModal({
                   </div>
                 </div>
 
-                {/* Local endpoint configuration (Local model tab only) */}
+                {/* Custom / OpenAI-compatible API endpoint configuration */}
                 {mode === 'local' && (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <label htmlFor="local_env_base_url_input" className="text-xs font-sans font-semibold text-[var(--text)]">
-                        {lang === 'en' ? 'Local server URL' : 'Adres lokalnego serwera'}
+                        {lang === 'en' ? 'OpenAI-compatible Base URL' : 'Adres API (zgodny z OpenAI)'}
                       </label>
                       <button
                         type="button"
@@ -952,23 +953,20 @@ export default function LocalEnvModal({
                       onChange={(e) => setBaseUrlInput(e.target.value)}
                       autoComplete="off"
                       spellCheck={false}
-                      placeholder="http://localhost:11434/v1"
+                      placeholder="https://api.deepseek.com/v1"
                       className="w-full h-12 sm:h-10 bg-theme-bg0 border border-theme-border focus:border-theme-accent rounded-[6px] px-3 text-[16px] sm:text-xs font-mono text-[var(--text)] placeholder:text-[var(--text-dim)]/70 focus:outline-none"
                     />
                     <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      {[
-                        { label: 'Ollama · 11434', url: 'http://localhost:11434/v1', defModel: 'llama3.2' },
-                        { label: 'LM Studio · 1234', url: 'http://localhost:1234/v1', defModel: 'local-model' },
-                        { label: 'Custom · 8080', url: 'http://localhost:8080/v1', defModel: 'local-model' },
-                      ].map((preset) => (
+                      {CUSTOM_OPENAI_PRESETS.map((preset) => (
                         <button
-                          key={preset.label}
+                          key={preset.id}
                           type="button"
                           onClick={() => {
                             setBaseUrlInput(preset.url);
                             setSelectedModel(preset.defModel);
-                            setIsCustomModel(false);
-                            setCustomModelInput('');
+                            setIsCustomModel(true);
+                            setCustomModelInput(preset.defModel);
+                            setDiscoveredModels([]);
                           }}
                           className={`min-h-[34px] px-2.5 rounded-[5px] border text-xs font-mono cursor-pointer transition-colors ${
                             baseUrlInput.trim() === preset.url

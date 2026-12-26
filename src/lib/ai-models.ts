@@ -3,15 +3,22 @@
 // Verified against Google / Anthropic docs and pricing pages on 2026-12-04.
 // Prices change often: they are only used for UI labels (see PRICING_AS_OF).
 
-export const PRICING_AS_OF = '2026-12-04';
+import modelsSnapshot from './models.snapshot.json';
 
-export const GEMINI_DEFAULT_MODEL = 'gemini-3.1-flash-lite'; // GA, free tier, cheapest 3.x
-export const GEMINI_PRO_MODEL = 'gemini-4-neon'; // balanced default for heavier work
+export const PRICING_AS_OF = modelsSnapshot.updatedAt || '2026-12-04';
+
+export const GEMINI_DEFAULT_MODEL = modelsSnapshot.gemini.default || 'gemini-3.1-flash-lite'; // GA, free tier, cheapest 3.x
+export const GEMINI_PRO_MODEL = modelsSnapshot.gemini.models.includes('gemini-4-neon')
+  ? 'gemini-4-neon'
+  : modelsSnapshot.gemini.models[modelsSnapshot.gemini.models.length - 1] || GEMINI_DEFAULT_MODEL;
 export const DECISIONS_MODEL = 'gemini-decision-1'; // Decisions API (v1beta, needs SDK >= 3.2)
-export const CLAUDE_DEFAULT_MODEL = 'claude-haiku-5-5';
+export const CLAUDE_DEFAULT_MODEL = modelsSnapshot.claude.default || 'claude-haiku-5-5';
 
 /** Models suggested in "model not found" hints. */
-export const GEMINI_HINT_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'] as const;
+export const GEMINI_HINT_MODELS = [
+  GEMINI_DEFAULT_MODEL,
+  modelsSnapshot.gemini.models.find((id) => id !== GEMINI_DEFAULT_MODEL) || GEMINI_DEFAULT_MODEL,
+] as const;
 
 // ---------------------------------------------------------------------------
 // Catalogue (used by /api/models/list and by the UI model picker)
@@ -29,26 +36,68 @@ export interface ModelInfo {
   note?: string;
 }
 
-export const MODEL_CATALOG: ModelInfo[] = [
+const CURATED_MODEL_META: Record<string, Omit<ModelInfo, 'id' | 'provider' | 'default'>> = {
   // --- Gemini -------------------------------------------------------------
-  { id: 'gemini-3.1-flash-lite', provider: 'gemini', name: 'Gemini 3.1 Flash-Lite', inPer1M: 0.25, outPer1M: 1.5, freeTier: true, default: true },
-  { id: 'gemini-3.5-flash-lite', provider: 'gemini', name: 'Gemini 3.5 Flash-Lite', inPer1M: 0.3, outPer1M: 2.5, freeTier: true },
-  { id: 'gemini-3.8-flash', provider: 'gemini', name: 'Gemini 3.8 Flash', inPer1M: 0.75, outPer1M: 3.75, freeTier: true, note: 'Price doubles on 1 Jan 2027' },
-  { id: 'gemini-4-hydrogen', provider: 'gemini', name: 'Gemini 4 Hydrogen', inPer1M: 1.5, outPer1M: 7.5, freeTier: true },
-  { id: 'gemini-4-neon', provider: 'gemini', name: 'Gemini 4 Neon', inPer1M: 3, outPer1M: 15 },
-  { id: 'gemini-4-argon', provider: 'gemini', name: 'Gemini 4 Argon', inPer1M: 4, outPer1M: 20, note: 'Reported to be routed to gemini-4-carbon from 15 Dec 2026' },
-  { id: 'gemini-4-carbon', provider: 'gemini', name: 'Gemini 4 Carbon', inPer1M: 4, outPer1M: 20 },
+  'gemini-3.1-flash-lite': { name: 'Gemini 3.1 Flash-Lite', inPer1M: 0.25, outPer1M: 1.5, freeTier: true },
+  'gemini-3.5-flash-lite': { name: 'Gemini 3.5 Flash-Lite', inPer1M: 0.3, outPer1M: 2.5, freeTier: true },
+  'gemini-3.8-flash': { name: 'Gemini 3.8 Flash', inPer1M: 0.75, outPer1M: 3.75, freeTier: true, note: 'Price doubles on 1 Jan 2027' },
+  'gemini-4-hydrogen': { name: 'Gemini 4 Hydrogen', inPer1M: 1.5, outPer1M: 7.5, freeTier: true },
+  'gemini-4-neon': { name: 'Gemini 4 Neon', inPer1M: 3, outPer1M: 15 },
+  'gemini-4-argon': { name: 'Gemini 4 Argon', inPer1M: 4, outPer1M: 20, note: 'Reported to be routed to gemini-4-carbon from 15 Dec 2026' },
+  'gemini-4-carbon': { name: 'Gemini 4 Carbon', inPer1M: 4, outPer1M: 20 },
   // --- Claude (Anthropic, user supplies an sk-ant-... key) ----------------
-  { id: 'claude-haiku-5-5', provider: 'claude', name: 'Claude Haiku 5.5', inPer1M: 0.1, outPer1M: 0.5, default: true, note: '$0.50/$2.50 for prompts over 100K tokens' },
-  { id: 'claude-sonnet-5-5', provider: 'claude', name: 'Claude Sonnet 5.5', inPer1M: 2, outPer1M: 10 },
-  { id: 'claude-opus-5-5', provider: 'claude', name: 'Claude Opus 5.5', inPer1M: 4, outPer1M: 20 },
-  { id: 'claude-fable-5-2', provider: 'claude', name: 'Claude Fable 5.2', inPer1M: 8, outPer1M: 40 },
+  'claude-haiku-5-5': { name: 'Claude Haiku 5.5', inPer1M: 0.1, outPer1M: 0.5, note: '$0.50/$2.50 for prompts over 100K tokens' },
+  'claude-sonnet-5-5': { name: 'Claude Sonnet 5.5', inPer1M: 2, outPer1M: 10 },
+  'claude-sonnet-5-6': { name: 'Claude Sonnet 5.6', inPer1M: 2, outPer1M: 10, note: 'Latest balanced Sonnet (1M context)' },
+  'claude-opus-5-5': { name: 'Claude Opus 5.5', inPer1M: 4, outPer1M: 20 },
+  'claude-opus-5-6': { name: 'Claude Opus 5.6', inPer1M: 4, outPer1M: 20, note: 'Latest flagship Opus (1M context)' },
+  'claude-fable-5-2': { name: 'Claude Fable 5.2', inPer1M: 8, outPer1M: 40 },
+};
+
+function humanizeModelId(id: string): string {
+  const parts = id.split('-');
+  if (parts[0] === 'claude' && parts.length >= 4 && /^\d+$/.test(parts[2]) && /^\d+$/.test(parts[3])) {
+    const family = parts[1].charAt(0).toUpperCase() + parts[1].slice(1);
+    return `Claude ${family} ${parts[2]}.${parts[3]}`;
+  }
+  return parts
+    .map((p) => (p.toLowerCase() === 'flash' || p.toLowerCase() === 'lite' ? p.charAt(0).toUpperCase() + p.slice(1) : p.charAt(0).toUpperCase() + p.slice(1)))
+    .join(' ')
+    .replace('Flash Lite', 'Flash-Lite');
+}
+
+function buildProviderCatalog(provider: 'gemini' | 'claude', ids: string[], defaultId: string): ModelInfo[] {
+  return ids.map((id) => {
+    const curated = CURATED_MODEL_META[id];
+    if (curated) {
+      return { id, provider, ...curated, ...(id === defaultId ? { default: true } : {}) };
+    }
+    return {
+      id,
+      provider,
+      name: humanizeModelId(id),
+      inPer1M: 0,
+      outPer1M: 0,
+      ...(id === defaultId ? { default: true } : {}),
+      note: 'Auto-synced model (check provider pricing)',
+    };
+  });
+}
+
+export const MODEL_CATALOG: ModelInfo[] = [
+  ...buildProviderCatalog('gemini', modelsSnapshot.gemini.models, GEMINI_DEFAULT_MODEL),
+  ...buildProviderCatalog('claude', modelsSnapshot.claude.models, CLAUDE_DEFAULT_MODEL),
 ];
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
 export function modelLabel(m: ModelInfo): string {
-  const bits = [m.default ? 'Default' : '', m.freeTier ? 'Free tier' : m.provider === 'gemini' ? 'Paid' : '', `${usd(m.inPer1M)}/${usd(m.outPer1M)}`]
+  const hasKnownPrice = m.inPer1M > 0 || m.outPer1M > 0;
+  const bits = [
+    m.default ? 'Default' : '',
+    m.freeTier ? 'Free tier' : hasKnownPrice ? (m.provider === 'gemini' ? 'Paid' : '') : 'New • Auto-sync',
+    hasKnownPrice ? `${usd(m.inPer1M)}/${usd(m.outPer1M)}` : '',
+  ]
     .filter(Boolean)
     .join(' • ');
   return `${m.name} (${bits})`;
