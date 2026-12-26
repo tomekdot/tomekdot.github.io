@@ -57,16 +57,95 @@ export function isBoilerplateText(text: string): boolean {
   return GENERIC_BOILERPLATE_PATTERNS.some((re) => re.test(clean));
 }
 
+const KNOWN_HTML_TAGS = new Set([
+  'a', 'abbr', 'address', 'article', 'aside', 'audio', 'b', 'bdi', 'bdo', 'blockquote',
+  'body', 'br', 'button', 'caption', 'center', 'cite', 'code', 'col', 'colgroup',
+  'dd', 'del', 'details', 'dfn', 'div', 'dl', 'dt', 'em', 'embed', 'fieldset',
+  'figcaption', 'figure', 'font', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'head', 'header', 'hgroup', 'hr', 'html', 'i', 'iframe', 'img', 'input', 'ins', 'kbd',
+  'label', 'legend', 'li', 'link', 'main', 'map', 'mark', 'meta', 'nav', 'noscript',
+  'object', 'ol', 'optgroup', 'option', 'p', 'param', 'picture', 'pre', 'progress', 'q',
+  'rp', 'rt', 'ruby', 's', 'samp', 'script', 'section', 'select', 'small', 'source',
+  'span', 'strike', 'strong', 'style', 'sub', 'summary', 'sup', 'svg', 'path', 'circle',
+  'rect', 'line', 'polygon', 'polyline', 'g', 'table', 'tbody', 'td', 'textarea', 'tfoot',
+  'th', 'thead', 'time', 'title', 'tr', 'track', 'tt', 'u', 'ul', 'var', 'video', 'wbr',
+]);
+
+function stripKnownHtmlTags(input: string): string {
+  return input
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<\/?([a-zA-Z][a-zA-Z0-9]*)(?:\s+[^<>]*)?\/?>/g, (match, tagName: string) => {
+      if (KNOWN_HTML_TAGS.has(tagName.toLowerCase())) {
+        return ' ';
+      }
+      // Preserve unknown tokens like <worker>, <account>, <query> as literal text
+      return match;
+    });
+}
+
 /**
- * Strips raw markdown symbols, HTML tags, checkbox prefixes, and leading emojis
- * while keeping readable inline text and optional backticked code spans.
+ * Normalizes repeated ellipsis/dots (e.g. "...." or ".…") into a single ellipsis "…".
+ */
+export function normalizeEllipsis(text: string): string {
+  return text
+    .replace(/\.{4,}/g, '…')
+    .replace(/\.\s*…/g, '…')
+    .replace(/…\s*\.+/g, '…')
+    .replace(/\.{3}/g, '…');
+}
+
+/**
+ * Cuts text cleanly at a sentence boundary within maxLen, or at a word boundary
+ * with a single Unicode ellipsis (never "...." or mid-word cuts).
+ */
+export function truncateAtSentenceBoundary(text: string, maxLen: number): string {
+  const clean = normalizeEllipsis(text.trim());
+  if (!clean || clean.length <= maxLen) return clean;
+
+  const slice = clean.slice(0, maxLen);
+  const minSentencePos = Math.max(40, Math.floor(maxLen * 0.45));
+  let lastSentenceEnd = -1;
+  const sentenceRe = /[.!?](?=\s|$)/g;
+  let m: RegExpExecArray | null;
+  while ((m = sentenceRe.exec(slice)) !== null) {
+    if (m.index >= minSentencePos) {
+      lastSentenceEnd = m.index + 1;
+    }
+  }
+  if (lastSentenceEnd !== -1) {
+    return slice.slice(0, lastSentenceEnd).trim();
+  }
+
+  const wordCut = clean
+    .slice(0, Math.max(1, maxLen - 1))
+    .replace(/\s+\S*$/, '')
+    .replace(/[.,;:!?…\s]+$/g, '')
+    .trim();
+  return wordCut ? `${wordCut}…` : `${clean.slice(0, Math.max(1, maxLen - 1)).replace(/[.,;:!?…\s]+$/g, '')}…`;
+}
+
+/**
+ * Strips raw markdown symbols, known HTML tags, checkbox prefixes, and leading emojis
+ * while keeping readable inline text, angle-bracket placeholders (e.g. <worker>),
+ * and optional backticked code spans.
  */
 export function stripMarkdownArtefacts(raw: string, preserveInlineFormatting = false): string {
   if (!raw) return '';
+
+  // Convert <kbd> and <br> before protecting code spans
   let text = raw
     .replace(/<kbd[^>]*>([\s\S]*?)<\/kbd>/gi, preserveInlineFormatting ? '`$1`' : '$1')
-    .replace(/<br\s*\/?>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
+    .replace(/<br\s*\/?>/gi, ' ');
+
+  // Protect inline code spans so literal tags/placeholders inside backticks survive intact
+  const codeSpans: string[] = [];
+  text = text.replace(/`([^`]*)`/g, (_m, inner: string) => {
+    const idx = codeSpans.length;
+    codeSpans.push(preserveInlineFormatting ? `\`${inner}\`` : inner);
+    return `\u0000CODE_${idx}\u0000`;
+  });
+
+  text = stripKnownHtmlTags(text)
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '')
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, url: string) => {
       if (preserveInlineFormatting && /^https?:\/\//i.test(url.trim())) {
@@ -83,7 +162,6 @@ export function stripMarkdownArtefacts(raw: string, preserveInlineFormatting = f
 
   if (!preserveInlineFormatting) {
     text = text
-      .replace(/`([^`]*)`/g, '$1')
       .replace(/\*\*([^*]+)\*\*/g, '$1')
       .replace(/__([^_]+)__/g, '$1')
       .replace(/\*([^*]+)\*/g, '$1')
@@ -99,7 +177,13 @@ export function stripMarkdownArtefacts(raw: string, preserveInlineFormatting = f
     }
   }
 
-  return text;
+  // Restore protected code spans
+  text = text.replace(/\u0000CODE_(\d+)\u0000/g, (_m, idxStr: string) => codeSpans[Number(idxStr)] ?? '');
+
+  // Clean up accidental whitespace inside URLs like "https:// <name>" -> "https://<name>"
+  text = text.replace(/(https?:\/\/)\s+([<a-zA-Z0-9])/g, '$1$2');
+
+  return normalizeEllipsis(text);
 }
 
 const FEATURE_SECTION_INCLUDE_RE =
@@ -397,19 +481,15 @@ export function extractReadmeOverview(readme: string): ReadmeOverviewSummary {
 
   const pushConstraint = (raw: string) => {
     const cleaned = stripMarkdownArtefacts(
-      raw.replace(/^\[!(?:WARNING|CAUTION|IMPORTANT|NOTE|TIP)\]\s*/i, ''),
+      raw
+        .replace(/^\[!(?:WARNING|CAUTION|IMPORTANT|NOTE|TIP)\]\s*/i, '')
+        .replace(/^(?:requirements?\s*&\s*limits?|requirements?|prerequisites?|limitations?|caveats?|wymagania\s+i\s+ograniczenia|wymagania|ograniczenia)\s*:\s*/i, ''),
       false
     ).trim();
     if (!cleaned || cleaned.length < 14 || isBoilerplateText(cleaned)) return;
-    if (cleaned.length > 260) {
-      const cut = cleaned.slice(0, 257).replace(/\s+\S*$/, '').trim();
-      if (cut.length >= 20 && !constraints.includes(`${cut}...`)) {
-        constraints.push(`${cut}...`);
-      }
-      return;
-    }
-    if (!constraints.includes(cleaned)) {
-      constraints.push(cleaned);
+    const normalized = cleaned.length > 900 ? truncateAtSentenceBoundary(cleaned, 900) : cleaned;
+    if (!constraints.includes(normalized)) {
+      constraints.push(normalized);
     }
   };
 
@@ -420,7 +500,7 @@ export function extractReadmeOverview(readme: string): ReadmeOverviewSummary {
     const cleaned = stripMarkdownArtefacts(joined, false).trim();
     if (!cleaned || cleaned.length < 24 || isBoilerplateText(cleaned)) return;
 
-    if (/^(?:requirements?|prerequisites?|limitations?|caveats?|wymagania|ograniczenia)\s*:/i.test(cleaned)) {
+    if (/^(?:requirements?\s*&\s*limits?|requirements?|prerequisites?|limitations?|caveats?|wymagania\s+i\s+ograniczenia|wymagania|ograniczenia)\s*:/i.test(cleaned)) {
       pushConstraint(cleaned);
       return;
     }
@@ -518,7 +598,7 @@ export function extractReadmeOverview(readme: string): ReadmeOverviewSummary {
       } else if (
         beforeFirstSubheading &&
         constraints.length < 3 &&
-        /^(?:requirements?|prerequisites?|limitations?|wymagania|ograniczenia)\s*:/i.test(cleanedBullet)
+        /^(?:requirements?\s*&\s*limits?|requirements?|prerequisites?|limitations?|wymagania\s+i\s+ograniczenia|wymagania|ograniczenia)\s*:/i.test(cleanedBullet)
       ) {
         pushConstraint(cleanedBullet);
       }
@@ -534,16 +614,7 @@ export function extractReadmeOverview(readme: string): ReadmeOverviewSummary {
   flushCallout();
 
   const chosenParagraphs = topParagraphs.length > 0 ? topParagraphs : sectionIntroParagraphs;
-  let summary = '';
-  for (const para of chosenParagraphs) {
-    if (!summary) {
-      summary = para;
-    } else if (summary.length < 130 && summary.length + para.length + 1 <= 320) {
-      summary = `${summary} ${para}`;
-    } else {
-      break;
-    }
-  }
+  const summary = chosenParagraphs[0] ? normalizeEllipsis(chosenParagraphs[0].trim()) : '';
 
   return {
     summary,

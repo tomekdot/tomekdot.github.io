@@ -6,6 +6,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles, ArrowUpRight } from 'lucide-react';
 import { BlogPost } from '../types';
+import { formatDisplayDate } from '../lib/repoUtils';
 
 interface ConstellationPreviewProps {
   posts: BlogPost[];
@@ -716,7 +717,7 @@ export default function ConstellationPreview({
             />
             <span className="font-semibold">{hoveredInfo.title}</span>
             {hoveredInfo.date && (
-              <span className="ml-1.5 text-[var(--text-dim)] font-normal whitespace-nowrap">· {hoveredInfo.date}</span>
+              <span className="ml-1.5 text-[var(--text-dim)] font-normal whitespace-nowrap">· {formatDisplayDate(hoveredInfo.date, lang) || hoveredInfo.date}</span>
             )}
           </div>
         )}

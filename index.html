@@ -2,21 +2,96 @@
 <html lang="en" translate="no" class="notranslate">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="google" content="notranslate" />
-    <meta name="theme-color" content="#050505" />
+    <meta name="theme-color" content="#0e172a" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
+
+    <!-- Favicon, Manifest & Canonical -->
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="canonical" href="https://tomekdot.github.io/" />
+
+    <!-- Agentic Resource Discovery (ARD v1.0 / ai-catalog.json) -->
+    <link rel="ai-catalog" href="./.well-known/ai-catalog.json" type="application/json" />
+    <link rel="ai-catalog" href="./ai-catalog.json" type="application/json" />
+    <link rel="ard" href="./.well-known/ard.json" type="application/json" />
+    <link rel="ard" href="./ard.json" type="application/json" />
+
+    <!-- Primary Meta -->
     <title>tomekdot — GitHub Portfolio</title>
-    <link rel="icon" type="image/webp" href="/assets/logo.webp" />
-    <link rel="apple-touch-icon" href="/assets/logo.webp" />
-    <meta name="description" content="An interactive showcase of tomekdot's GitHub repositories, including PyPlanet and Openplanet plugins, Trackmania tools, AI models, and academic projects." />
+    <meta name="description" content="Interactive portfolio of tomekdot: PyPlanet & Openplanet Trackmania plugins, autonomous AI agent skills, fullstack web tools, and engineering dev journal." />
+    <meta name="author" content="tomekdot" />
+
+    <!-- Open Graph / Social Share -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://tomekdot.github.io/" />
+    <meta property="og:site_name" content="tomekdot — GitHub Portfolio" />
     <meta property="og:title" content="tomekdot — GitHub Portfolio" />
-    <meta property="og:description" content="An interactive showcase of tomekdot's GitHub repositories, including PyPlanet and Openplanet plugins, Trackmania tools, AI models, and academic projects." />
+    <meta property="og:description" content="Interactive portfolio of tomekdot: PyPlanet & Openplanet Trackmania plugins, autonomous AI agent skills, fullstack web tools, and engineering dev journal." />
+    <meta property="og:image" content="https://tomekdot.github.io/og-card.jpg" />
+    <meta property="og:image:width" content="1376" />
+    <meta property="og:image:height" content="768" />
+    <meta property="og:image:alt" content="tomekdot interactive developer portfolio preview card" />
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="tomekdot — GitHub Portfolio" />
+    <meta name="twitter:description" content="PyPlanet & Openplanet Trackmania plugins, autonomous AI agent skills, web apps, and interactive engineering journal." />
+    <meta name="twitter:image" content="https://tomekdot.github.io/og-card.jpg" />
+    <meta name="twitter:image:alt" content="tomekdot interactive developer portfolio preview card" />
+
+    <!-- Preconnect for GitHub API & Avatar origins -->
+    <link rel="preconnect" href="https://api.github.com" crossorigin />
+    <link rel="preconnect" href="https://avatars.githubusercontent.com" crossorigin />
+    <link rel="preload" as="image" href="https://avatars.githubusercontent.com/tomekdot?s=182" fetchpriority="high" />
+
+    <!-- Structured Data (Schema.org Person) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Person",
+        "name": "tomekdot",
+        "alternateName": "Tomasz",
+        "url": "https://tomekdot.github.io/",
+        "image": "https://avatars.githubusercontent.com/tomekdot",
+        "description": "Developer building Trackmania Openplanet & PyPlanet plugins, autonomous AI agent skills, and fullstack web tools.",
+        "sameAs": [
+          "https://github.com/tomekdot",
+          "https://www.youtube.com/@tomekdot"
+        ],
+        "knowsAbout": [
+          "Trackmania",
+          "Openplanet",
+          "PyPlanet",
+          "AngelScript",
+          "Python",
+          "TypeScript",
+          "Autonomous AI Agents"
+        ]
+      }
+    </script>
+
+    <!-- Structured Data (Schema.org WebSite) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "tomekdot — GitHub Portfolio",
+        "url": "https://tomekdot.github.io/",
+        "description": "Interactive developer portfolio showcasing open-source Trackmania plugins, Dev Journal, Constellation Knowledge Network, and multi-provider AI assistant.",
+        "author": {
+          "@type": "Person",
+          "name": "tomekdot",
+          "url": "https://github.com/tomekdot"
+        },
+        "inLanguage": ["en", "pl"]
+      }
+    </script>
   </head>
-  <body class="bg-[#050505] text-[#E6EDF3] overscroll-none">
+  <body class="text-[#e8f0ff] font-sans antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

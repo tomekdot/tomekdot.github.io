@@ -22,14 +22,32 @@ export interface MinimizedWindowItem {
 interface MinimizedDockProps {
   items: MinimizedWindowItem[];
   lang: 'en' | 'pl';
+  isScrollHidden?: boolean;
+  isTerminalOpen?: boolean;
+  onSheetOpenChange?: (open: boolean) => void;
 }
 
-export default function MinimizedDock({ items, lang }: MinimizedDockProps) {
+export default function MinimizedDock({
+  items,
+  lang,
+  isScrollHidden: controlledHidden,
+  isTerminalOpen = false,
+  onSheetOpenChange,
+}: MinimizedDockProps) {
   const [isOverflowOpen, setIsOverflowOpen] = useState(false);
   const [isMobileSheetOpen, setIsMobileSheetOpen] = useState(false);
-  const [isScrollHidden, setIsScrollHidden] = useState(false);
+  const [internalScrollHidden, setInternalScrollHidden] = useState(false);
   const overflowRef = useRef<HTMLDivElement | null>(null);
   const lastScrollYRef = useRef(0);
+
+  const isControlled = controlledHidden !== undefined;
+  const isScrollHidden = isTerminalOpen || isMobileSheetOpen
+    ? false
+    : (isControlled ? controlledHidden : internalScrollHidden);
+
+  useEffect(() => {
+    onSheetOpenChange?.(isMobileSheetOpen);
+  }, [isMobileSheetOpen, onSheetOpenChange]);
 
   // Desktop (>= 768px): up to 3 wide cards + overflow popover
   const visibleItems = items.slice(0, 3);
@@ -76,7 +94,7 @@ export default function MinimizedDock({ items, lang }: MinimizedDockProps) {
   // Mobile bottom sheet Escape key dismiss
   useEffect(() => {
     if (!isMobileSheetOpen) return;
-    setIsScrollHidden(false);
+    if (!isControlled) setInternalScrollHidden(false);
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
@@ -85,20 +103,20 @@ export default function MinimizedDock({ items, lang }: MinimizedDockProps) {
     };
     window.addEventListener('keydown', handleEsc);
     return () => window.removeEventListener('keydown', handleEsc);
-  }, [isMobileSheetOpen]);
+  }, [isMobileSheetOpen, isControlled]);
 
-  // Auto-hide mobile mini-player bar on scroll down; reveal on scroll up or near bottom
+  // Fallback self-managed scroll hide only when not controlled by App
   useEffect(() => {
-    if (typeof window === 'undefined' || items.length === 0) {
-      setIsScrollHidden(false);
+    if (isControlled || typeof window === 'undefined' || items.length === 0) {
+      if (!isControlled) setInternalScrollHidden(false);
       return;
     }
 
     lastScrollYRef.current = window.scrollY;
 
     const handleScroll = () => {
-      if (window.innerWidth >= 768 || isMobileSheetOpen) {
-        setIsScrollHidden(false);
+      if (window.innerWidth >= 768 || isMobileSheetOpen || isTerminalOpen) {
+        setInternalScrollHidden(false);
         lastScrollYRef.current = window.scrollY;
         return;
       }
@@ -107,12 +125,12 @@ export default function MinimizedDock({ items, lang }: MinimizedDockProps) {
       const down = y > lastScrollYRef.current + 4;
       const up = y < lastScrollYRef.current - 4;
       const nearTop = y <= 24;
-      const nearBottom = window.innerHeight + y >= document.body.scrollHeight - 80;
+      const nearBottom = window.innerHeight + y >= document.documentElement.scrollHeight - 100;
 
       if (nearTop || nearBottom || up) {
-        setIsScrollHidden(false);
+        setInternalScrollHidden(false);
       } else if (down && y > 40) {
-        setIsScrollHidden(true);
+        setInternalScrollHidden(true);
       }
 
       lastScrollYRef.current = y;
@@ -120,7 +138,7 @@ export default function MinimizedDock({ items, lang }: MinimizedDockProps) {
 
     const handleResize = () => {
       if (window.innerWidth >= 768) {
-        setIsScrollHidden(false);
+        setInternalScrollHidden(false);
         setIsMobileSheetOpen(false);
       }
     };
@@ -131,7 +149,7 @@ export default function MinimizedDock({ items, lang }: MinimizedDockProps) {
       window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('resize', handleResize);
     };
-  }, [items.length, isMobileSheetOpen]);
+  }, [isControlled, items.length, isMobileSheetOpen, isTerminalOpen]);
 
   if (items.length === 0 || !mobilePrimary) return null;
 
@@ -216,7 +234,7 @@ export default function MinimizedDock({ items, lang }: MinimizedDockProps) {
         </div>
 
         {/* Desktop (>= 768px): Wide card tray + overflow popover */}
-        <div className="hidden md:flex items-center gap-3 min-w-0">
+        <div className="dock__desktop-row hidden md:flex items-center gap-3 min-w-0">
           <div className="dock__scroll flex items-center gap-3 min-w-0">
             {visibleItems.map((item) => (
               <div
