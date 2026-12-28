@@ -16,7 +16,7 @@
     "models:sync": "node scripts/sync-ai-models.mjs"
   },
   "dependencies": {
-    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^6.0.0",
     "@fontsource/plus-jakarta-sans": "^5.3.1",
     "@google/genai": "^3.12.0",
     "@tailwindcss/vite": "^4.3.5",
